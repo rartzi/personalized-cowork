@@ -185,9 +185,8 @@ ipcMain.handle('get-config', () => {
 app.whenReady().then(createWindow);
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  // Quit app when all windows are closed (including macOS)
+  app.quit();
 });
 
 app.on('activate', () => {
