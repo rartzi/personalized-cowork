@@ -1,20 +1,135 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 
 let mainWindow: BrowserWindow | null = null;
 
 // Gateway configuration
-// AZ_AI_GATEWAY takes precedence, falls back to ANTHROPIC_BASE_URL
-const GATEWAY_URL = process.env.AZ_AI_GATEWAY || process.env.ANTHROPIC_BASE_URL;
+// AZ_AI_GATEWAY (TrueFoundry) takes precedence over ANTHROPIC_BASE_URL
+const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
+const ANTHROPIC_GATEWAY = process.env.ANTHROPIC_BASE_URL;
 
-// Initialize Anthropic client
+// Determine which gateway to use
+// If AZ_AI_GATEWAY is set, use TrueFoundry (OpenAI-compatible)
+// Otherwise, use Anthropic gateway
+const GATEWAY_TYPE: 'truefoundry' | 'anthropic' = TRUEFOUNDRY_GATEWAY ? 'truefoundry' : 'anthropic';
+const GATEWAY_URL = TRUEFOUNDRY_GATEWAY || ANTHROPIC_GATEWAY;
+
+// Model configuration
+const ANTHROPIC_MODEL = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || 'claude-sonnet-4-5-20250929';
+const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o'; // TrueFoundry model
+
+// Initialize clients
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_AUTH_TOKEN,
-  baseURL: GATEWAY_URL,
+  baseURL: ANTHROPIC_GATEWAY,
 });
 
-const MODEL = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || 'claude-sonnet-4-5-20250929';
+const openai = new OpenAI({
+  apiKey: process.env.ANTHROPIC_AUTH_TOKEN, // TrueFoundry uses same token
+  baseURL: TRUEFOUNDRY_GATEWAY,
+});
+
+// Message type for chat
+interface ChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+// Unified chat function
+async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
+  try {
+    if (GATEWAY_TYPE === 'truefoundry') {
+      // Use OpenAI-compatible API for TrueFoundry
+      const response = await openai.chat.completions.create({
+        model: OPENAI_MODEL,
+        messages: messages,
+        max_tokens: 4096,
+      });
+
+      const content = response.choices[0]?.message?.content;
+      if (content) {
+        return { success: true, content };
+      }
+      return { success: false, error: 'No content in response' };
+    } else {
+      // Use Anthropic API
+      const anthropicMessages = messages
+        .filter(m => m.role !== 'system')
+        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+
+      const systemMessage = messages.find(m => m.role === 'system')?.content;
+
+      const response = await anthropic.messages.create({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 4096,
+        messages: anthropicMessages,
+        ...(systemMessage && { system: systemMessage }),
+      });
+
+      const content = response.content[0];
+      if (content.type === 'text') {
+        return { success: true, content: content.text };
+      }
+      return { success: false, error: 'Unexpected response type' };
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    return { success: false, error: message };
+  }
+}
+
+// Unified streaming chat function
+async function chatStream(
+  messages: ChatMessage[],
+  onText: (text: string) => void,
+  onError: (error: string) => void,
+  onDone: () => void
+): Promise<void> {
+  try {
+    if (GATEWAY_TYPE === 'truefoundry') {
+      // Use OpenAI-compatible streaming for TrueFoundry
+      const stream = await openai.chat.completions.create({
+        model: OPENAI_MODEL,
+        messages: messages,
+        max_tokens: 4096,
+        stream: true,
+      });
+
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content;
+        if (content) {
+          onText(content);
+        }
+      }
+      onDone();
+    } else {
+      // Use Anthropic streaming
+      const anthropicMessages = messages
+        .filter(m => m.role !== 'system')
+        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+
+      const systemMessage = messages.find(m => m.role === 'system')?.content;
+
+      const stream = anthropic.messages.stream({
+        model: ANTHROPIC_MODEL,
+        max_tokens: 4096,
+        messages: anthropicMessages,
+        ...(systemMessage && { system: systemMessage }),
+      });
+
+      stream.on('text', onText);
+      stream.on('error', (error) => onError(error.message));
+      stream.on('end', onDone);
+
+      await stream.finalMessage();
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    onError(message);
+  }
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -26,7 +141,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
     },
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#1a1520',
+    backgroundColor: '#12111C',
     icon: path.join(__dirname, '../../assets/icon.png'),
   });
 
@@ -43,60 +158,27 @@ function createWindow() {
   });
 }
 
-// Handle chat messages from renderer
-ipcMain.handle('chat', async (_event, messages: Array<{ role: 'user' | 'assistant'; content: string }>) => {
-  try {
-    const response = await anthropic.messages.create({
-      model: MODEL,
-      max_tokens: 4096,
-      messages: messages,
-    });
-
-    const content = response.content[0];
-    if (content.type === 'text') {
-      return { success: true, content: content.text };
-    }
-    return { success: false, error: 'Unexpected response type' };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return { success: false, error: message };
-  }
+// Handle chat messages from renderer (non-streaming)
+ipcMain.handle('chat', async (_event, messages: ChatMessage[]) => {
+  return chat(messages);
 });
 
 // Handle streaming chat messages
-ipcMain.on('chat-stream', async (event, messages: Array<{ role: 'user' | 'assistant'; content: string }>) => {
-  try {
-    const stream = anthropic.messages.stream({
-      model: MODEL,
-      max_tokens: 4096,
-      messages: messages,
-    });
-
-    stream.on('text', (text) => {
-      event.sender.send('chat-stream-chunk', { type: 'text', content: text });
-    });
-
-    stream.on('error', (error) => {
-      event.sender.send('chat-stream-chunk', { type: 'error', error: error.message });
-    });
-
-    stream.on('end', () => {
-      event.sender.send('chat-stream-chunk', { type: 'done' });
-    });
-
-    await stream.finalMessage();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    event.sender.send('chat-stream-chunk', { type: 'error', error: message });
-  }
+ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
+  await chatStream(
+    messages,
+    (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text }),
+    (error) => event.sender.send('chat-stream-chunk', { type: 'error', error }),
+    () => event.sender.send('chat-stream-chunk', { type: 'done' })
+  );
 });
 
 // Get configuration info
 ipcMain.handle('get-config', () => {
   return {
-    model: MODEL,
+    model: GATEWAY_TYPE === 'truefoundry' ? OPENAI_MODEL : ANTHROPIC_MODEL,
     gatewayUrl: GATEWAY_URL,
-    gatewaySource: process.env.AZ_AI_GATEWAY ? 'AZ_AI_GATEWAY' : 'ANTHROPIC_BASE_URL',
+    gatewayType: GATEWAY_TYPE,
   };
 });
 
