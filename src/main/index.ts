@@ -18,7 +18,7 @@ const GATEWAY_URL = TRUEFOUNDRY_GATEWAY || ANTHROPIC_GATEWAY;
 
 // Model configuration
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || 'claude-sonnet-4-5-20250929';
-const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o'; // TrueFoundry model
+const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o'; // TrueFoundry model
 
 // Initialize clients
 const anthropic = new Anthropic({
@@ -43,7 +43,7 @@ async function chat(messages: ChatMessage[]): Promise<{ success: boolean; conten
     if (GATEWAY_TYPE === 'truefoundry') {
       // Use OpenAI-compatible API for TrueFoundry
       const response = await openai.chat.completions.create({
-        model: OPENAI_MODEL,
+        model: AZ_AI_MODEL,
         messages: messages,
         max_tokens: 4096,
       });
@@ -91,7 +91,7 @@ async function chatStream(
     if (GATEWAY_TYPE === 'truefoundry') {
       // Use OpenAI-compatible streaming for TrueFoundry
       const stream = await openai.chat.completions.create({
-        model: OPENAI_MODEL,
+        model: AZ_AI_MODEL,
         messages: messages,
         max_tokens: 4096,
         stream: true,
@@ -176,7 +176,7 @@ ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
 // Get configuration info
 ipcMain.handle('get-config', () => {
   return {
-    model: GATEWAY_TYPE === 'truefoundry' ? OPENAI_MODEL : ANTHROPIC_MODEL,
+    model: GATEWAY_TYPE === 'truefoundry' ? AZ_AI_MODEL : ANTHROPIC_MODEL,
     gatewayUrl: GATEWAY_URL,
     gatewayType: GATEWAY_TYPE,
   };
