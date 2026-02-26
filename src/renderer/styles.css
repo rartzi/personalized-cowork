@@ -1,0 +1,271 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+:root {
+  /* AstraZeneca Brand Colors (from logo) */
+  --az-purple: #2D2A6E;
+  --az-purple-dark: #1E1B4D;
+  --az-purple-light: #3D3A8E;
+  --az-gold: #FFC726;
+  --az-gold-dark: #E5A800;
+
+  /* Application Colors */
+  --bg-primary: #12111C;
+  --bg-secondary: #1A1928;
+  --bg-tertiary: #232236;
+  --text-primary: #f5f5f5;
+  --text-secondary: #9895B0;
+  --accent: var(--az-purple);
+  --accent-hover: var(--az-purple-light);
+  --user-bubble: #2A2850;
+  --assistant-bubble: #1E1D30;
+  --border: #3A3860;
+  --input-bg: #0E0D16;
+}
+
+html, body, #root {
+  height: 100%;
+  width: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  max-width: 100%;
+}
+
+/* Header */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  background: linear-gradient(135deg, var(--az-purple-dark) 0%, var(--az-purple) 50%, var(--az-purple-light) 100%);
+  border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag;
+}
+
+.header h1 {
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffffff;
+  letter-spacing: 0.5px;
+}
+
+.header .config-info {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  -webkit-app-region: no-drag;
+}
+
+/* Chat Container */
+.chat-container {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Messages */
+.message {
+  display: flex;
+  flex-direction: column;
+  max-width: 80%;
+  animation: fadeIn 0.2s ease-in;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.message.user {
+  align-self: flex-end;
+}
+
+.message.assistant {
+  align-self: flex-start;
+}
+
+.message-role {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.message-content {
+  padding: 12px 16px;
+  border-radius: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.message.user .message-content {
+  background-color: var(--user-bubble);
+  border-bottom-right-radius: 4px;
+}
+
+.message.assistant .message-content {
+  background-color: var(--assistant-bubble);
+  border-bottom-left-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+/* Code blocks in messages */
+.message-content code {
+  background-color: rgba(0, 0, 0, 0.3);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-family: 'SF Mono', 'Fira Code', monospace;
+  font-size: 13px;
+}
+
+.message-content pre {
+  background-color: rgba(0, 0, 0, 0.3);
+  padding: 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.message-content pre code {
+  background: none;
+  padding: 0;
+}
+
+/* Streaming indicator */
+.streaming-indicator {
+  display: inline-block;
+  width: 8px;
+  height: 16px;
+  background-color: var(--az-gold);
+  animation: blink 1s infinite;
+  margin-left: 2px;
+  vertical-align: middle;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+/* Input Area */
+.input-area {
+  display: flex;
+  gap: 12px;
+  padding: 16px 20px;
+  background-color: var(--bg-secondary);
+  border-top: 1px solid var(--border);
+}
+
+.input-area textarea {
+  flex: 1;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background-color: var(--input-bg);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-family: inherit;
+  resize: none;
+  min-height: 48px;
+  max-height: 200px;
+  line-height: 1.5;
+}
+
+.input-area textarea:focus {
+  outline: none;
+  border-color: var(--az-purple-light);
+  box-shadow: 0 0 0 2px rgba(45, 42, 110, 0.3);
+}
+
+.input-area textarea::placeholder {
+  color: var(--text-secondary);
+}
+
+.input-area button {
+  padding: 12px 24px;
+  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-purple-light) 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  align-self: flex-end;
+}
+
+.input-area button:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-gold-dark) 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(45, 42, 110, 0.4);
+}
+
+.input-area button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Error message */
+.error-message {
+  background-color: rgba(45, 42, 110, 0.2);
+  border: 1px solid var(--az-purple);
+  color: var(--az-gold);
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin: 8px 20px;
+}
+
+/* Welcome screen */
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+  color: var(--text-secondary);
+  gap: 16px;
+}
+
+.welcome h2 {
+  color: var(--text-primary);
+  font-size: 28px;
+  font-weight: 600;
+  background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-gold) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.welcome p {
+  max-width: 400px;
+  line-height: 1.6;
+}
+
+.welcome::before {
+  content: '';
+  width: 64px;
+  height: 64px;
+  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-magenta) 100%);
+  border-radius: 16px;
+  margin-bottom: 8px;
+}

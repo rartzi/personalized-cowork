@@ -1,0 +1,40 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface StreamChunk {
+  type: 'text' | 'error' | 'done';
+  content?: string;
+  error?: string;
+}
+
+export interface Config {
+  model: string;
+  baseUrl: string;
+}
+
+contextBridge.exposeInMainWorld('api', {
+  // Non-streaming chat
+  chat: (messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> => {
+    return ipcRenderer.invoke('chat', messages);
+  },
+
+  // Streaming chat
+  chatStream: (messages: ChatMessage[]) => {
+    ipcRenderer.send('chat-stream', messages);
+  },
+
+  onStreamChunk: (callback: (chunk: StreamChunk) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, chunk: StreamChunk) => callback(chunk);
+    ipcRenderer.on('chat-stream-chunk', handler);
+    return () => ipcRenderer.removeListener('chat-stream-chunk', handler);
+  },
+
+  // Get configuration
+  getConfig: (): Promise<Config> => {
+    return ipcRenderer.invoke('get-config');
+  },
+});
