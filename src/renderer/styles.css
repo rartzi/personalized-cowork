@@ -5,25 +5,25 @@
 }
 
 :root {
-  /* AstraZeneca Brand Colors (from logo) */
-  --az-purple: #2D2A6E;
-  --az-purple-dark: #1E1B4D;
-  --az-purple-light: #3D3A8E;
-  --az-gold: #FFC726;
-  --az-gold-dark: #E5A800;
+  /* AstraZeneca Brand Colors */
+  --az-purple: #830051;
+  --az-purple-dark: #5c0039;
+  --az-purple-light: #a50064;
+  --az-magenta: #d40f7d;
+  --az-gold: #f0ab00;
 
   /* Application Colors */
-  --bg-primary: #12111C;
-  --bg-secondary: #1A1928;
-  --bg-tertiary: #232236;
+  --bg-primary: #1a1520;
+  --bg-secondary: #241a2e;
+  --bg-tertiary: #2e2438;
   --text-primary: #f5f5f5;
-  --text-secondary: #9895B0;
+  --text-secondary: #b0a0b8;
   --accent: var(--az-purple);
   --accent-hover: var(--az-purple-light);
-  --user-bubble: #2A2850;
-  --assistant-bubble: #1E1D30;
-  --border: #3A3860;
-  --input-bg: #0E0D16;
+  --user-bubble: #3d2a4a;
+  --assistant-bubble: #2a1f32;
+  --border: #4a3858;
+  --input-bg: #1a1220;
 }
 
 html, body, #root {
@@ -153,7 +153,7 @@ body {
   display: inline-block;
   width: 8px;
   height: 16px;
-  background-color: var(--az-gold);
+  background-color: var(--az-magenta);
   animation: blink 1s infinite;
   margin-left: 2px;
   vertical-align: middle;
@@ -190,8 +190,8 @@ body {
 
 .input-area textarea:focus {
   outline: none;
-  border-color: var(--az-purple-light);
-  box-shadow: 0 0 0 2px rgba(45, 42, 110, 0.3);
+  border-color: var(--az-purple);
+  box-shadow: 0 0 0 2px rgba(131, 0, 81, 0.2);
 }
 
 .input-area textarea::placeholder {
@@ -200,7 +200,7 @@ body {
 
 .input-area button {
   padding: 12px 24px;
-  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-purple-light) 100%);
+  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-magenta) 100%);
   color: white;
   border: none;
   border-radius: 8px;
@@ -212,9 +212,9 @@ body {
 }
 
 .input-area button:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-gold-dark) 100%);
+  background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-magenta) 100%);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(45, 42, 110, 0.4);
+  box-shadow: 0 4px 12px rgba(131, 0, 81, 0.3);
 }
 
 .input-area button:disabled {
@@ -226,9 +226,9 @@ body {
 
 /* Error message */
 .error-message {
-  background-color: rgba(45, 42, 110, 0.2);
+  background-color: rgba(131, 0, 81, 0.2);
   border: 1px solid var(--az-purple);
-  color: var(--az-gold);
+  color: var(--az-magenta);
   padding: 12px 16px;
   border-radius: 8px;
   margin: 8px 20px;
@@ -250,7 +250,7 @@ body {
   color: var(--text-primary);
   font-size: 28px;
   font-weight: 600;
-  background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-gold) 100%);
+  background: linear-gradient(135deg, var(--az-magenta) 0%, var(--az-gold) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -265,7 +265,7 @@ body {
   content: '';
   width: 64px;
   height: 64px;
-  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-purple-light) 100%);
+  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-magenta) 100%);
   border-radius: 16px;
   margin-bottom: 8px;
 }
