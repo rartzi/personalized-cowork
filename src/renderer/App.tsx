@@ -128,6 +128,9 @@ function App() {
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
               get your work done.
             </p>
+            <span className="welcome-credit">
+              Developed by Aleix Puig — AI Enterprise Architecture
+            </span>
           </div>
         ) : (
           <>
