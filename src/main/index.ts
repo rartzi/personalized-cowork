@@ -20,14 +20,18 @@ const GATEWAY_URL = TRUEFOUNDRY_GATEWAY || ANTHROPIC_GATEWAY;
 const ANTHROPIC_MODEL = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || 'claude-sonnet-4-5-20250929';
 const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o'; // TrueFoundry model
 
+// API Keys
+const ANTHROPIC_API_KEY = process.env.ANTHROPIC_AUTH_TOKEN;
+const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.ANTHROPIC_AUTH_TOKEN;
+
 // Initialize clients
 const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_AUTH_TOKEN,
+  apiKey: ANTHROPIC_API_KEY,
   baseURL: ANTHROPIC_GATEWAY,
 });
 
 const openai = new OpenAI({
-  apiKey: process.env.ANTHROPIC_AUTH_TOKEN, // TrueFoundry uses same token
+  apiKey: TRUEFOUNDRY_API_KEY,
   baseURL: TRUEFOUNDRY_GATEWAY,
 });
 
