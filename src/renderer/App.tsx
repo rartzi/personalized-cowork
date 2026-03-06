@@ -181,6 +181,9 @@ function App() {
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
             <h2>Welcome to AZ-Avatar</h2>
+            <p className="tagline">
+              <strong>Your representation in the Agentic Enterprise.</strong>
+            </p>
             <p>
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
               get your work done.

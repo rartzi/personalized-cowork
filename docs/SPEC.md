@@ -2,6 +2,8 @@
 
 ## 1. Overview
 
+**AZ-Avatar is your representation in the Agentic Enterprise.**
+
 AZ-Avatar is the human interface to the enterprise agentic system. The company operates as a unified AI-native organization where all work—across all departments, functions, and systems—is orchestrated by interconnected agents. Human workers interact with this enterprise-wide intelligence through a single conversational interface.
 
 **Core Philosophy**: Chat is work. Every task, request, query, or collaboration happens through conversation. The AI system understands intent, routes to appropriate agents, executes actions, and returns results as interactive artifacts.
