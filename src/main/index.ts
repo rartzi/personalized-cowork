@@ -39,10 +39,9 @@ const anthropic = new Anthropic({
 });
 
 const openai = new OpenAI({
-  apiKey: 'dummy', // Required by SDK but overridden by Authorization header
+  apiKey: TRUEFOUNDRY_API_KEY,
   baseURL: TRUEFOUNDRY_GATEWAY,
   defaultHeaders: {
-    'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
     'X-TFY-METADATA': '{}',
     'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
   },
