@@ -5,38 +5,23 @@ dotenv.config();
 
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
-import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 
 let mainWindow: BrowserWindow | null = null;
 
-// Gateway configuration
-// AZ_AI_GATEWAY (TrueFoundry) takes precedence over ANTHROPIC_BASE_URL
+// Gateway configuration - TrueFoundry only
 const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
-const ANTHROPIC_GATEWAY = process.env.ANTHROPIC_BASE_URL;
+const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o';
+const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.AI_GATEWAY_SECRET;
 
-// Determine which gateway to use
-// If AZ_AI_GATEWAY is set, use TrueFoundry (OpenAI-compatible)
-// Otherwise, use Anthropic gateway
-const GATEWAY_TYPE: 'truefoundry' | 'anthropic' = TRUEFOUNDRY_GATEWAY ? 'truefoundry' : 'anthropic';
-const GATEWAY_URL = TRUEFOUNDRY_GATEWAY || ANTHROPIC_GATEWAY;
+if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
+  console.error('Error: AZ_AI_GATEWAY and AZ_AI_KEY must be set in .env file');
+  app.quit();
+}
 
-// Model configuration
-const ANTHROPIC_MODEL = process.env.ANTHROPIC_DEFAULT_SONNET_MODEL || 'claude-sonnet-4-5-20250929';
-const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o'; // TrueFoundry model
-
-// API Keys
-const ANTHROPIC_API_KEY = process.env.ANTHROPIC_AUTH_TOKEN;
-const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.AI_GATEWAY_SECRET || process.env.ANTHROPIC_AUTH_TOKEN;
-
-// Initialize clients
-const anthropic = new Anthropic({
-  apiKey: ANTHROPIC_API_KEY,
-  baseURL: ANTHROPIC_GATEWAY,
-});
-
+// Initialize OpenAI client for TrueFoundry gateway
 const openai = new OpenAI({
   apiKey: TRUEFOUNDRY_API_KEY,
   baseURL: TRUEFOUNDRY_GATEWAY,
@@ -46,12 +31,8 @@ const openai = new OpenAI({
   },
 });
 
-// Initialize tool discovery service with dynamic discovery
-const toolDiscovery = new ToolDiscoveryService(
-  GATEWAY_TYPE,
-  GATEWAY_URL,
-  GATEWAY_TYPE === 'truefoundry' ? TRUEFOUNDRY_API_KEY : ANTHROPIC_API_KEY
-);
+// Initialize tool discovery service (values guaranteed to exist by check above)
+const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
 
 // Message type for chat
 interface ChatMessage {
@@ -59,50 +40,27 @@ interface ChatMessage {
   content: string;
 }
 
-// Unified chat function
+// Chat function using TrueFoundry gateway
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
   try {
-    if (GATEWAY_TYPE === 'truefoundry') {
-      // Use OpenAI-compatible API for TrueFoundry
-      const response = await openai.chat.completions.create({
-        model: AZ_AI_MODEL,
-        messages: messages,
-        max_tokens: 4096,
-      });
+    const response = await openai.chat.completions.create({
+      model: AZ_AI_MODEL,
+      messages: messages,
+      max_tokens: 4096,
+    });
 
-      const content = response.choices[0]?.message?.content;
-      if (content) {
-        return { success: true, content };
-      }
-      return { success: false, error: 'No content in response' };
-    } else {
-      // Use Anthropic API
-      const anthropicMessages = messages
-        .filter(m => m.role !== 'system')
-        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
-
-      const systemMessage = messages.find(m => m.role === 'system')?.content;
-
-      const response = await anthropic.messages.create({
-        model: ANTHROPIC_MODEL,
-        max_tokens: 4096,
-        messages: anthropicMessages,
-        ...(systemMessage && { system: systemMessage }),
-      });
-
-      const content = response.content[0];
-      if (content.type === 'text') {
-        return { success: true, content: content.text };
-      }
-      return { success: false, error: 'Unexpected response type' };
+    const content = response.choices[0]?.message?.content;
+    if (content) {
+      return { success: true, content };
     }
+    return { success: false, error: 'No content in response' };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return { success: false, error: message };
   }
 }
 
-// Unified streaming chat function
+// Streaming chat function using TrueFoundry gateway
 async function chatStream(
   messages: ChatMessage[],
   onText: (text: string) => void,
@@ -110,43 +68,29 @@ async function chatStream(
   onDone: () => void
 ): Promise<void> {
   try {
-    if (GATEWAY_TYPE === 'truefoundry') {
-      // Use OpenAI-compatible streaming for TrueFoundry
-      const stream = await openai.chat.completions.create({
-        model: AZ_AI_MODEL,
-        messages: messages,
-        max_tokens: 4096,
-        stream: true,
-      });
+    // Add system message to disable built-in tool use
+    const messagesWithSystem = [
+      {
+        role: 'system' as const,
+        content: 'You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.',
+      },
+      ...messages.filter(m => m.role !== 'system'),
+    ];
 
-      for await (const chunk of stream) {
-        const content = chunk.choices[0]?.delta?.content;
-        if (content) {
-          onText(content);
-        }
+    const stream = await openai.chat.completions.create({
+      model: AZ_AI_MODEL,
+      messages: messagesWithSystem,
+      max_tokens: 4096,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        onText(content);
       }
-      onDone();
-    } else {
-      // Use Anthropic streaming
-      const anthropicMessages = messages
-        .filter(m => m.role !== 'system')
-        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
-
-      const systemMessage = messages.find(m => m.role === 'system')?.content;
-
-      const stream = anthropic.messages.stream({
-        model: ANTHROPIC_MODEL,
-        max_tokens: 4096,
-        messages: anthropicMessages,
-        ...(systemMessage && { system: systemMessage }),
-      });
-
-      stream.on('text', onText);
-      stream.on('error', (error) => onError(error.message));
-      stream.on('end', onDone);
-
-      await stream.finalMessage();
     }
+    onDone();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     onError(message);
@@ -181,81 +125,73 @@ async function chatStreamWithTools(
 
     console.log(`Streaming chat with ${tools.length} MCP tools available`);
 
-    if (GATEWAY_TYPE === 'truefoundry') {
-      // OpenAI-compatible API with tool support
-      // TrueFoundry gateway handles MCP tool execution automatically
-      const openaiMessages = messages.map(m => ({
-        role: m.role,
-        content: m.content,
-      }));
+    // TrueFoundry gateway handles MCP tool execution automatically
+    const openaiMessages = messages.map(m => ({
+      role: m.role,
+      content: m.content,
+    }));
 
-      const response = await openai.chat.completions.create({
-        model: AZ_AI_MODEL,
-        messages: openaiMessages as any,
-        tools: tools.map(t => ({
-          type: 'function' as const,
-          function: {
-            name: t.name,
-            description: t.description,
-            parameters: t.input_schema,
-          },
-        })),
-        max_tokens: 4096,
-        stream: true,
-      });
+    const response = await openai.chat.completions.create({
+      model: AZ_AI_MODEL,
+      messages: openaiMessages as any,
+      tools: tools.map(t => ({
+        type: 'function' as const,
+        function: {
+          name: t.name,
+          description: t.description,
+          parameters: t.input_schema,
+        },
+      })),
+      tool_choice: 'auto', // Let Claude decide when to use tools
+      max_tokens: 4096,
+      stream: true,
+    });
 
-      for await (const chunk of response) {
-        const delta = chunk.choices[0]?.delta;
+    for await (const chunk of response) {
+      const delta = chunk.choices[0]?.delta;
 
-        // Stream text content
-        if (delta?.content) {
-          onText(delta.content);
-        }
+      // Stream text content
+      if (delta?.content) {
+        onText(delta.content);
+      }
 
-        // Report tool usage (gateway handles execution internally)
-        if (delta?.tool_calls) {
-          for (const toolCall of delta.tool_calls) {
-            if (toolCall.function?.name) {
-              try {
-                const toolUse: ToolUseBlock = {
-                  type: 'tool_use',
-                  id: toolCall.id || 'unknown',
-                  name: toolCall.function.name,
-                  input: toolCall.function.arguments ? JSON.parse(toolCall.function.arguments) : {},
-                };
-                onToolUse(toolUse);
-                console.log(`Tool used: ${toolUse.name}`, toolUse.input);
+      // Report tool usage (gateway handles execution internally)
+      if (delta?.tool_calls) {
+        for (const toolCall of delta.tool_calls) {
+          if (toolCall.function?.name) {
+            try {
+              const toolUse: ToolUseBlock = {
+                type: 'tool_use',
+                id: toolCall.id || 'unknown',
+                name: toolCall.function.name,
+                input: toolCall.function.arguments ? JSON.parse(toolCall.function.arguments) : {},
+              };
+              onToolUse(toolUse);
+              console.log(`Tool used: ${toolUse.name}`, toolUse.input);
 
-                // Simulate tool completion for UI feedback
-                // (TrueFoundry gateway executes tools internally, so we infer success)
-                const result: ToolResultBlock = {
-                  type: 'tool_result',
-                  tool_use_id: toolUse.id,
-                  content: 'Tool executed by gateway (result incorporated in response)',
-                  is_error: false,
-                };
-                onToolResult(result);
-              } catch (e) {
-                console.error('Failed to parse tool call:', e);
-              }
+              // Simulate tool completion for UI feedback
+              // (TrueFoundry gateway executes tools internally, so we infer success)
+              const result: ToolResultBlock = {
+                type: 'tool_result',
+                tool_use_id: toolUse.id,
+                content: 'Tool executed by gateway (result incorporated in response)',
+                is_error: false,
+              };
+              onToolResult(result);
+            } catch (e) {
+              console.error('Failed to parse tool call:', e);
             }
           }
         }
-
-        // Check for completion
-        if (chunk.choices[0]?.finish_reason === 'stop' || chunk.choices[0]?.finish_reason === 'length') {
-          break;
-        }
       }
 
-      onDone();
-
-    } else {
-      // Direct Anthropic API (no gateway mediation)
-      // Falls back to standard streaming without tool execution
-      console.log('Tool calling not implemented for direct Anthropic gateway');
-      return chatStream(messages, onText, onError, onDone);
+      // Check for completion
+      if (chunk.choices[0]?.finish_reason === 'stop' || chunk.choices[0]?.finish_reason === 'length') {
+        break;
+      }
     }
+
+    onDone();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error('Chat stream error:', message);
@@ -326,9 +262,9 @@ function setupIpcHandlers() {
   // Get configuration info
   ipcMain.handle('get-config', () => {
     return {
-      model: GATEWAY_TYPE === 'truefoundry' ? AZ_AI_MODEL : ANTHROPIC_MODEL,
-      gatewayUrl: GATEWAY_URL,
-      gatewayType: GATEWAY_TYPE,
+      model: AZ_AI_MODEL,
+      gatewayUrl: TRUEFOUNDRY_GATEWAY,
+      gatewayType: 'truefoundry',
     };
   });
 }

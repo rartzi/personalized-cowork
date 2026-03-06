@@ -15,14 +15,13 @@ export class ToolDiscoveryService {
   private cacheTTL = 300000; // 5 minutes
 
   constructor(
-    private gatewayType: 'truefoundry' | 'anthropic',
-    private gatewayUrl?: string,
-    private apiKey?: string
+    private gatewayUrl: string,
+    private apiKey: string
   ) {}
 
   /**
-   * Returns available MCP tools for the current gateway.
-   * For TrueFoundry, fetches from the gateway's tool discovery endpoint.
+   * Returns available MCP tools from TrueFoundry gateway.
+   * Fetches from the gateway's tool discovery endpoint.
    * The gateway handles actual tool execution when these are used in chat.
    */
   async discoverTools(): Promise<McpTool[]> {
@@ -31,66 +30,55 @@ export class ToolDiscoveryService {
       return this.cachedTools;
     }
 
-    if (this.gatewayType === 'truefoundry') {
-      if (!this.gatewayUrl || !this.apiKey) {
-        console.warn('Gateway URL or API key not configured for tool discovery');
-        return [];
-      }
+    try {
+      // Try multiple possible endpoint patterns
+      const endpoints = [
+        `${this.gatewayUrl}/mcp/tools`,
+        `${this.gatewayUrl}/tools`,
+        `${this.gatewayUrl}/integrations/mcp/tools`,
+      ];
 
-      try {
-        // Try multiple possible endpoint patterns
-        const endpoints = [
-          `${this.gatewayUrl}/mcp/tools`,
-          `${this.gatewayUrl}/tools`,
-          `${this.gatewayUrl}/integrations/mcp/tools`,
-        ];
+      for (const endpoint of endpoints) {
+        try {
+          console.log(`Attempting tool discovery from: ${endpoint}`);
 
-        for (const endpoint of endpoints) {
-          try {
-            console.log(`Attempting tool discovery from: ${endpoint}`);
+          const response = await fetch(endpoint, {
+            method: 'GET',
+            headers: {
+              'Authorization': `JWT ${this.apiKey}`,
+              'Content-Type': 'application/json',
+              'X-TFY-METADATA': '{}',
+            },
+          });
 
-            const response = await fetch(endpoint, {
-              method: 'GET',
-              headers: {
-                'Authorization': `JWT ${this.apiKey}`,
-                'Content-Type': 'application/json',
-                'X-TFY-METADATA': '{}',
-              },
-            });
+          if (response.ok) {
+            const data = await response.json();
 
-            if (response.ok) {
-              const data = await response.json();
+            // Handle different response formats
+            const tools = this.parseToolsResponse(data);
 
-              // Handle different response formats
-              const tools = this.parseToolsResponse(data);
-
-              if (tools.length > 0) {
-                this.cachedTools = tools;
-                this.lastFetch = new Date();
-                console.log(`✓ Discovered ${tools.length} tools from ${endpoint}`);
-                return tools;
-              }
+            if (tools.length > 0) {
+              this.cachedTools = tools;
+              this.lastFetch = new Date();
+              console.log(`✓ Discovered ${tools.length} tools from ${endpoint}`);
+              return tools;
             }
-          } catch (error) {
-            // Continue to next endpoint
-            continue;
           }
+        } catch (error) {
+          // Continue to next endpoint
+          continue;
         }
-
-        // If all endpoints fail, log and return empty array
-        console.warn('No MCP tool discovery endpoint found. MCP features will be unavailable.');
-        console.warn('Configure MCP integrations in TrueFoundry or add tools to discovery.ts');
-        this.cachedTools = [];
-        return [];
-
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        console.error(`Tool discovery error: ${message}`);
-        return [];
       }
-    } else {
-      // Anthropic gateway doesn't have MCP integration
+
+      // If all endpoints fail, log and return empty array
+      console.warn('No MCP tool discovery endpoint found. MCP features will be unavailable.');
+      console.warn('Configure MCP integrations in TrueFoundry or add tools to discovery.ts');
       this.cachedTools = [];
+      return [];
+
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      console.error(`Tool discovery error: ${message}`);
       return [];
     }
   }
