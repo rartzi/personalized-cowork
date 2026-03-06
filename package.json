@@ -1,5 +1,5 @@
 {
-  "name": "az-coworker",
+  "name": "az-avatar",
   "version": "1.0.0",
   "description": "Enterprise AI Assistant - Human interface to the agentic enterprise",
   "main": "dist/main/index.js",
@@ -44,8 +44,8 @@
     "wait-on": "^9.0.4"
   },
   "build": {
-    "appId": "com.astrazeneca.az-coworker",
-    "productName": "AZ-Coworker",
+    "appId": "com.astrazeneca.az-avatar",
+    "productName": "AZ-Avatar",
     "directories": {
       "output": "release"
     },

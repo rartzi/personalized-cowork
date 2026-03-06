@@ -1,8 +1,8 @@
-# AZ-Coworker Desktop Client Specification
+# AZ-Avatar Desktop Client Specification
 
 ## 1. Overview
 
-AZ-Coworker is the human interface to the enterprise agentic system. The company operates as a unified AI-native organization where all work—across all departments, functions, and systems—is orchestrated by interconnected agents. Human workers interact with this enterprise-wide intelligence through a single conversational interface.
+AZ-Avatar is the human interface to the enterprise agentic system. The company operates as a unified AI-native organization where all work—across all departments, functions, and systems—is orchestrated by interconnected agents. Human workers interact with this enterprise-wide intelligence through a single conversational interface.
 
 **Core Philosophy**: Chat is work. Every task, request, query, or collaboration happens through conversation. The AI system understands intent, routes to appropriate agents, executes actions, and returns results as interactive artifacts.
 
@@ -26,7 +26,7 @@ AZ-Coworker is the human interface to the enterprise agentic system. The company
 └──────────────────────────┼──────────────────────────────────────┘
                            │
                     ┌──────┴──────┐
-                    │ AZ-Coworker │
+                    │ AZ-Avatar │
                     │  (Human UI) │
                     └──────┬──────┘
                            │
@@ -64,7 +64,7 @@ The interface consists of two primary elements:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  AZ-Coworker                                              [─] [□] [×]   │
+│  AZ-Avatar                                              [─] [□] [×]   │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  ┌─────────────────────────────┐  ┌─────────────────────────────────┐  │
@@ -97,7 +97,7 @@ The interface consists of two primary elements:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                    AZ-Coworker Desktop Client                   │
+│                    AZ-Avatar Desktop Client                   │
 ├─────────────────────────────────────────────────────────────────┤
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │                    Presentation Layer                     │   │
@@ -154,7 +154,7 @@ The interface consists of two primary elements:
 
 ```
 ┌────────┐     ┌─────────────┐     ┌──────────┐     ┌─────────┐
-│  User  │────▶│ AZ-Coworker │────▶│ Azure AD │────▶│ Gateway │
+│  User  │────▶│ AZ-Avatar │────▶│ Azure AD │────▶│ Gateway │
 └────────┘     └─────────────┘     └──────────┘     └─────────┘
      │                │                   │               │
      │  1. Launch     │                   │               │

@@ -169,7 +169,7 @@ function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>AZ-Coworker</h1>
+        <h1>AZ-Avatar</h1>
         {config && (
           <span className="config-info">
             {config.model.split('/').pop()?.split(':')[0] || config.model}
@@ -180,7 +180,7 @@ function App() {
       <div className="chat-container" ref={chatContainerRef}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
-            <h2>Welcome to AZ-Coworker</h2>
+            <h2>Welcome to AZ-Avatar</h2>
             <p>
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
               get your work done.
