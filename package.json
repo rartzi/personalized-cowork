@@ -4,14 +4,15 @@
   "description": "Enterprise AI Assistant - Human interface to the agentic enterprise",
   "main": "dist/main/index.js",
   "scripts": {
-    "dev": "concurrently \"npm run dev:renderer\" \"npm run dev:main\"",
+    "dev": "npm run clean:port && concurrently --kill-others \"npm run dev:renderer\" \"npm run dev:main\"",
     "dev:renderer": "vite",
     "dev:main": "wait-on http://localhost:5173 && NODE_ENV=development electron .",
     "build": "npm run build:renderer && npm run build:main",
     "build:renderer": "vite build",
     "build:main": "tsc -p tsconfig.json",
     "start": "electron .",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "clean:port": "lsof -ti:5173 | xargs kill -9 2>/dev/null || true"
   },
   "keywords": [
     "ai",
@@ -23,6 +24,7 @@
   "license": "ISC",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
+    "dotenv": "^17.3.1",
     "electron": "^40.6.1",
     "openai": "^6.25.0",
     "react": "^19.2.4",

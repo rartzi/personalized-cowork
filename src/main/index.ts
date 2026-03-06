@@ -1,3 +1,8 @@
+import dotenv from 'dotenv';
+
+// Load environment variables from .env file
+dotenv.config();
+
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import Anthropic from '@anthropic-ai/sdk';
@@ -22,7 +27,7 @@ const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o'; // TrueFoundry model
 
 // API Keys
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_AUTH_TOKEN;
-const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.ANTHROPIC_AUTH_TOKEN;
+const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.AI_GATEWAY_SECRET || process.env.ANTHROPIC_AUTH_TOKEN;
 
 // Initialize clients
 const anthropic = new Anthropic({
@@ -31,8 +36,13 @@ const anthropic = new Anthropic({
 });
 
 const openai = new OpenAI({
-  apiKey: TRUEFOUNDRY_API_KEY,
+  apiKey: 'dummy', // Required by SDK but overridden by Authorization header
   baseURL: TRUEFOUNDRY_GATEWAY,
+  defaultHeaders: {
+    'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+    'X-TFY-METADATA': '{}',
+    'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
+  },
 });
 
 // Message type for chat
@@ -152,7 +162,8 @@ function createWindow() {
   // Load the app
   if (process.env.NODE_ENV === 'development') {
     mainWindow.loadURL('http://localhost:5173');
-    mainWindow.webContents.openDevTools();
+    // Uncomment to auto-open dev tools:
+    // mainWindow.webContents.openDevTools();
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
