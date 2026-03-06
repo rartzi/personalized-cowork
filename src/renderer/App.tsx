@@ -10,10 +10,40 @@ interface Config {
   baseUrl: string;
 }
 
-interface StreamChunk {
-  type: 'text' | 'error' | 'done';
-  content?: string;
+interface ToolExecution {
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  status: 'executing' | 'completed' | 'failed';
+  result?: string | unknown;
   error?: string;
+}
+
+interface StreamChunk {
+  type: 'text' | 'tool_use' | 'tool_result' | 'error' | 'done';
+  content?: string;
+  tool?: {
+    id: string;
+    name: string;
+    input: Record<string, unknown>;
+    status: string;
+  };
+  tool_result?: {
+    tool_use_id: string;
+    content: string | unknown;
+    is_error: boolean;
+  };
+  error?: string;
+}
+
+interface McpTool {
+  name: string;
+  description: string;
+  input_schema: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
 }
 
 declare global {
@@ -23,6 +53,8 @@ declare global {
       chatStream: (messages: Message[]) => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
+      discoverTools: () => Promise<McpTool[]>;
+      refreshTools: () => Promise<McpTool[]>;
     };
   }
 }
@@ -34,6 +66,7 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [streamingContent, setStreamingContent] = useState('');
+  const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -57,19 +90,41 @@ function App() {
       if (chunk.type === 'text' && chunk.content) {
         streamingContentRef.current += chunk.content;
         setStreamingContent(streamingContentRef.current);
+      } else if (chunk.type === 'tool_use' && chunk.tool) {
+        setActiveTools(prev => [...prev, {
+          id: chunk.tool!.id,
+          name: chunk.tool!.name,
+          input: chunk.tool!.input,
+          status: 'executing'
+        }]);
+      } else if (chunk.type === 'tool_result' && chunk.tool_result) {
+        setActiveTools(prev => prev.map(t =>
+          t.id === chunk.tool_result!.tool_use_id
+            ? {
+                ...t,
+                status: chunk.tool_result!.is_error ? 'failed' : 'completed',
+                result: chunk.tool_result!.content,
+                error: chunk.tool_result!.is_error ? String(chunk.tool_result!.content) : undefined
+              }
+            : t
+        ));
       } else if (chunk.type === 'error') {
         setError(chunk.error || 'An error occurred');
         setIsLoading(false);
         streamingContentRef.current = '';
         setStreamingContent('');
+        setActiveTools([]);
       } else if (chunk.type === 'done') {
         const finalContent = streamingContentRef.current;
-        setMessages(prev => [
-          ...prev,
-          { role: 'assistant', content: finalContent }
-        ]);
+        if (finalContent) {
+          setMessages(prev => [
+            ...prev,
+            { role: 'assistant', content: finalContent }
+          ]);
+        }
         streamingContentRef.current = '';
         setStreamingContent('');
+        setActiveTools([]);
         setIsLoading(false);
       }
     });
@@ -149,6 +204,30 @@ function App() {
                   {streamingContent}
                   <span className="streaming-indicator" />
                 </div>
+              </div>
+            )}
+            {activeTools.length > 0 && (
+              <div className="tool-execution-panel">
+                {activeTools.map(tool => (
+                  <div key={tool.id} className={`tool-card ${tool.status}`}>
+                    <div className="tool-header">
+                      <span className="tool-icon">🔧</span>
+                      <span className="tool-name">{tool.name}</span>
+                      <span className="tool-status">{tool.status}</span>
+                    </div>
+                    <div className="tool-input">
+                      {JSON.stringify(tool.input, null, 2)}
+                    </div>
+                    {tool.status === 'completed' && tool.result && (
+                      <div className="tool-result">
+                        {typeof tool.result === 'string' ? tool.result : JSON.stringify(tool.result, null, 2)}
+                      </div>
+                    )}
+                    {tool.status === 'failed' && tool.error && (
+                      <div className="tool-error">{tool.error}</div>
+                    )}
+                  </div>
+                ))}
               </div>
             )}
           </>

@@ -1,15 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { McpTool, StreamChunk as SharedStreamChunk, ToolExecutionStatus } from '../shared/tool-types';
 
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
 }
 
-export interface StreamChunk {
-  type: 'text' | 'error' | 'done';
-  content?: string;
-  error?: string;
-}
+export type StreamChunk = SharedStreamChunk;
 
 export interface Config {
   model: string;
@@ -36,5 +33,14 @@ contextBridge.exposeInMainWorld('api', {
   // Get configuration
   getConfig: (): Promise<Config> => {
     return ipcRenderer.invoke('get-config');
+  },
+
+  // Tool discovery
+  discoverTools: (): Promise<McpTool[]> => {
+    return ipcRenderer.invoke('discover-tools');
+  },
+
+  refreshTools: (): Promise<McpTool[]> => {
+    return ipcRenderer.invoke('refresh-tools');
   },
 });

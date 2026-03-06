@@ -7,6 +7,9 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
+import { ToolDiscoveryService } from './tools/discovery';
+import { ToolExecutor } from './tools/executor';
+import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -44,6 +47,19 @@ const openai = new OpenAI({
     'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
   },
 });
+
+// Initialize tool services
+const toolDiscovery = new ToolDiscoveryService(
+  GATEWAY_TYPE,
+  GATEWAY_URL,
+  GATEWAY_TYPE === 'truefoundry' ? TRUEFOUNDRY_API_KEY : ANTHROPIC_API_KEY
+);
+
+const toolExecutor = new ToolExecutor(
+  GATEWAY_TYPE,
+  GATEWAY_URL,
+  GATEWAY_TYPE === 'truefoundry' ? TRUEFOUNDRY_API_KEY : ANTHROPIC_API_KEY
+);
 
 // Message type for chat
 interface ChatMessage {
@@ -145,6 +161,215 @@ async function chatStream(
   }
 }
 
+// Unified streaming chat function with tool support
+async function chatStreamWithTools(
+  messages: ChatMessage[],
+  onText: (text: string) => void,
+  onToolUse: (tool: ToolUseBlock) => void,
+  onToolResult: (result: ToolResultBlock) => void,
+  onError: (error: string) => void,
+  onDone: () => void
+): Promise<void> {
+  const maxIterations = 10;
+  let iteration = 0;
+
+  try {
+    // Discover available tools
+    const tools = await toolDiscovery.discoverTools();
+
+    if (tools.length === 0) {
+      console.log('No tools discovered, falling back to standard chat');
+      return chatStream(messages, onText, onError, onDone);
+    }
+
+    console.log(`Using ${tools.length} tools for agentic chat`);
+    let conversationMessages = [...messages];
+
+    while (iteration < maxIterations) {
+      iteration++;
+      let hasToolCalls = false;
+
+      if (GATEWAY_TYPE === 'truefoundry') {
+        // OpenAI-compatible tool calling for TrueFoundry
+        const openaiMessages = conversationMessages.map(m => ({
+          role: m.role,
+          content: m.content,
+        }));
+
+        const response = await openai.chat.completions.create({
+          model: AZ_AI_MODEL,
+          messages: openaiMessages as any,
+          tools: tools.map(t => ({
+            type: 'function' as const,
+            function: {
+              name: t.name,
+              description: t.description,
+              parameters: t.input_schema,
+            },
+          })),
+          max_tokens: 4096,
+          stream: true,
+        });
+
+        let currentToolCall: any = null;
+        let accumulatedContent = '';
+
+        for await (const chunk of response) {
+          const delta = chunk.choices[0]?.delta;
+
+          if (delta?.content) {
+            const content = delta.content;
+            accumulatedContent += content;
+            onText(content);
+          }
+
+          if (delta?.tool_calls) {
+            hasToolCalls = true;
+            for (const toolCallDelta of delta.tool_calls) {
+              if (toolCallDelta.index !== undefined) {
+                if (!currentToolCall || currentToolCall.index !== toolCallDelta.index) {
+                  currentToolCall = {
+                    index: toolCallDelta.index,
+                    id: toolCallDelta.id || '',
+                    function: {
+                      name: toolCallDelta.function?.name || '',
+                      arguments: toolCallDelta.function?.arguments || '',
+                    },
+                  };
+                } else {
+                  currentToolCall.function.arguments += toolCallDelta.function?.arguments || '';
+                }
+              }
+            }
+          }
+        }
+
+        // Process accumulated tool calls
+        if (hasToolCalls && currentToolCall) {
+          const toolUse: ToolUseBlock = {
+            type: 'tool_use',
+            id: currentToolCall.id,
+            name: currentToolCall.function.name,
+            input: JSON.parse(currentToolCall.function.arguments),
+          };
+
+          onToolUse(toolUse);
+
+          // Execute tool
+          const result = await toolExecutor.executeToolViaGateway(
+            toolUse.name,
+            toolUse.input,
+            toolUse.id
+          );
+
+          onToolResult(result);
+
+          // Add to conversation history
+          conversationMessages.push({
+            role: 'assistant',
+            content: accumulatedContent,
+          });
+          conversationMessages.push({
+            role: 'user',
+            content: `Tool "${toolUse.name}" result: ${JSON.stringify(result.content)}`,
+          });
+        } else {
+          // No tool calls, we're done
+          break;
+        }
+
+      } else {
+        // Anthropic tool calling
+        const anthropicMessages = conversationMessages
+          .filter(m => m.role !== 'system')
+          .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+
+        const systemMessage = conversationMessages.find(m => m.role === 'system')?.content;
+
+        const stream = anthropic.messages.stream({
+          model: ANTHROPIC_MODEL,
+          max_tokens: 4096,
+          messages: anthropicMessages,
+          tools: tools.map(t => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.input_schema,
+          })),
+          ...(systemMessage && { system: systemMessage }),
+        });
+
+        let toolUsed = false;
+        const toolBlocks: ToolUseBlock[] = [];
+
+        stream.on('text', (text) => {
+          onText(text);
+        });
+
+        stream.on('contentBlock', (block: any) => {
+          if (block.type === 'tool_use') {
+            toolUsed = true;
+            hasToolCalls = true;
+            const toolUse: ToolUseBlock = {
+              type: 'tool_use',
+              id: block.id,
+              name: block.name,
+              input: block.input,
+            };
+            toolBlocks.push(toolUse);
+            onToolUse(toolUse);
+          }
+        });
+
+        const finalMessage = await stream.finalMessage();
+
+        // Execute tools and add results to conversation
+        if (toolUsed && toolBlocks.length > 0) {
+          const toolResults: ToolResultBlock[] = [];
+
+          for (const toolUse of toolBlocks) {
+            const result = await toolExecutor.executeToolViaGateway(
+              toolUse.name,
+              toolUse.input,
+              toolUse.id
+            );
+            toolResults.push(result);
+            onToolResult(result);
+          }
+
+          // Add assistant message with tool uses
+          conversationMessages.push({
+            role: 'assistant',
+            content: finalMessage.content.map((c: any) =>
+              c.type === 'text' ? c.text : c
+            ).join(''),
+          });
+
+          // Add user message with tool results
+          conversationMessages.push({
+            role: 'user',
+            content: toolResults.map(r =>
+              `Tool "${toolBlocks.find(t => t.id === r.tool_use_id)?.name}" result: ${JSON.stringify(r.content)}`
+            ).join('\n'),
+          });
+        } else {
+          // No tool calls, we're done
+          break;
+        }
+      }
+
+      // If no tool calls were made, exit the loop
+      if (!hasToolCalls) {
+        break;
+      }
+    }
+
+    onDone();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    onError(message);
+  }
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -173,31 +398,52 @@ function createWindow() {
   });
 }
 
-// Handle chat messages from renderer (non-streaming)
-ipcMain.handle('chat', async (_event, messages: ChatMessage[]) => {
-  return chat(messages);
-});
+function setupIpcHandlers() {
+  // Handle chat messages from renderer (non-streaming)
+  ipcMain.handle('chat', async (_event, messages: ChatMessage[]) => {
+    return chat(messages);
+  });
 
-// Handle streaming chat messages
-ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
-  await chatStream(
-    messages,
-    (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text }),
-    (error) => event.sender.send('chat-stream-chunk', { type: 'error', error }),
-    () => event.sender.send('chat-stream-chunk', { type: 'done' })
-  );
-});
+  // Handle streaming chat messages with tool support
+  ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
+    await chatStreamWithTools(
+      messages,
+      (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text }),
+      (tool) => event.sender.send('chat-stream-chunk', {
+        type: 'tool_use',
+        tool: { id: tool.id, name: tool.name, input: tool.input, status: 'executing' }
+      }),
+      (result) => event.sender.send('chat-stream-chunk', { type: 'tool_result', tool_result: result }),
+      (error) => event.sender.send('chat-stream-chunk', { type: 'error', error }),
+      () => event.sender.send('chat-stream-chunk', { type: 'done' })
+    );
+  });
 
-// Get configuration info
-ipcMain.handle('get-config', () => {
-  return {
-    model: GATEWAY_TYPE === 'truefoundry' ? AZ_AI_MODEL : ANTHROPIC_MODEL,
-    gatewayUrl: GATEWAY_URL,
-    gatewayType: GATEWAY_TYPE,
-  };
-});
+  // Discover available tools
+  ipcMain.handle('discover-tools', async () => {
+    return toolDiscovery.discoverTools();
+  });
 
-app.whenReady().then(createWindow);
+  // Refresh tool cache
+  ipcMain.handle('refresh-tools', async () => {
+    toolDiscovery.clearCache();
+    return toolDiscovery.discoverTools();
+  });
+
+  // Get configuration info
+  ipcMain.handle('get-config', () => {
+    return {
+      model: GATEWAY_TYPE === 'truefoundry' ? AZ_AI_MODEL : ANTHROPIC_MODEL,
+      gatewayUrl: GATEWAY_URL,
+      gatewayType: GATEWAY_TYPE,
+    };
+  });
+}
+
+app.whenReady().then(() => {
+  setupIpcHandlers();
+  createWindow();
+});
 
 app.on('window-all-closed', () => {
   // Quit app when all windows are closed (including macOS)
