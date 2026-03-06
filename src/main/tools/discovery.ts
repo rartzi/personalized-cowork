@@ -1,84 +1,87 @@
 import { McpTool } from '../../shared/tool-types';
 
+/**
+ * Simplified tool discovery service for TrueFoundry gateway.
+ *
+ * Note: TrueFoundry's gateway handles MCP tool execution internally.
+ * Tools are pre-configured as integrations by admins. This service
+ * provides a static list of known tools or fetches from configuration.
+ *
+ * The gateway automatically executes tools when passed in chat requests
+ * and routes them to configured MCP servers with proper authentication.
+ */
 export class ToolDiscoveryService {
   private cachedTools: McpTool[] | null = null;
-  private lastFetch: Date | null = null;
-  private cacheTTL: number;
 
   constructor(
-    private gatewayType: 'truefoundry' | 'anthropic',
-    private gatewayUrl: string | undefined,
-    private apiKey: string | undefined,
-    cacheTTL: number = 300000 // 5 minutes default
-  ) {
-    this.cacheTTL = cacheTTL;
-  }
+    private gatewayType: 'truefoundry' | 'anthropic'
+  ) {}
 
+  /**
+   * Returns available MCP tools for the current gateway.
+   * For TrueFoundry, this returns a static list since tools are pre-configured.
+   * The gateway handles actual tool execution when these are used in chat.
+   */
   async discoverTools(): Promise<McpTool[]> {
-    // Check cache validity
-    if (this.isCacheValid()) {
-      return this.cachedTools!;
+    if (this.cachedTools) {
+      return this.cachedTools;
     }
 
-    // Validate configuration
-    if (!this.gatewayUrl || !this.apiKey) {
-      console.warn('Gateway URL or API key not configured for tool discovery');
-      return [];
+    // For TrueFoundry gateway, tools are pre-configured MCP integrations
+    // Return a static list of known tools that the gateway can execute
+    if (this.gatewayType === 'truefoundry') {
+      this.cachedTools = [
+        {
+          name: 'confluence_search',
+          description: 'Search Confluence for documentation and information. Use this when the user asks about internal documentation, policies, or knowledge base articles.',
+          input_schema: {
+            type: 'object',
+            properties: {
+              query: {
+                type: 'string',
+                description: 'The search query to find relevant Confluence pages',
+              },
+              space: {
+                type: 'string',
+                description: 'Optional: Confluence space key to limit search scope',
+              },
+            },
+            required: ['query'],
+          },
+        },
+        {
+          name: 'confluence_get_page',
+          description: 'Retrieve the full content of a specific Confluence page by its ID or title.',
+          input_schema: {
+            type: 'object',
+            properties: {
+              page_id: {
+                type: 'string',
+                description: 'The Confluence page ID',
+              },
+              title: {
+                type: 'string',
+                description: 'The Confluence page title (alternative to page_id)',
+              },
+              space: {
+                type: 'string',
+                description: 'The Confluence space key (required when using title)',
+              },
+            },
+            required: [],
+          },
+        },
+      ];
+    } else {
+      // Anthropic gateway doesn't have MCP integration
+      this.cachedTools = [];
     }
 
-    try {
-      // Fetch from gateway
-      const endpoint = `${this.gatewayUrl}/v1/mcp/tools`;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-
-      // Set authorization based on gateway type
-      if (this.gatewayType === 'truefoundry') {
-        headers['Authorization'] = `JWT ${this.apiKey}`;
-        headers['X-TFY-METADATA'] = '{}';
-        headers['X-TFY-LOGGING-CONFIG'] = '{"enabled": true}';
-      } else {
-        headers['Authorization'] = `Bearer ${this.apiKey}`;
-        headers['anthropic-version'] = '2023-06-01';
-      }
-
-      const response = await fetch(endpoint, {
-        method: 'GET',
-        headers,
-      });
-
-      if (!response.ok) {
-        console.error(`Tool discovery failed: ${response.status} ${response.statusText}`);
-        return [];
-      }
-
-      const data = await response.json();
-      const tools: McpTool[] = data.tools || [];
-      this.cachedTools = tools;
-      this.lastFetch = new Date();
-
-      console.log(`Discovered ${tools.length} tools from gateway`);
-      return tools;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      console.error(`Tool discovery error: ${message}`);
-      return [];
-    }
-  }
-
-  private isCacheValid(): boolean {
-    if (!this.cachedTools || !this.lastFetch) {
-      return false;
-    }
-
-    const now = new Date();
-    const elapsed = now.getTime() - this.lastFetch.getTime();
-    return elapsed < this.cacheTTL;
+    console.log(`Loaded ${this.cachedTools.length} tools for ${this.gatewayType} gateway`);
+    return this.cachedTools;
   }
 
   clearCache(): void {
     this.cachedTools = null;
-    this.lastFetch = null;
   }
 }
