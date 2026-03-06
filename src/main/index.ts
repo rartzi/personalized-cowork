@@ -46,9 +46,12 @@ const openai = new OpenAI({
   },
 });
 
-// Initialize tool discovery service
-// Note: TrueFoundry gateway handles tool execution internally
-const toolDiscovery = new ToolDiscoveryService(GATEWAY_TYPE);
+// Initialize tool discovery service with dynamic discovery
+const toolDiscovery = new ToolDiscoveryService(
+  GATEWAY_TYPE,
+  GATEWAY_URL,
+  GATEWAY_TYPE === 'truefoundry' ? TRUEFOUNDRY_API_KEY : ANTHROPIC_API_KEY
+);
 
 // Message type for chat
 interface ChatMessage {
