@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -194,14 +196,20 @@ function App() {
                 <span className="message-role">
                   {message.role === 'user' ? 'You' : 'Enterprise'}
                 </span>
-                <div className="message-content">{message.content}</div>
+                <div className="message-content">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {message.content}
+                  </ReactMarkdown>
+                </div>
               </div>
             ))}
             {streamingContent && (
               <div className="message assistant">
                 <span className="message-role">Enterprise</span>
                 <div className="message-content">
-                  {streamingContent}
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {streamingContent}
+                  </ReactMarkdown>
                   <span className="streaming-indicator" />
                 </div>
               </div>
