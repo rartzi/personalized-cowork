@@ -365,7 +365,7 @@ function App() {
             onClick={() => setShowMarketplace(true)}
             title="Browse MCP Marketplace"
           >
-            🛒 Marketplace
+            🛒 MCP Servers
           </button>
         </div>
       </header>
