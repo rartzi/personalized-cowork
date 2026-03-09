@@ -303,7 +303,7 @@ export class LocalToolExecutor {
   /**
    * Get current editor content
    */
-  private static async getEditorContent(): Promise<string> {
+  private static async getEditorContent(): Promise<any> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');
     }
@@ -321,8 +321,23 @@ export class LocalToolExecutor {
       ipcMain.once('editor-content-response', (_event, data: { content: string; title: string }) => {
         clearTimeout(timeout);
 
-        // Format as clean string response
-        const response = `Editor Title: ${data.title}\nContent Length: ${data.content.length} characters\n\nContent:\n${data.content}`;
+        // Truncate content if too long (max 3000 chars to avoid API issues)
+        const maxContentLength = 3000;
+        let content = data.content;
+        const truncated = content.length > maxContentLength;
+
+        if (truncated) {
+          content = content.substring(0, maxContentLength);
+        }
+
+        // Return as object - will be JSON.stringified which handles escaping properly
+        const response = {
+          title: data.title,
+          contentLength: data.content.length,
+          content: content,
+          truncated: truncated
+        };
+
         resolve(response);
       });
 
