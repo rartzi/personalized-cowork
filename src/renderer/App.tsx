@@ -219,8 +219,32 @@ function App() {
                       <p>{tool.description}</p>
                       {tool.input_schema.properties && Object.keys(tool.input_schema.properties).length > 0 && (
                         <details className="tool-schema">
-                          <summary>Parameters</summary>
-                          <pre>{JSON.stringify(tool.input_schema, null, 2)}</pre>
+                          <summary>Parameters ({Object.keys(tool.input_schema.properties).length})</summary>
+                          <div className="parameters-list">
+                            {Object.entries(tool.input_schema.properties).map(([paramName, paramSchema]: [string, any]) => (
+                              <div key={paramName} className="parameter-item">
+                                <div className="parameter-header">
+                                  <code className="parameter-name">{paramName}</code>
+                                  {tool.input_schema.required?.includes(paramName) && (
+                                    <span className="parameter-required">required</span>
+                                  )}
+                                  {paramSchema.type && (
+                                    <span className="parameter-type">{paramSchema.type}</span>
+                                  )}
+                                </div>
+                                {paramSchema.description && (
+                                  <p className="parameter-description">{paramSchema.description}</p>
+                                )}
+                                {paramSchema.enum && (
+                                  <div className="parameter-enum">
+                                    Options: {paramSchema.enum.map((val: any) => (
+                                      <code key={val}>{String(val)}</code>
+                                    )).reduce((prev: any, curr: any) => [prev, ', ', curr])}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
                         </details>
                       )}
                     </li>
