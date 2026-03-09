@@ -3,7 +3,6 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
-import { LocalToolExecutor } from './tools/local-tools';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 
 // Load environment variables from .env file
@@ -39,22 +38,26 @@ const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY
 
 /**
  * Execute a tool - either locally or via MCP gateway
- * Local tools (filesystem, CLI) are executed directly in the main process
- * MCP tools are executed via the TrueFoundry gateway
+ * Local tools (filesystem, CLI) are executed via local MCP server in-process
+ * Remote MCP tools are executed via the TrueFoundry gateway
  */
 async function executeTool(toolName: string, toolArgs: Record<string, unknown>): Promise<any> {
   console.log(`Executing tool: ${toolName}`, toolArgs);
 
   try {
-    // Check if this is a local tool
-    if (LocalToolExecutor.isLocalTool(toolName)) {
-      console.log(`→ Executing as local tool`);
-      const result = await LocalToolExecutor.executeTool(toolName, toolArgs);
+    // Get local MCP server from discovery service
+    const localMcpServer = toolDiscovery.getLocalMcpServer();
+    const localTools = await localMcpServer.listTools();
+    const isLocalTool = localTools.some(t => t.name === toolName);
+
+    if (isLocalTool) {
+      console.log(`→ Executing as local MCP tool`);
+      const result = await localMcpServer.callTool(toolName, toolArgs);
       return result;
     }
 
-    // Execute via MCP gateway
-    console.log(`→ Executing via MCP gateway`);
+    // Execute via remote MCP gateway
+    console.log(`→ Executing via remote MCP gateway`);
     return await executeMcpTool(toolName, toolArgs);
   } catch (error) {
     console.error(`Tool execution error for ${toolName}:`, error);
@@ -463,8 +466,8 @@ function createWindow() {
     mainWindow = null;
   });
 
-  // Set main window reference for local tools (editor operations)
-  LocalToolExecutor.setMainWindow(mainWindow);
+  // Set main window reference for local MCP server (editor operations)
+  toolDiscovery.setMainWindow(mainWindow);
 }
 
 function setupIpcHandlers() {

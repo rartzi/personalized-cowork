@@ -1,7 +1,7 @@
 import { McpTool } from '../../shared/tool-types';
 import * as fs from 'fs';
 import * as path from 'path';
-import { LocalToolExecutor } from './local-tools';
+import { LocalMcpServer } from './local-mcp-server';
 
 /**
  * Dynamic tool discovery service for TrueFoundry MCP integration.
@@ -28,11 +28,28 @@ export class ToolDiscoveryService {
   private cacheTTL = 300000; // 5 minutes
   private truefoundryApiUrl = 'https://app.truefoundry.com/api/svc/v1';
   private mcpSessionId: string | null = null;
+  private localMcpServer: LocalMcpServer;
 
   constructor(
     private gatewayUrl: string,
     private apiKey: string
-  ) {}
+  ) {
+    this.localMcpServer = new LocalMcpServer();
+  }
+
+  /**
+   * Set the main window for local MCP server (needed for editor operations)
+   */
+  setMainWindow(window: any) {
+    this.localMcpServer.setMainWindow(window);
+  }
+
+  /**
+   * Get the local MCP server instance
+   */
+  getLocalMcpServer(): LocalMcpServer {
+    return this.localMcpServer;
+  }
 
   /**
    * Initialize MCP session and get session ID.
@@ -127,7 +144,7 @@ export class ToolDiscoveryService {
         console.warn(`Response body:`, text.substring(0, 200));
 
         // Fallback to manual configuration
-        return this.loadManualConfiguration();
+        return await this.loadManualConfiguration();
       }
 
       // Check if response is SSE (event-stream) format
@@ -155,13 +172,13 @@ export class ToolDiscoveryService {
       // Parse MCP protocol response
       const mcpTools = this.parseMcpResponse(data);
 
-      // Combine MCP tools with local tools
-      const localTools = LocalToolExecutor.getLocalTools();
+      // Combine remote MCP tools with local MCP server tools
+      const localTools = await this.getLocalMcpTools();
       const allTools = [...localTools, ...mcpTools];
 
       this.cachedTools = allTools;
       this.lastFetch = new Date();
-      console.log(`✓ Discovered ${mcpTools.length} MCP tools from gateway + ${localTools.length} local tools`);
+      console.log(`✓ Discovered ${mcpTools.length} remote MCP tools + ${localTools.length} local MCP tools`);
       console.log(`All tools:`, allTools.map(t => ({ name: t.name, description: t.description })));
       return allTools;
 
@@ -177,8 +194,21 @@ export class ToolDiscoveryService {
       }
 
       // Fallback to manual configuration if network fails
-      return this.loadManualConfiguration();
+      return await this.loadManualConfiguration();
     }
+  }
+
+  /**
+   * Get local MCP tools from the local MCP server
+   */
+  private async getLocalMcpTools(): Promise<McpTool[]> {
+    const tools = await this.localMcpServer.listTools();
+    // Convert inputSchema (MCP format) to input_schema (McpTool format)
+    return tools.map(tool => ({
+      name: tool.name,
+      description: tool.description,
+      input_schema: tool.inputSchema
+    }));
   }
 
   /**
@@ -186,8 +216,8 @@ export class ToolDiscoveryService {
    * Used as fallback when API discovery fails (SSL, network, etc.)
    * Always includes local tools
    */
-  private loadManualConfiguration(): McpTool[] {
-    const localTools = LocalToolExecutor.getLocalTools();
+  private async loadManualConfiguration(): Promise<McpTool[]> {
+    const localTools = await this.getLocalMcpTools();
 
     try {
       const configPath = path.join(process.cwd(), 'mcp-tools.config.json');
