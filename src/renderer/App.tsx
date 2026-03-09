@@ -236,7 +236,16 @@ function App() {
   return (
     <div className="app">
       <header className="header">
-        <h1>AZ-Avatar</h1>
+        <div className="header-left">
+          <h1>AZ-Avatar</h1>
+          <button
+            className={`tools-button ${showToolExecutions ? 'active' : ''}`}
+            onClick={() => setShowToolExecutions(!showToolExecutions)}
+            title={showToolExecutions ? "Hide tool executions" : "Show tool executions"}
+          >
+            {showToolExecutions ? '👁️' : '👁️‍🗨️'} Show tools
+          </button>
+        </div>
         <div className="header-info">
           {config && (
             <span className="config-info">
@@ -252,13 +261,6 @@ function App() {
               🔧 {availableTools.length} tools
             </button>
           )}
-          <button
-            className={`tools-button ${showToolExecutions ? 'active' : ''}`}
-            onClick={() => setShowToolExecutions(!showToolExecutions)}
-            title={showToolExecutions ? "Hide tool executions" : "Show tool executions"}
-          >
-            {showToolExecutions ? '👁️' : '👁️‍🗨️'} Tools
-          </button>
           <button
             className="tools-button"
             onClick={() => setEditorVisible(!editorVisible)}

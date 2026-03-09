@@ -60,6 +60,17 @@ body {
   font-weight: 600;
   color: #ffffff;
   letter-spacing: 0.5px;
+  -webkit-app-region: drag;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header-left .tools-button {
+  -webkit-app-region: no-drag;
 }
 
 .header-info {
