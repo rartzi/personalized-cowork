@@ -321,18 +321,6 @@ function App() {
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
               get your work done.
             </p>
-            {availableTools.length > 0 && (
-              <div className="available-tools">
-                <h3>🔧 Available Tools</h3>
-                <ul>
-                  {availableTools.map((tool, idx) => (
-                    <li key={idx}>
-                      <strong>{tool.name}</strong> - {tool.description}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
             <span className="welcome-credit">
               Developed by Aleix Puig — AI Enterprise Architecture
             </span>
