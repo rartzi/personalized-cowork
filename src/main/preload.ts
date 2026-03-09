@@ -44,6 +44,11 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('refresh-tools');
   },
 
+  // MCP Marketplace
+  fetchMarketplace: (cursor?: string, search?: string): Promise<{ success: boolean; data?: any; error?: string }> => {
+    return ipcRenderer.invoke('fetch-marketplace', cursor, search);
+  },
+
   // Editor operations
   onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
