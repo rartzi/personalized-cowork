@@ -3,6 +3,7 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
+import { LocalToolExecutor } from './tools/local-tools';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 
 // Load environment variables from .env file
@@ -37,80 +38,98 @@ const openai = new OpenAI({
 const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
 
 /**
+ * Execute a tool - either locally or via MCP gateway
+ * Local tools (filesystem, CLI) are executed directly in the main process
+ * MCP tools are executed via the TrueFoundry gateway
+ */
+async function executeTool(toolName: string, toolArgs: Record<string, unknown>): Promise<any> {
+  console.log(`Executing tool: ${toolName}`, toolArgs);
+
+  try {
+    // Check if this is a local tool
+    if (LocalToolExecutor.isLocalTool(toolName)) {
+      console.log(`→ Executing as local tool`);
+      const result = await LocalToolExecutor.executeTool(toolName, toolArgs);
+      return result;
+    }
+
+    // Execute via MCP gateway
+    console.log(`→ Executing via MCP gateway`);
+    return await executeMcpTool(toolName, toolArgs);
+  } catch (error) {
+    console.error(`Tool execution error for ${toolName}:`, error);
+    throw error;
+  }
+}
+
+/**
  * Execute a tool via the TrueFoundry MCP gateway
  * Requires MCP session from the tool discovery service
  */
 async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown>): Promise<any> {
   const mcpEndpoint = `${TRUEFOUNDRY_GATEWAY}/mcp/fetch/server`;
 
-  console.log(`Executing tool: ${toolName}`, toolArgs);
-
-  try {
-    // Get the MCP session ID from the discovery service
-    const sessionId = toolDiscovery.getSessionId();
-    if (!sessionId) {
-      throw new Error('No MCP session ID available. Tool discovery may have failed.');
-    }
-
-    const requestBody = {
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method: 'tools/call',
-      params: {
-        name: toolName,
-        arguments: toolArgs,
-      },
-    };
-
-    console.log('Tool execution request:', JSON.stringify(requestBody, null, 2));
-
-    const response = await fetch(mcpEndpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
-        'Content-Type': 'application/json',
-        'X-TFY-METADATA': '{}',
-        'Mcp-Session-Id': sessionId,
-      },
-      body: JSON.stringify(requestBody),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      console.error('Tool execution failed:', response.status, errorText);
-      throw new Error(`Tool execution failed: ${response.status} ${response.statusText} - ${errorText}`);
-    }
-
-    const contentType = response.headers.get('content-type');
-    const text = await response.text();
-
-    console.log('Raw response:', text.substring(0, 500));
-
-    let data;
-    if (contentType?.includes('text/event-stream')) {
-      // Parse SSE format
-      const dataMatch = text.match(/^data: (.+)$/m);
-      if (dataMatch && dataMatch[1]) {
-        data = JSON.parse(dataMatch[1]);
-      } else {
-        throw new Error('Could not parse SSE response');
-      }
-    } else {
-      data = JSON.parse(text);
-    }
-
-    console.log('Parsed tool execution result:', JSON.stringify(data, null, 2).substring(0, 500));
-
-    // MCP protocol response format: { jsonrpc: "2.0", result: { content: [...] } }
-    if (data.result) {
-      return data.result;
-    }
-
-    return data;
-  } catch (error) {
-    console.error(`Tool execution error for ${toolName}:`, error);
-    throw error;
+  // Get the MCP session ID from the discovery service
+  const sessionId = toolDiscovery.getSessionId();
+  if (!sessionId) {
+    throw new Error('No MCP session ID available. Tool discovery may have failed.');
   }
+
+  const requestBody = {
+    jsonrpc: '2.0',
+    id: Date.now(),
+    method: 'tools/call',
+    params: {
+      name: toolName,
+      arguments: toolArgs,
+    },
+  };
+
+  console.log('MCP request:', JSON.stringify(requestBody, null, 2));
+
+  const response = await fetch(mcpEndpoint, {
+    method: 'POST',
+    headers: {
+      'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+      'Content-Type': 'application/json',
+      'X-TFY-METADATA': '{}',
+      'Mcp-Session-Id': sessionId,
+    },
+    body: JSON.stringify(requestBody),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    console.error('MCP tool execution failed:', response.status, errorText);
+    throw new Error(`MCP tool execution failed: ${response.status} ${response.statusText} - ${errorText}`);
+  }
+
+  const contentType = response.headers.get('content-type');
+  const text = await response.text();
+
+  console.log('MCP response:', text.substring(0, 500));
+
+  let data;
+  if (contentType?.includes('text/event-stream')) {
+    // Parse SSE format
+    const dataMatch = text.match(/^data: (.+)$/m);
+    if (dataMatch && dataMatch[1]) {
+      data = JSON.parse(dataMatch[1]);
+    } else {
+      throw new Error('Could not parse SSE response');
+    }
+  } else {
+    data = JSON.parse(text);
+  }
+
+  console.log('Parsed MCP result:', JSON.stringify(data, null, 2).substring(0, 500));
+
+  // MCP protocol response format: { jsonrpc: "2.0", result: { content: [...] } }
+  if (data.result) {
+    return data.result;
+  }
+
+  return data;
 }
 
 // Message type for chat
@@ -342,8 +361,8 @@ You can use these tools to help users accomplish their tasks. When a user asks w
                 };
                 onToolUse(toolUse);
 
-                // Execute the tool via MCP
-                const result = await executeMcpTool(toolData.name, toolArgs);
+                // Execute the tool (local or MCP)
+                const result = await executeTool(toolData.name, toolArgs);
 
                 // Format result as string
                 const resultContent = typeof result === 'string'
