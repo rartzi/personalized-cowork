@@ -70,6 +70,7 @@ function App() {
   const [streamingContent, setStreamingContent] = useState('');
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
+  const [showToolsModal, setShowToolsModal] = useState(false);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -184,12 +185,49 @@ function App() {
             </span>
           )}
           {availableTools.length > 0 && (
-            <span className="tools-info" title={`Available tools: ${availableTools.map(t => t.name).join(', ')}`}>
+            <button
+              className="tools-button"
+              onClick={() => setShowToolsModal(!showToolsModal)}
+              title="View available tools"
+            >
               🔧 {availableTools.length} tools
-            </span>
+            </button>
           )}
         </div>
       </header>
+
+      {showToolsModal && (
+        <div className="modal-overlay" onClick={() => setShowToolsModal(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>🔧 Available Tools</h2>
+              <button className="modal-close" onClick={() => setShowToolsModal(false)}>
+                ✕
+              </button>
+            </div>
+            <div className="modal-body">
+              {availableTools.length > 0 ? (
+                <ul className="tools-list">
+                  {availableTools.map((tool, idx) => (
+                    <li key={idx} className="tool-item">
+                      <h3>{tool.name}</h3>
+                      <p>{tool.description}</p>
+                      {tool.input_schema.properties && Object.keys(tool.input_schema.properties).length > 0 && (
+                        <details className="tool-schema">
+                          <summary>Parameters</summary>
+                          <pre>{JSON.stringify(tool.input_schema, null, 2)}</pre>
+                        </details>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No tools available</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="chat-container" ref={chatContainerRef}>
         {messages.length === 0 && !streamingContent ? (

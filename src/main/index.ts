@@ -1,13 +1,12 @@
 import dotenv from 'dotenv';
-
-// Load environment variables from .env file
-dotenv.config();
-
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
+
+// Load environment variables from .env file
+dotenv.config();
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -16,9 +15,12 @@ const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
 const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o';
 const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.AI_GATEWAY_SECRET;
 
+// Check env vars but don't quit yet (app not ready)
 if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
   console.error('Error: AZ_AI_GATEWAY and AZ_AI_KEY must be set in .env file');
-  app.quit();
+  console.error('Please create a .env file based on .env.example');
+  // Exit without calling app.quit() since app isn't ready yet
+  process.exit(1);
 }
 
 // Initialize OpenAI client for TrueFoundry gateway
