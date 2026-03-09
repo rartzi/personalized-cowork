@@ -49,6 +49,8 @@ export class ToolDiscoveryService {
 
       console.log(`Discovering MCP tools from TrueFoundry control plane: ${endpoint}`);
 
+      // Note: SSL verification is disabled via NODE_TLS_REJECT_UNAUTHORIZED=0 in .env
+      // This is required for corporate proxies with SSL inspection
       const response = await fetch(endpoint, {
         method: 'GET',
         headers: {
