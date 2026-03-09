@@ -644,7 +644,10 @@ body {
 }
 
 .tool-group {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
 }
 
 .tool-group:last-child {
@@ -655,15 +658,44 @@ body {
   font-size: 18px;
   font-weight: 600;
   color: var(--az-purple);
-  margin: 0 0 8px 0;
-  padding-bottom: 8px;
-  border-bottom: 2px solid var(--border);
+  margin: 0;
+  padding: 16px;
+  background-color: rgba(131, 0, 81, 0.05);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  transition: background-color 0.2s;
+}
+
+.tool-group-header::-webkit-details-marker {
+  display: none;
+}
+
+.tool-group-header::marker {
+  display: none;
+}
+
+.tool-group-header:hover {
+  background-color: rgba(131, 0, 81, 0.1);
+}
+
+.tool-group-header::before {
+  content: '▶';
+  display: inline-block;
+  margin-right: 8px;
+  transition: transform 0.2s;
+  font-size: 12px;
+}
+
+.tool-group[open] > .tool-group-header::before {
+  transform: rotate(90deg);
 }
 
 .tool-group-description {
   font-size: 13px;
   color: var(--text-secondary);
-  margin: 0 0 16px 0;
+  margin: 0;
+  padding: 12px 16px 0 16px;
   font-style: italic;
 }
 
@@ -674,6 +706,10 @@ body {
   gap: 16px;
   margin: 0;
   padding: 0;
+}
+
+.tool-group .tools-list {
+  padding: 16px;
 }
 
 .tool-item {

@@ -320,27 +320,27 @@ function App() {
                     return (
                       <>
                         {localTools.length > 0 && (
-                          <div className="tool-group">
-                            <h3 className="tool-group-header">
+                          <details className="tool-group" open>
+                            <summary className="tool-group-header">
                               📁 Local Tools ({localTools.length})
-                            </h3>
+                            </summary>
                             <p className="tool-group-description">
                               In-process tools for filesystem, git, code editing, and artifact editor operations
                             </p>
                             {renderToolList(localTools)}
-                          </div>
+                          </details>
                         )}
 
                         {gatewayTools.length > 0 && (
-                          <div className="tool-group">
-                            <h3 className="tool-group-header">
+                          <details className="tool-group" open>
+                            <summary className="tool-group-header">
                               🌐 Gateway Tools ({gatewayTools.length})
-                            </h3>
+                            </summary>
                             <p className="tool-group-description">
                               Remote tools from TrueFoundry MCP gateway
                             </p>
                             {renderToolList(gatewayTools)}
-                          </div>
+                          </details>
                         )}
                       </>
                     );
