@@ -1,6 +1,8 @@
 import dotenv from 'dotenv';
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
+import fs from 'fs';
+import os from 'os';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
@@ -35,6 +37,24 @@ const openai = new OpenAI({
 
 // Initialize tool discovery service (values guaranteed to exist by check above)
 const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
+
+/**
+ * Load persistent memory from ~/.az-avatar/memory.md
+ * This file contains context from previous sessions (decisions, known issues, etc.)
+ */
+function loadMemory(): string {
+  try {
+    const memoryPath = path.join(os.homedir(), '.az-avatar', 'memory.md');
+    if (fs.existsSync(memoryPath)) {
+      const memory = fs.readFileSync(memoryPath, 'utf-8');
+      console.log('Loaded memory from', memoryPath);
+      return memory;
+    }
+  } catch (error) {
+    console.warn('Could not load memory file:', error);
+  }
+  return '';
+}
 
 /**
  * Execute a tool - either locally or via MCP gateway
@@ -169,11 +189,15 @@ async function chatStream(
   onDone: () => void
 ): Promise<void> {
   try {
+    // Load persistent memory for context
+    const memory = loadMemory();
+    const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions:\n\n${memory}` : '';
+
     // Add system message to disable built-in tool use
     const messagesWithSystem = [
       {
         role: 'system' as const,
-        content: 'You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.',
+        content: `You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.${memoryBlock}`,
       },
       ...messages.filter(m => m.role !== 'system'),
     ];
@@ -229,13 +253,22 @@ async function chatStreamWithTools(
 
     // Build system message informing the LLM about available tools
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
+    const memory = loadMemory();
+    const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions. Use this to maintain continuity:\n\n${memory}` : '';
     const systemMessage = {
       role: 'system' as const,
       content: `You are a helpful AI assistant with access to the following tools:
 
 ${toolsList}
 
-You can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.`,
+You can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.
+
+When making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:
+{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}
+
+Answer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.
+
+If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${memoryBlock}`,
     };
 
     // Initialize conversation history for the agentic loop
