@@ -462,6 +462,9 @@ function createWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+
+  // Set main window reference for local tools (editor operations)
+  LocalToolExecutor.setMainWindow(mainWindow);
 }
 
 function setupIpcHandlers() {

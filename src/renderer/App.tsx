@@ -57,6 +57,10 @@ declare global {
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
+      onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => () => void;
+      onEditorGetContent: (callback: () => void) => () => void;
+      onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
+      sendEditorContent: (content: string, title: string) => void;
     };
   }
 }
@@ -150,6 +154,33 @@ function App() {
 
     return unsubscribe;
   }, []);
+
+  // Handle editor IPC events
+  useEffect(() => {
+    // Listen for set content commands from main process
+    const unsubscribeSet = window.api.onEditorSetContent((data) => {
+      setEditorContent(data.content);
+      setEditorTitle(data.title);
+      setEditorVisible(true);
+    });
+
+    // Listen for get content requests
+    const unsubscribeGet = window.api.onEditorGetContent(() => {
+      window.api.sendEditorContent(editorContent, editorTitle);
+    });
+
+    // Listen for append content commands
+    const unsubscribeAppend = window.api.onEditorAppendContent((data) => {
+      setEditorContent(prev => prev + data.content);
+      setEditorVisible(true);
+    });
+
+    return () => {
+      unsubscribeSet();
+      unsubscribeGet();
+      unsubscribeAppend();
+    };
+  }, [editorContent, editorTitle]);
 
   const handleSubmit = useCallback(async () => {
     if (!input.trim() || isLoading) return;

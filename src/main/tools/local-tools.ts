@@ -2,6 +2,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import { BrowserWindow } from 'electron';
 import { McpTool } from '../../shared/tool-types';
 
 const execAsync = promisify(exec);
@@ -11,6 +12,14 @@ const execAsync = promisify(exec);
  * These tools run directly in the Electron main process without MCP.
  */
 export class LocalToolExecutor {
+  private static mainWindow: BrowserWindow | null = null;
+
+  /**
+   * Set the main window reference for editor operations
+   */
+  static setMainWindow(window: BrowserWindow) {
+    this.mainWindow = window;
+  }
   /**
    * Get available local tools
    */
@@ -94,6 +103,47 @@ export class LocalToolExecutor {
           required: ['path'],
         },
       },
+      {
+        name: 'set_editor_content',
+        description: 'Set the content and title of the artifact editor. Opens the editor if not already visible.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            content: {
+              type: 'string',
+              description: 'Content to display in the editor',
+            },
+            title: {
+              type: 'string',
+              description: 'Title for the editor document (optional)',
+            },
+          },
+          required: ['content'],
+        },
+      },
+      {
+        name: 'get_editor_content',
+        description: 'Get the current content and title from the artifact editor.',
+        input_schema: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      },
+      {
+        name: 'append_editor_content',
+        description: 'Append content to the existing editor content.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            content: {
+              type: 'string',
+              description: 'Content to append to the editor',
+            },
+          },
+          required: ['content'],
+        },
+      },
     ];
   }
 
@@ -118,6 +168,15 @@ export class LocalToolExecutor {
 
       case 'get_file_info':
         return this.getFileInfo(args.path as string);
+
+      case 'set_editor_content':
+        return this.setEditorContent(args.content as string, args.title as string | undefined);
+
+      case 'get_editor_content':
+        return this.getEditorContent();
+
+      case 'append_editor_content':
+        return this.appendEditorContent(args.content as string);
 
       default:
         throw new Error(`Unknown local tool: ${toolName}`);
@@ -223,6 +282,63 @@ export class LocalToolExecutor {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Failed to get file info: ${message}`);
     }
+  }
+
+  /**
+   * Set editor content and title
+   */
+  private static async setEditorContent(content: string, title?: string): Promise<string> {
+    if (!this.mainWindow) {
+      throw new Error('Main window not available');
+    }
+
+    this.mainWindow.webContents.send('editor-set-content', {
+      content,
+      title: title || 'Untitled',
+    });
+
+    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}`;
+  }
+
+  /**
+   * Get current editor content
+   */
+  private static async getEditorContent(): Promise<any> {
+    if (!this.mainWindow) {
+      throw new Error('Main window not available');
+    }
+
+    const window = this.mainWindow;
+
+    return new Promise((resolve, reject) => {
+      // Set up one-time listener for response
+      const timeout = setTimeout(() => {
+        reject(new Error('Timeout waiting for editor content'));
+      }, 5000);
+
+      const handler = (_event: any, data: any) => {
+        clearTimeout(timeout);
+        resolve(data);
+      };
+
+      window.webContents.once('editor-content-response' as any, handler);
+
+      // Request content from renderer
+      window.webContents.send('editor-get-content');
+    });
+  }
+
+  /**
+   * Append content to editor
+   */
+  private static async appendEditorContent(content: string): Promise<string> {
+    if (!this.mainWindow) {
+      throw new Error('Main window not available');
+    }
+
+    this.mainWindow.webContents.send('editor-append-content', { content });
+
+    return `Appended ${content.length} characters to editor`;
   }
 
   /**

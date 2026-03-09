@@ -43,4 +43,27 @@ contextBridge.exposeInMainWorld('api', {
   refreshTools: (): Promise<McpTool[]> => {
     return ipcRenderer.invoke('refresh-tools');
   },
+
+  // Editor operations
+  onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
+    ipcRenderer.on('editor-set-content', handler);
+    return () => ipcRenderer.removeListener('editor-set-content', handler);
+  },
+
+  onEditorGetContent: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('editor-get-content', handler);
+    return () => ipcRenderer.removeListener('editor-get-content', handler);
+  },
+
+  onEditorAppendContent: (callback: (data: { content: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { content: string }) => callback(data);
+    ipcRenderer.on('editor-append-content', handler);
+    return () => ipcRenderer.removeListener('editor-append-content', handler);
+  },
+
+  sendEditorContent: (content: string, title: string) => {
+    ipcRenderer.send('editor-content-response', { content, title });
+  },
 });
