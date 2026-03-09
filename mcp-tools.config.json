@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Manual MCP Tools Configuration",
+  "description": "Manually configure MCP tools when automatic discovery fails due to SSL/network issues",
+  "tools": [
+    {
+      "name": "example_tool",
+      "description": "Example tool - replace with your actual MCP tools",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Example parameter"
+          }
+        },
+        "required": ["query"]
+      }
+    }
+  ]
+}

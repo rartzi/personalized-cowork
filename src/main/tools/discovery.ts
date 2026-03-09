@@ -1,4 +1,6 @@
 import { McpTool } from '../../shared/tool-types';
+import * as fs from 'fs';
+import * as path from 'path';
 
 /**
  * Dynamic tool discovery service for TrueFoundry MCP integration.
@@ -92,6 +94,70 @@ export class ToolDiscoveryService {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error(`Tool discovery error: ${message}`);
+
+      // Provide detailed troubleshooting information
+      if (error instanceof Error) {
+        console.error('Error details:', {
+          name: error.name,
+          message: error.message,
+          stack: error.stack?.split('\n').slice(0, 3).join('\n'),
+        });
+
+        if (error.message.includes('fetch failed')) {
+          console.error('Network error - possible causes:');
+          console.error('  1. Corporate proxy blocking request');
+          console.error('  2. SSL certificate validation failing');
+          console.error('  3. Network access to app.truefoundry.com blocked');
+          console.error('  4. VPN or firewall restrictions');
+          console.error('\nTry:');
+          console.error('  - Check if you can access https://app.truefoundry.com in browser');
+          console.error('  - Verify your API key has correct permissions');
+          console.error('  - Check proxy settings if behind corporate firewall');
+        }
+      }
+
+      // Fallback to manual configuration if network fails
+      return this.loadManualConfiguration();
+    }
+  }
+
+  /**
+   * Load tools from manual configuration file
+   * Used as fallback when API discovery fails (SSL, network, etc.)
+   */
+  private loadManualConfiguration(): McpTool[] {
+    try {
+      const configPath = path.join(process.cwd(), 'mcp-tools.config.json');
+
+      if (!fs.existsSync(configPath)) {
+        console.info('No manual MCP tools configuration found at:', configPath);
+        console.info('Create mcp-tools.config.json to manually configure tools');
+        return [];
+      }
+
+      console.log('📋 Loading MCP tools from manual configuration:', configPath);
+
+      const configContent = fs.readFileSync(configPath, 'utf-8');
+      const config = JSON.parse(configContent);
+
+      if (!config.tools || !Array.isArray(config.tools)) {
+        console.warn('Invalid manual configuration: missing tools array');
+        return [];
+      }
+
+      const tools = this.normalizeTools(config.tools);
+
+      if (tools.length > 0) {
+        this.cachedTools = tools;
+        this.lastFetch = new Date();
+        console.log(`✓ Loaded ${tools.length} tools from manual configuration`);
+        console.log(`Tools:`, tools.map(t => ({ name: t.name, description: t.description })));
+      }
+
+      return tools;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      console.error(`Failed to load manual configuration: ${message}`);
       return [];
     }
   }
