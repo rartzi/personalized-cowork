@@ -2,7 +2,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
 import { McpTool } from '../../shared/tool-types';
 
 const execAsync = promisify(exec);
@@ -311,17 +311,17 @@ export class LocalToolExecutor {
     const window = this.mainWindow;
 
     return new Promise((resolve, reject) => {
-      // Set up one-time listener for response
+      // Set up one-time listener for response via ipcMain
       const timeout = setTimeout(() => {
+        ipcMain.removeHandler('editor-content-response');
         reject(new Error('Timeout waiting for editor content'));
       }, 5000);
 
-      const handler = (_event: any, data: any) => {
+      // Use ipcMain.once to receive the response from renderer
+      ipcMain.once('editor-content-response', (_event, data) => {
         clearTimeout(timeout);
         resolve(data);
-      };
-
-      window.webContents.once('editor-content-response' as any, handler);
+      });
 
       // Request content from renderer
       window.webContents.send('editor-get-content');
