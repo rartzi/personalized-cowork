@@ -465,6 +465,42 @@ export class LocalMcpServer {
           required: ['path'],
         },
       },
+      {
+        name: 'docx_add_comments',
+        description: 'Add review comments to an existing Word (.docx) document. Each comment is anchored to a specific text phrase found in the document. The author appears as the comment author in Word. Opens the document in Word after adding comments.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Path to the .docx file to add comments to',
+            },
+            comments: {
+              type: 'array',
+              description: 'Array of comments to add. Each comment has: anchor_text (text in the document to attach the comment to), comment (the comment text)',
+              items: {
+                type: 'object',
+                properties: {
+                  anchor_text: {
+                    type: 'string',
+                    description: 'Text phrase in the document to anchor the comment to. Must match text exactly as it appears.',
+                  },
+                  comment: {
+                    type: 'string',
+                    description: 'The comment text to add',
+                  },
+                },
+                required: ['anchor_text', 'comment'],
+              },
+            },
+            author: {
+              type: 'string',
+              description: 'Author name for the comments (default: "AZ Avatar AI")',
+            },
+          },
+          required: ['path', 'comments'],
+        },
+      },
     ];
   }
 
@@ -522,6 +558,8 @@ export class LocalMcpServer {
         return this.docxCreate(args.path as string, args.content as any[], args.title as string | undefined, args.author as string | undefined, args.header as string | undefined, args.footer as string | undefined);
       case 'docx_read':
         return this.docxRead(args.path as string);
+      case 'docx_add_comments':
+        return this.docxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
       default:
         throw new Error(`Unknown tool: ${toolName}`);
     }
@@ -1287,6 +1325,262 @@ export class LocalMcpServer {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Failed to read Word document: ${message}`);
+    }
+  }
+
+  /**
+   * Add review comments to an existing Word document.
+   * Works by manipulating the raw XML inside the .docx ZIP archive.
+   * Each comment is anchored to a specific text phrase in the document.
+   */
+  private async docxAddComments(
+    filePath: string,
+    comments: Array<{ anchor_text: string; comment: string }>,
+    author?: string,
+  ): Promise<string> {
+    try {
+      const JSZip = require('jszip');
+      const buffer = await fs.readFile(filePath);
+      const zip = await JSZip.loadAsync(buffer);
+
+      const authorName = author || 'AZ Avatar AI';
+      const dateStr = new Date().toISOString();
+
+      // Read document.xml
+      let docXml = await zip.file('word/document.xml')?.async('text');
+      if (!docXml) {
+        throw new Error('Not a valid .docx file (missing word/document.xml)');
+      }
+
+      // Read existing comments.xml or create new one
+      let commentsXml = await zip.file('word/comments.xml')?.async('text');
+      let existingCommentIds: number[] = [];
+      let commentsBody = '';
+
+      if (commentsXml) {
+        // Extract existing comment IDs
+        const idRegex = /w:id="(\d+)"/g;
+        let idMatch;
+        while ((idMatch = idRegex.exec(commentsXml)) !== null) {
+          existingCommentIds.push(parseInt(idMatch[1]));
+        }
+        // Extract existing comment bodies (between <w:comments ...> and </w:comments>)
+        const bodyMatch = commentsXml.match(/<w:comments[^>]*>([\s\S]*)<\/w:comments>/);
+        if (bodyMatch) {
+          commentsBody = bodyMatch[1];
+        }
+      }
+
+      // Start comment IDs after any existing ones
+      let nextId = existingCommentIds.length > 0 ? Math.max(...existingCommentIds) + 1 : 1;
+      const results: Array<{ anchor_text: string; status: string; commentId?: number }> = [];
+
+      for (const c of comments) {
+        const commentId = nextId++;
+        const anchorText = c.anchor_text;
+
+        // Find the anchor text within <w:t> tags in document.xml
+        // Word splits text across multiple <w:r><w:t> runs, so we need to find
+        // the text within a single <w:t> tag that contains our anchor text
+        const escapedAnchor = anchorText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        
+        // Strategy: find a <w:r> run whose <w:t> contains the anchor text
+        // and wrap it with comment range markers
+        const runRegex = new RegExp(
+          `(<w:r(?:\\s[^>]*)?>\\s*(?:<w:rPr>[\\s\\S]*?<\\/w:rPr>\\s*)?<w:t[^>]*>)([^<]*${escapedAnchor}[^<]*?)(<\\/w:t>\\s*<\\/w:r>)`,
+        );
+        
+        const runMatch = runRegex.exec(docXml);
+        
+        if (runMatch) {
+          const fullMatch = runMatch[0];
+          const beforeT = runMatch[1];
+          const tContent = runMatch[2];
+          const afterT = runMatch[3];
+
+          // Split the text content around the anchor
+          const anchorIdx = tContent.indexOf(anchorText);
+          const textBefore = tContent.substring(0, anchorIdx);
+          const textAnchor = anchorText;
+          const textAfter = tContent.substring(anchorIdx + anchorText.length);
+
+          // Build replacement with comment markers
+          let replacement = '';
+
+          // Text before anchor (if any) in its own run
+          if (textBefore) {
+            replacement += `${beforeT}${textBefore}${afterT}`;
+          }
+
+          // Comment range start
+          replacement += `<w:commentRangeStart w:id="${commentId}"/>`;
+
+          // The anchor text in its own run
+          replacement += `${beforeT}${textAnchor}${afterT}`;
+
+          // Comment range end + reference
+          replacement += `<w:commentRangeEnd w:id="${commentId}"/>`;
+          replacement += `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${commentId}"/></w:r>`;
+
+          // Text after anchor (if any) in its own run
+          if (textAfter) {
+            replacement += `${beforeT}${textAfter}${afterT}`;
+          }
+
+          docXml = docXml.replace(fullMatch, replacement);
+
+          // Add comment entry
+          commentsBody += `<w:comment w:id="${commentId}" w:author="${authorName}" w:date="${dateStr}" w:initials="AZ">` +
+            `<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>` +
+            `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:annotationRef/></w:r>` +
+            `<w:r><w:t>${c.comment}</w:t></w:r></w:p></w:comment>`;
+
+          results.push({ anchor_text: anchorText, status: 'attached', commentId });
+        } else {
+          // Try a simpler match — just look for the text anywhere in a <w:t> tag
+          // This handles cases where the text might have xml:space="preserve"
+          const simpleRegex = new RegExp(
+            `(<w:t[^>]*>)([^<]*?)(${escapedAnchor})([^<]*?)(<\\/w:t>)`,
+          );
+          const simpleMatch = simpleRegex.exec(docXml);
+
+          if (simpleMatch) {
+            const tOpen = simpleMatch[1];
+            const textBefore = simpleMatch[2];
+            const matched = simpleMatch[3];
+            const textAfter = simpleMatch[4];
+            const tClose = simpleMatch[5];
+
+            // We need to find the enclosing <w:r> to properly split
+            // For simplicity, inject markers around the <w:t> content
+            let replacement = '';
+            
+            if (textBefore) {
+              replacement += `${tOpen}${textBefore}${tClose}</w:r>`;
+              replacement += `<w:commentRangeStart w:id="${commentId}"/>`;
+              replacement += `<w:r>${tOpen}${matched}${tClose}</w:r>`;
+            } else {
+              replacement += `<w:commentRangeStart w:id="${commentId}"/>`;
+              replacement += `${tOpen}${matched}${tClose}</w:r>`;
+            }
+
+            replacement += `<w:commentRangeEnd w:id="${commentId}"/>`;
+            replacement += `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${commentId}"/></w:r>`;
+
+            if (textAfter) {
+              replacement += `<w:r>${tOpen}${textAfter}${tClose}`;
+            } else {
+              replacement += `<w:r>`;  // Reopen the run that we closed
+            }
+
+            // Replace only the <w:t>...</w:t> portion
+            const fullSimpleMatch = simpleMatch[0];
+            docXml = docXml.replace(fullSimpleMatch, replacement);
+
+            commentsBody += `<w:comment w:id="${commentId}" w:author="${authorName}" w:date="${dateStr}" w:initials="AZ">` +
+              `<w:p><w:pPr><w:pStyle w:val="CommentText"/></w:pPr>` +
+              `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:annotationRef/></w:r>` +
+              `<w:r><w:t>${c.comment}</w:t></w:r></w:p></w:comment>`;
+
+            results.push({ anchor_text: anchorText, status: 'attached', commentId });
+          } else {
+            results.push({ anchor_text: anchorText, status: 'not_found' });
+          }
+        }
+      }
+
+      // Only write if we have comments to add
+      const attachedCount = results.filter(r => r.status === 'attached').length;
+      if (attachedCount === 0) {
+        return `No comments could be attached. None of the anchor texts were found in the document.\n` +
+          `Tried: ${results.map(r => `"${r.anchor_text}"`).join(', ')}\n` +
+          `Tip: Use docx_read first to see the exact text in the document.`;
+      }
+
+      // Build final comments.xml
+      const finalCommentsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:comments xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas" ` +
+        `xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" ` +
+        `xmlns:o="urn:schemas-microsoft-com:office:office" ` +
+        `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+        `xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" ` +
+        `xmlns:v="urn:schemas-microsoft-com:vml" ` +
+        `xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" ` +
+        `xmlns:w10="urn:schemas-microsoft-com:office:word" ` +
+        `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
+        `xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ` +
+        `xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" ` +
+        `xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk" ` +
+        `xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml" ` +
+        `xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" ` +
+        `mc:Ignorable="w14 wp14">` +
+        commentsBody +
+        `</w:comments>`;
+
+      // Update the ZIP
+      zip.file('word/document.xml', docXml);
+      zip.file('word/comments.xml', finalCommentsXml);
+
+      // Ensure comments relationship exists in word/_rels/document.xml.rels
+      let relsXml = await zip.file('word/_rels/document.xml.rels')?.async('text');
+      if (relsXml && !relsXml.includes('comments.xml')) {
+        // Find a unique rId
+        const rIdMatch = relsXml.match(/rId(\d+)/g) || [];
+        const maxRId = rIdMatch.reduce((max: number, id: string) => {
+          const num = parseInt(id.replace('rId', ''));
+          return num > max ? num : max;
+        }, 0);
+        const newRId = `rId${maxRId + 1}`;
+
+        relsXml = relsXml.replace(
+          '</Relationships>',
+          `<Relationship Id="${newRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/></Relationships>`,
+        );
+        zip.file('word/_rels/document.xml.rels', relsXml);
+      }
+
+      // Ensure Content_Types includes comments
+      let contentTypesXml = await zip.file('[Content_Types].xml')?.async('text');
+      if (contentTypesXml && !contentTypesXml.includes('comments.xml')) {
+        contentTypesXml = contentTypesXml.replace(
+          '</Types>',
+          `<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/></Types>`,
+        );
+        zip.file('[Content_Types].xml', contentTypesXml);
+      }
+
+      // Save the modified file
+      const newBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+      await fs.writeFile(filePath, newBuffer);
+
+      // Open in Word
+      try {
+        await execAsync(`open "${filePath}"`);
+      } catch {
+        // Ignore if open fails (e.g., Word not installed)
+      }
+
+      const attached = results.filter(r => r.status === 'attached');
+      const notFound = results.filter(r => r.status === 'not_found');
+
+      let summary = `Successfully added ${attached.length} comment(s) to ${path.resolve(filePath)}\n`;
+      summary += `Author: ${authorName}\n\n`;
+      summary += `Attached comments:\n`;
+      for (const r of attached) {
+        summary += `  ✅ "${r.anchor_text}" → Comment #${r.commentId}\n`;
+      }
+      if (notFound.length > 0) {
+        summary += `\nNot found (text not matched):\n`;
+        for (const r of notFound) {
+          summary += `  ❌ "${r.anchor_text}"\n`;
+        }
+      }
+      summary += `\nDocument opened in Word.`;
+
+      return summary;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to add comments to Word document: ${message}`);
     }
   }
 }
