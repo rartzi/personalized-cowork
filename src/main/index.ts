@@ -287,7 +287,7 @@ If you intend to call multiple tools and there are no dependencies between the c
     }));
 
     // Agentic loop: continue until we get a final response
-    let maxIterations = 10; // Safety limit to prevent infinite loops
+    let maxIterations = 100; // Safety limit to prevent infinite loops
     let iteration = 0;
 
     while (iteration < maxIterations) {
