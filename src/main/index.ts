@@ -36,6 +36,83 @@ const openai = new OpenAI({
 // Initialize tool discovery service (values guaranteed to exist by check above)
 const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
 
+/**
+ * Execute a tool via the TrueFoundry MCP gateway
+ * Requires MCP session from the tool discovery service
+ */
+async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown>): Promise<any> {
+  const mcpEndpoint = `${TRUEFOUNDRY_GATEWAY}/mcp/fetch/server`;
+
+  console.log(`Executing tool: ${toolName}`, toolArgs);
+
+  try {
+    // Get the MCP session ID from the discovery service
+    const sessionId = toolDiscovery.getSessionId();
+    if (!sessionId) {
+      throw new Error('No MCP session ID available. Tool discovery may have failed.');
+    }
+
+    const requestBody = {
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: {
+        name: toolName,
+        arguments: toolArgs,
+      },
+    };
+
+    console.log('Tool execution request:', JSON.stringify(requestBody, null, 2));
+
+    const response = await fetch(mcpEndpoint, {
+      method: 'POST',
+      headers: {
+        'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+        'Content-Type': 'application/json',
+        'X-TFY-METADATA': '{}',
+        'Mcp-Session-Id': sessionId,
+      },
+      body: JSON.stringify(requestBody),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('Tool execution failed:', response.status, errorText);
+      throw new Error(`Tool execution failed: ${response.status} ${response.statusText} - ${errorText}`);
+    }
+
+    const contentType = response.headers.get('content-type');
+    const text = await response.text();
+
+    console.log('Raw response:', text.substring(0, 500));
+
+    let data;
+    if (contentType?.includes('text/event-stream')) {
+      // Parse SSE format
+      const dataMatch = text.match(/^data: (.+)$/m);
+      if (dataMatch && dataMatch[1]) {
+        data = JSON.parse(dataMatch[1]);
+      } else {
+        throw new Error('Could not parse SSE response');
+      }
+    } else {
+      data = JSON.parse(text);
+    }
+
+    console.log('Parsed tool execution result:', JSON.stringify(data, null, 2).substring(0, 500));
+
+    // MCP protocol response format: { jsonrpc: "2.0", result: { content: [...] } }
+    if (data.result) {
+      return data.result;
+    }
+
+    return data;
+  } catch (error) {
+    console.error(`Tool execution error for ${toolName}:`, error);
+    throw error;
+  }
+}
+
 // Message type for chat
 interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
@@ -102,11 +179,11 @@ async function chatStream(
 /**
  * Unified streaming chat function with tool support.
  *
- * With TrueFoundry gateway, tools are passed in the request and the gateway
- * handles execution internally. Tool use blocks in the response are informational
- * showing what tools Claude invoked - no manual execution needed.
- *
- * For direct Anthropic gateway, standard tool calling pattern applies.
+ * Implements an agentic loop:
+ * 1. Send messages to LLM with available tools
+ * 2. If LLM calls tools, execute them via MCP gateway
+ * 3. Send tool results back to LLM
+ * 4. Continue until LLM returns a final response (stop reason)
  */
 async function chatStreamWithTools(
   messages: ChatMessage[],
@@ -125,7 +202,8 @@ async function chatStreamWithTools(
       return chatStream(messages, onText, onError, onDone);
     }
 
-    console.log(`Streaming chat with ${tools.length} MCP tools available`);
+    console.log(`\n=== Starting agentic chat with ${tools.length} MCP tools ===`);
+    console.log('Tools:', tools.map(t => t.name).join(', '));
 
     // Build system message informing the LLM about available tools
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
@@ -138,75 +216,199 @@ ${toolsList}
 You can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.`,
     };
 
-    // TrueFoundry gateway handles MCP tool execution automatically
-    const openaiMessages = [
+    // Initialize conversation history for the agentic loop
+    const conversationMessages: any[] = [
       systemMessage,
-      ...messages.map(m => ({
-        role: m.role,
-        content: m.content,
-      }))
+      ...messages.map(m => ({ role: m.role, content: m.content }))
     ];
 
-    const response = await openai.chat.completions.create({
-      model: AZ_AI_MODEL,
-      messages: openaiMessages as any,
-      tools: tools.map(t => ({
-        type: 'function' as const,
-        function: {
-          name: t.name,
-          description: t.description,
-          parameters: t.input_schema,
-        },
-      })),
-      tool_choice: 'auto', // Let Claude decide when to use tools
-      max_tokens: 4096,
-      stream: true,
-    });
+    const toolDefinitions = tools.map(t => ({
+      type: 'function' as const,
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.input_schema,
+      },
+    }));
 
-    for await (const chunk of response) {
-      const delta = chunk.choices[0]?.delta;
+    // Agentic loop: continue until we get a final response
+    let maxIterations = 10; // Safety limit to prevent infinite loops
+    let iteration = 0;
 
-      // Stream text content
-      if (delta?.content) {
-        onText(delta.content);
-      }
+    while (iteration < maxIterations) {
+      iteration++;
+      console.log(`\n--- Iteration ${iteration} ---`);
 
-      // Report tool usage (gateway handles execution internally)
-      if (delta?.tool_calls) {
-        for (const toolCall of delta.tool_calls) {
-          if (toolCall.function?.name) {
-            try {
-              const toolUse: ToolUseBlock = {
-                type: 'tool_use',
-                id: toolCall.id || 'unknown',
-                name: toolCall.function.name,
-                input: toolCall.function.arguments ? JSON.parse(toolCall.function.arguments) : {},
-              };
-              onToolUse(toolUse);
-              console.log(`Tool used: ${toolUse.name}`, toolUse.input);
+      const response = await openai.chat.completions.create({
+        model: AZ_AI_MODEL,
+        messages: conversationMessages,
+        tools: toolDefinitions,
+        tool_choice: 'auto',
+        max_tokens: 4096,
+        stream: true,
+      });
 
-              // Simulate tool completion for UI feedback
-              // (TrueFoundry gateway executes tools internally, so we infer success)
-              const result: ToolResultBlock = {
-                type: 'tool_result',
-                tool_use_id: toolUse.id,
-                content: 'Tool executed by gateway (result incorporated in response)',
-                is_error: false,
-              };
-              onToolResult(result);
-            } catch (e) {
-              console.error('Failed to parse tool call:', e);
+      console.log('Streaming response...');
+
+      let assistantMessage = '';
+      const toolCallsMap = new Map<string, { name: string; arguments: string; id: string }>();
+
+      // Process the streaming response
+      for await (const chunk of response) {
+        const choice = chunk.choices[0];
+        const delta = choice?.delta;
+
+        // Accumulate assistant text
+        if (delta?.content) {
+          assistantMessage += delta.content;
+          onText(delta.content);
+        }
+
+        // Accumulate tool calls
+        if (delta?.tool_calls) {
+          for (const toolCall of delta.tool_calls) {
+            // IMPORTANT: Use index as the key, not id
+            // OpenAI streaming sends index consistently across chunks for the same tool call
+            const index = toolCall.index !== undefined ? toolCall.index : 0;
+            const key = index.toString();
+
+            if (!toolCallsMap.has(key)) {
+              toolCallsMap.set(key, { name: '', arguments: '', id: toolCall.id || 'unknown' });
+              console.log(`  New tool call started: index=${index}, id=${toolCall.id}`);
+            }
+
+            const accumulated = toolCallsMap.get(key)!;
+
+            // Store the id from the first chunk that has it
+            if (toolCall.id && !accumulated.id) {
+              accumulated.id = toolCall.id;
+            }
+
+            if (toolCall.function?.name) {
+              accumulated.name = toolCall.function.name;
+              console.log(`  Tool name set: ${toolCall.function.name}`);
+            }
+            if (toolCall.function?.arguments) {
+              accumulated.arguments += toolCall.function.arguments;
+              console.log(`  Arguments chunk: ${toolCall.function.arguments.substring(0, 50)}...`);
             }
           }
         }
-      }
 
-      // Check for completion
-      if (chunk.choices[0]?.finish_reason === 'stop' || chunk.choices[0]?.finish_reason === 'length') {
-        break;
+        // Check for completion
+        const finishReason = choice?.finish_reason;
+        if (finishReason) {
+          console.log(`Finished with reason: ${finishReason}`);
+
+          // If we got tool calls, execute them and continue
+          if (finishReason === 'tool_calls' && toolCallsMap.size > 0) {
+            console.log(`Executing ${toolCallsMap.size} tool(s)...`);
+
+            // Add assistant message with tool calls to history
+            const toolCalls: any[] = [];
+            for (const [_, toolData] of toolCallsMap.entries()) {
+              toolCalls.push({
+                id: toolData.id,
+                type: 'function',
+                function: {
+                  name: toolData.name,
+                  arguments: toolData.arguments,
+                },
+              });
+            }
+
+            conversationMessages.push({
+              role: 'assistant',
+              content: assistantMessage || null,
+              tool_calls: toolCalls,
+            });
+
+            // Execute each tool and collect results
+            for (const [_, toolData] of toolCallsMap.entries()) {
+              try {
+                console.log(`\n=== Executing tool ${toolData.id} ===`);
+                console.log(`Tool name: "${toolData.name}"`);
+                console.log(`Tool arguments string: ${toolData.arguments}`);
+
+                const toolArgs = toolData.arguments ? JSON.parse(toolData.arguments) : {};
+                console.log(`Parsed arguments:`, toolArgs);
+
+                // Notify UI
+                const toolUse: ToolUseBlock = {
+                  type: 'tool_use',
+                  id: toolData.id,
+                  name: toolData.name,
+                  input: toolArgs,
+                };
+                onToolUse(toolUse);
+
+                // Execute the tool via MCP
+                const result = await executeMcpTool(toolData.name, toolArgs);
+
+                // Format result as string
+                const resultContent = typeof result === 'string'
+                  ? result
+                  : JSON.stringify(result);
+
+                console.log(`Result: ${resultContent.substring(0, 200)}...`);
+
+                // Notify UI
+                const toolResultBlock: ToolResultBlock = {
+                  type: 'tool_result',
+                  tool_use_id: toolData.id,
+                  content: resultContent,
+                  is_error: false,
+                };
+                onToolResult(toolResultBlock);
+
+                // Add tool result to conversation
+                conversationMessages.push({
+                  role: 'tool',
+                  tool_call_id: toolData.id,
+                  content: resultContent,
+                });
+
+              } catch (error) {
+                console.error(`Tool execution failed:`, error);
+                const errorMsg = error instanceof Error ? error.message : String(error);
+
+                // Notify UI of error
+                const toolResultBlock: ToolResultBlock = {
+                  type: 'tool_result',
+                  tool_use_id: toolData.id,
+                  content: `Error executing tool: ${errorMsg}`,
+                  is_error: true,
+                };
+                onToolResult(toolResultBlock);
+
+                // Add error to conversation
+                conversationMessages.push({
+                  role: 'tool',
+                  tool_call_id: toolData.id,
+                  content: `Error: ${errorMsg}`,
+                });
+              }
+            }
+
+            // Continue the loop to get the next response
+            break;
+          }
+
+          // If we got a stop or length, we're done
+          if (finishReason === 'stop' || finishReason === 'length') {
+            console.log('=== Agentic chat completed ===\n');
+            onDone();
+            return;
+          }
+
+          break;
+        }
       }
     }
 
+    // If we hit max iterations, warn and complete
+    console.warn(`Max iterations (${maxIterations}) reached`);
+    onText('\n\n_[Max tool execution iterations reached]_');
     onDone();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

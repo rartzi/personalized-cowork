@@ -26,11 +26,57 @@ export class ToolDiscoveryService {
   private lastFetch: Date | null = null;
   private cacheTTL = 300000; // 5 minutes
   private truefoundryApiUrl = 'https://app.truefoundry.com/api/svc/v1';
+  private mcpSessionId: string | null = null;
 
   constructor(
     private gatewayUrl: string,
     private apiKey: string
   ) {}
+
+  /**
+   * Initialize MCP session and get session ID.
+   * MCP is a stateful protocol that requires session initialization before tool listing.
+   */
+  private async initializeMcpSession(): Promise<string> {
+    const mcpEndpoint = `${this.gatewayUrl}/mcp/fetch/server`;
+
+    console.log('Initializing MCP session...');
+
+    const response = await fetch(mcpEndpoint, {
+      method: 'POST',
+      headers: {
+        'Authorization': `JWT ${this.apiKey}`,
+        'Content-Type': 'application/json',
+        'X-TFY-METADATA': '{}',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: {
+            name: 'az-avatar',
+            version: '1.0.0',
+          },
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`MCP session initialization failed: ${response.status} ${response.statusText}`);
+    }
+
+    // Extract session ID from response headers
+    const sessionId = response.headers.get('Mcp-Session-Id');
+    if (!sessionId) {
+      throw new Error('MCP session initialization did not return Mcp-Session-Id header');
+    }
+
+    console.log(`MCP session initialized: ${sessionId}`);
+    return sessionId;
+  }
 
   /**
    * Returns available MCP tools from TrueFoundry gateway.
@@ -44,78 +90,92 @@ export class ToolDiscoveryService {
     }
 
     try {
-      // Query TrueFoundry control plane for MCP servers
-      const endpoint = `${this.truefoundryApiUrl}/mcp-servers?limit=100`;
+      // Initialize MCP session if not already done
+      if (!this.mcpSessionId) {
+        this.mcpSessionId = await this.initializeMcpSession();
+      }
 
-      console.log(`Discovering MCP tools from TrueFoundry control plane: ${endpoint}`);
+      // Use LLM Gateway's MCP endpoint (not control plane)
+      // This speaks the MCP protocol over HTTP
+      const mcpEndpoint = `${this.gatewayUrl}/mcp/fetch/server`;
 
-      // Note: SSL verification is disabled via NODE_TLS_REJECT_UNAUTHORIZED=0 in .env
-      // This is required for corporate proxies with SSL inspection
-      const response = await fetch(endpoint, {
-        method: 'GET',
+      console.log(`Discovering MCP tools from gateway: ${mcpEndpoint}`);
+
+      // Send MCP list_tools request with session ID
+      const response = await fetch(mcpEndpoint, {
+        method: 'POST',
         headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
+          'Authorization': `JWT ${this.apiKey}`,
           'Content-Type': 'application/json',
+          'X-TFY-METADATA': '{}',
+          'Mcp-Session-Id': this.mcpSessionId,
         },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/list',
+          params: {},
+        }),
       });
 
       console.log(`Response status: ${response.status} ${response.statusText}`);
 
       if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          console.error('Authentication failed. Verify AZ_AI_KEY is a valid TrueFoundry API token.');
-        }
-        console.warn(`TrueFoundry API returned ${response.status}: ${response.statusText}`);
-        this.cachedTools = [];
-        return [];
+        console.warn(`MCP endpoint returned ${response.status}: ${response.statusText}`);
+        const text = await response.text();
+        console.warn(`Response body:`, text.substring(0, 200));
+
+        // Fallback to manual configuration
+        return this.loadManualConfiguration();
       }
 
-      const data = await response.json();
-      console.log(`Response structure:`, {
-        hasData: 'data' in data,
-        dataIsArray: Array.isArray(data.data),
-        serverCount: data.data?.length || 0,
-      });
+      // Check if response is SSE (event-stream) format
+      const contentType = response.headers.get('content-type');
+      const text = await response.text();
 
-      // Parse TrueFoundry MCP servers response
-      const tools = this.parseTruefoundryResponse(data);
+      let data;
+      if (contentType?.includes('text/event-stream')) {
+        // Parse SSE format: extract JSON from "data: {...}" line
+        console.log('Parsing SSE format response');
+        const dataMatch = text.match(/^data: (.+)$/m);
+        if (dataMatch && dataMatch[1]) {
+          data = JSON.parse(dataMatch[1]);
+        } else {
+          console.warn('Could not extract data from SSE response');
+          return this.loadManualConfiguration();
+        }
+      } else {
+        // Parse as regular JSON
+        data = JSON.parse(text);
+      }
+
+      console.log(`MCP Response:`, JSON.stringify(data, null, 2).substring(0, 500));
+
+      // Parse MCP protocol response
+      const tools = this.parseMcpResponse(data);
 
       if (tools.length > 0) {
         this.cachedTools = tools;
         this.lastFetch = new Date();
-        console.log(`✓ Discovered ${tools.length} MCP tools from ${data.data?.length || 0} servers`);
+        console.log(`✓ Discovered ${tools.length} MCP tools from gateway`);
         console.log(`Tools:`, tools.map(t => ({ name: t.name, description: t.description })));
         return tools;
       } else {
-        console.warn('No MCP servers configured in TrueFoundry, or servers have no tools.');
-        console.info('Configure MCP servers at: https://app.truefoundry.com/mcp-servers');
-        this.cachedTools = [];
-        return [];
+        console.warn('No MCP tools found in gateway response');
+
+        // Fallback to manual configuration
+        return this.loadManualConfiguration();
       }
 
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       console.error(`Tool discovery error: ${message}`);
 
-      // Provide detailed troubleshooting information
       if (error instanceof Error) {
         console.error('Error details:', {
           name: error.name,
           message: error.message,
-          stack: error.stack?.split('\n').slice(0, 3).join('\n'),
         });
-
-        if (error.message.includes('fetch failed')) {
-          console.error('Network error - possible causes:');
-          console.error('  1. Corporate proxy blocking request');
-          console.error('  2. SSL certificate validation failing');
-          console.error('  3. Network access to app.truefoundry.com blocked');
-          console.error('  4. VPN or firewall restrictions');
-          console.error('\nTry:');
-          console.error('  - Check if you can access https://app.truefoundry.com in browser');
-          console.error('  - Verify your API key has correct permissions');
-          console.error('  - Check proxy settings if behind corporate firewall');
-        }
       }
 
       // Fallback to manual configuration if network fails
@@ -165,27 +225,40 @@ export class ToolDiscoveryService {
   }
 
   /**
-   * Parse TrueFoundry MCP servers API response
-   * Format: { data: [{ fqn, tools: [...], ... }], pagination: {...} }
+   * Parse MCP protocol response from gateway
+   * MCP protocol format: { jsonrpc: "2.0", result: { tools: [...] } }
    */
-  private parseTruefoundryResponse(data: any): McpTool[] {
-    if (!data.data || !Array.isArray(data.data)) {
-      console.warn('Invalid TrueFoundry response: missing data array');
-      return [];
+  private parseMcpResponse(data: any): McpTool[] {
+    // MCP protocol response format
+    if (data.result && Array.isArray(data.result.tools)) {
+      console.log(`Found ${data.result.tools.length} tools in MCP response`);
+      return this.normalizeMcpTools(data.result.tools);
     }
 
-    const allTools: any[] = [];
-
-    for (const server of data.data) {
-      if (!server.tools || !Array.isArray(server.tools)) {
-        continue;
-      }
-
-      console.log(`  Server: ${server.fqn || server.id} has ${server.tools.length} tools`);
-      allTools.push(...server.tools);
+    // Alternative format: direct tools array
+    if (data.tools && Array.isArray(data.tools)) {
+      return this.normalizeMcpTools(data.tools);
     }
 
-    return this.normalizeTools(allTools);
+    console.warn('Unexpected MCP response format:', Object.keys(data));
+    return [];
+  }
+
+  /**
+   * Normalize MCP tool definitions to our format
+   */
+  private normalizeMcpTools(tools: any[]): McpTool[] {
+    return tools
+      .filter(tool => tool && tool.name)
+      .map(tool => ({
+        name: tool.name,
+        description: tool.description || `MCP tool: ${tool.name}`,
+        input_schema: tool.inputSchema || tool.input_schema || {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      }));
   }
 
   /**
@@ -250,5 +323,10 @@ export class ToolDiscoveryService {
   clearCache(): void {
     this.cachedTools = null;
     this.lastFetch = null;
+    this.mcpSessionId = null;
+  }
+
+  getSessionId(): string | null {
+    return this.mcpSessionId;
   }
 }

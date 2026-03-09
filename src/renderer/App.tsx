@@ -123,7 +123,8 @@ function App() {
         setIsLoading(false);
         streamingContentRef.current = '';
         setStreamingContent('');
-        setActiveTools([]);
+        // Keep activeTools visible so user can see what failed
+        // Don't clear them here - they'll be cleared on next message
       } else if (chunk.type === 'done') {
         const finalContent = streamingContentRef.current;
         if (finalContent) {
@@ -134,7 +135,10 @@ function App() {
         }
         streamingContentRef.current = '';
         setStreamingContent('');
-        setActiveTools([]);
+        // Keep tools visible briefly, then clear after a delay
+        setTimeout(() => {
+          setActiveTools([]);
+        }, 2000);
         setIsLoading(false);
       }
     });
@@ -154,6 +158,7 @@ function App() {
     setIsLoading(true);
     streamingContentRef.current = '';
     setStreamingContent('');
+    setActiveTools([]); // Clear previous tool executions
 
     // Use streaming
     window.api.chatStream(newMessages);
