@@ -84,6 +84,8 @@ function App() {
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const streamingContentRef = useRef('');
+  const editorContentRef = useRef('');
+  const editorTitleRef = useRef('Untitled');
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -155,7 +157,13 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // Handle editor IPC events
+  // Keep refs in sync with state
+  useEffect(() => {
+    editorContentRef.current = editorContent;
+    editorTitleRef.current = editorTitle;
+  }, [editorContent, editorTitle]);
+
+  // Handle editor IPC events (mount once)
   useEffect(() => {
     // Listen for set content commands from main process
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
@@ -164,9 +172,9 @@ function App() {
       setEditorVisible(true);
     });
 
-    // Listen for get content requests
+    // Listen for get content requests - use refs to avoid stale closure
     const unsubscribeGet = window.api.onEditorGetContent(() => {
-      window.api.sendEditorContent(editorContent, editorTitle);
+      window.api.sendEditorContent(editorContentRef.current, editorTitleRef.current);
     });
 
     // Listen for append content commands
@@ -180,7 +188,7 @@ function App() {
       unsubscribeGet();
       unsubscribeAppend();
     };
-  }, [editorContent, editorTitle]);
+  }, []); // Empty deps - mount once
 
   const handleSubmit = useCallback(async () => {
     if (!input.trim() || isLoading) return;
