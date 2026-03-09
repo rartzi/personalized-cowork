@@ -243,7 +243,7 @@ function App() {
             onClick={() => setShowToolExecutions(!showToolExecutions)}
             title={showToolExecutions ? "Hide tool executions" : "Show tool executions"}
           >
-            {showToolExecutions ? '👁️' : '👁️‍🗨️'} Show tools
+            {showToolExecutions ? '👁️' : '👁️‍🗨️'} Show tool calls
           </button>
         </div>
         <div className="header-info">
@@ -339,7 +339,7 @@ function App() {
                     return (
                       <>
                         {localTools.length > 0 && (
-                          <details className="tool-group" open>
+                          <details className="tool-group">
                             <summary className="tool-group-header">
                               📁 Local Tools ({localTools.length})
                             </summary>
@@ -351,7 +351,7 @@ function App() {
                         )}
 
                         {gatewayTools.length > 0 && (
-                          <details className="tool-group" open>
+                          <details className="tool-group">
                             <summary className="tool-group-header">
                               🌐 Gateway Tools ({gatewayTools.length})
                             </summary>
