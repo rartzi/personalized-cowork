@@ -169,6 +169,244 @@ export class LocalMcpServer {
           required: ['path'],
         },
       },
+      // Git operations
+      {
+        name: 'git_status',
+        description: 'Get the current git repository status, including staged, unstaged, and untracked files.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'git_diff',
+        description: 'Show changes between commits, commit and working tree, etc. Returns the diff output.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Specific file or directory to diff (optional)',
+            },
+            staged: {
+              type: 'boolean',
+              description: 'Show staged changes (--cached)',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'git_add',
+        description: 'Stage files for commit. Can add specific files or patterns.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            paths: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'File paths or patterns to add',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: ['paths'],
+        },
+      },
+      {
+        name: 'git_commit',
+        description: 'Create a git commit with a message. Files must be staged first.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            message: {
+              type: 'string',
+              description: 'Commit message',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: ['message'],
+        },
+      },
+      {
+        name: 'git_log',
+        description: 'Show commit logs. Returns recent commit history.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            maxCount: {
+              type: 'number',
+              description: 'Maximum number of commits to show (default: 10)',
+            },
+            oneline: {
+              type: 'boolean',
+              description: 'Show compact one-line format',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'git_branch',
+        description: 'List, create, or delete branches.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            action: {
+              type: 'string',
+              enum: ['list', 'create', 'delete'],
+              description: 'Action to perform (default: list)',
+            },
+            name: {
+              type: 'string',
+              description: 'Branch name (required for create/delete)',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'git_checkout',
+        description: 'Switch branches or restore files.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            target: {
+              type: 'string',
+              description: 'Branch name or file path to checkout',
+            },
+            createBranch: {
+              type: 'boolean',
+              description: 'Create new branch (-b flag)',
+            },
+            cwd: {
+              type: 'string',
+              description: 'Working directory (defaults to current directory)',
+            },
+          },
+          required: ['target'],
+        },
+      },
+      // Code editing operations
+      {
+        name: 'search_in_file',
+        description: 'Search for a pattern in a file and return matching lines with line numbers.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'File path to search in',
+            },
+            pattern: {
+              type: 'string',
+              description: 'Search pattern (regex supported)',
+            },
+            caseSensitive: {
+              type: 'boolean',
+              description: 'Case sensitive search (default: false)',
+            },
+          },
+          required: ['path', 'pattern'],
+        },
+      },
+      {
+        name: 'replace_in_file',
+        description: 'Find and replace text in a file. Supports regex patterns.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'File path to modify',
+            },
+            search: {
+              type: 'string',
+              description: 'Text or pattern to search for',
+            },
+            replace: {
+              type: 'string',
+              description: 'Replacement text',
+            },
+            regex: {
+              type: 'boolean',
+              description: 'Treat search as regex (default: false)',
+            },
+            all: {
+              type: 'boolean',
+              description: 'Replace all occurrences (default: true)',
+            },
+          },
+          required: ['path', 'search', 'replace'],
+        },
+      },
+      {
+        name: 'insert_at_line',
+        description: 'Insert content at a specific line number in a file.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'File path to modify',
+            },
+            line: {
+              type: 'number',
+              description: 'Line number to insert at (1-based)',
+            },
+            content: {
+              type: 'string',
+              description: 'Content to insert',
+            },
+          },
+          required: ['path', 'line', 'content'],
+        },
+      },
+      {
+        name: 'delete_lines',
+        description: 'Delete lines from a file by line number range.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'File path to modify',
+            },
+            startLine: {
+              type: 'number',
+              description: 'Starting line number (1-based, inclusive)',
+            },
+            endLine: {
+              type: 'number',
+              description: 'Ending line number (1-based, inclusive)',
+            },
+          },
+          required: ['path', 'startLine', 'endLine'],
+        },
+      },
     ];
   }
 
@@ -197,6 +435,30 @@ export class LocalMcpServer {
         return this.appendEditorContent(args.content as string);
       case 'save_editor_to_file':
         return this.saveEditorToFile(args.path as string);
+      // Git operations
+      case 'git_status':
+        return this.gitStatus(args.cwd as string | undefined);
+      case 'git_diff':
+        return this.gitDiff(args.path as string | undefined, args.staged as boolean | undefined, args.cwd as string | undefined);
+      case 'git_add':
+        return this.gitAdd(args.paths as string[], args.cwd as string | undefined);
+      case 'git_commit':
+        return this.gitCommit(args.message as string, args.cwd as string | undefined);
+      case 'git_log':
+        return this.gitLog(args.maxCount as number | undefined, args.oneline as boolean | undefined, args.cwd as string | undefined);
+      case 'git_branch':
+        return this.gitBranch(args.action as string | undefined, args.name as string | undefined, args.cwd as string | undefined);
+      case 'git_checkout':
+        return this.gitCheckout(args.target as string, args.createBranch as boolean | undefined, args.cwd as string | undefined);
+      // Code editing operations
+      case 'search_in_file':
+        return this.searchInFile(args.path as string, args.pattern as string, args.caseSensitive as boolean | undefined);
+      case 'replace_in_file':
+        return this.replaceInFile(args.path as string, args.search as string, args.replace as string, args.regex as boolean | undefined, args.all as boolean | undefined);
+      case 'insert_at_line':
+        return this.insertAtLine(args.path as string, args.line as number, args.content as string);
+      case 'delete_lines':
+        return this.deleteLines(args.path as string, args.startLine as number, args.endLine as number);
       default:
         throw new Error(`Unknown tool: ${toolName}`);
     }
@@ -365,5 +627,286 @@ export class LocalMcpServer {
 
       window.webContents.send('editor-get-content');
     });
+  }
+
+  // Git operations
+  private async gitStatus(cwd?: string): Promise<any> {
+    try {
+      const options = cwd ? { cwd } : {};
+      const { stdout, stderr } = await execAsync('git status --porcelain', options);
+
+      // Parse porcelain output
+      const lines = stdout.trim().split('\n').filter(line => line);
+      const files = lines.map(line => {
+        const status = line.substring(0, 2);
+        const filePath = line.substring(3);
+        return { status, path: filePath };
+      });
+
+      return {
+        files,
+        summary: stdout.trim() || 'Working tree clean',
+        clean: files.length === 0,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git status failed: ${message}`);
+    }
+  }
+
+  private async gitDiff(filePath?: string, staged?: boolean, cwd?: string): Promise<string> {
+    try {
+      const options = cwd ? { cwd } : {};
+      let command = 'git diff';
+
+      if (staged) {
+        command += ' --cached';
+      }
+
+      if (filePath) {
+        command += ` -- ${filePath}`;
+      }
+
+      const { stdout } = await execAsync(command, options);
+      return stdout || 'No changes';
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git diff failed: ${message}`);
+    }
+  }
+
+  private async gitAdd(paths: string[], cwd?: string): Promise<string> {
+    try {
+      const options = cwd ? { cwd } : {};
+      const pathsStr = paths.map(p => `"${p}"`).join(' ');
+      const { stdout, stderr } = await execAsync(`git add ${pathsStr}`, options);
+
+      return `Successfully staged ${paths.length} file(s):\n${paths.join('\n')}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git add failed: ${message}`);
+    }
+  }
+
+  private async gitCommit(message: string, cwd?: string): Promise<string> {
+    try {
+      const options = cwd ? { cwd } : {};
+      // Escape message for shell
+      const escapedMessage = message.replace(/"/g, '\\"');
+      const { stdout, stderr } = await execAsync(`git commit -m "${escapedMessage}"`, options);
+
+      return stdout + (stderr ? `\n${stderr}` : '');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git commit failed: ${message}`);
+    }
+  }
+
+  private async gitLog(maxCount?: number, oneline?: boolean, cwd?: string): Promise<string> {
+    try {
+      const options = cwd ? { cwd } : {};
+      const limit = maxCount || 10;
+      let command = `git log -n ${limit}`;
+
+      if (oneline) {
+        command += ' --oneline';
+      }
+
+      const { stdout } = await execAsync(command, options);
+      return stdout;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git log failed: ${message}`);
+    }
+  }
+
+  private async gitBranch(action?: string, name?: string, cwd?: string): Promise<any> {
+    try {
+      const options = cwd ? { cwd } : {};
+      const act = action || 'list';
+
+      switch (act) {
+        case 'list': {
+          const { stdout } = await execAsync('git branch -a', options);
+          const branches = stdout.split('\n')
+            .filter(line => line.trim())
+            .map(line => ({
+              name: line.replace(/^\*?\s+/, ''),
+              current: line.startsWith('*'),
+            }));
+          return { branches };
+        }
+
+        case 'create': {
+          if (!name) {
+            throw new Error('Branch name required for create action');
+          }
+          const { stdout, stderr } = await execAsync(`git branch ${name}`, options);
+          return { message: `Branch '${name}' created`, output: stdout + stderr };
+        }
+
+        case 'delete': {
+          if (!name) {
+            throw new Error('Branch name required for delete action');
+          }
+          const { stdout, stderr } = await execAsync(`git branch -d ${name}`, options);
+          return { message: `Branch '${name}' deleted`, output: stdout + stderr };
+        }
+
+        default:
+          throw new Error(`Unknown action: ${act}`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git branch failed: ${message}`);
+    }
+  }
+
+  private async gitCheckout(target: string, createBranch?: boolean, cwd?: string): Promise<string> {
+    try {
+      const options = cwd ? { cwd } : {};
+      let command = 'git checkout';
+
+      if (createBranch) {
+        command += ' -b';
+      }
+
+      command += ` ${target}`;
+
+      const { stdout, stderr } = await execAsync(command, options);
+      return stdout + (stderr ? `\n${stderr}` : '');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Git checkout failed: ${message}`);
+    }
+  }
+
+  // Code editing operations
+  private async searchInFile(filePath: string, pattern: string, caseSensitive?: boolean): Promise<any> {
+    try {
+      const content = await fs.readFile(filePath, 'utf-8');
+      const lines = content.split('\n');
+
+      const flags = caseSensitive ? 'g' : 'gi';
+      const regex = new RegExp(pattern, flags);
+
+      const matches: Array<{ line: number; content: string; matches: string[] }> = [];
+
+      lines.forEach((line, index) => {
+        const lineMatches = line.match(regex);
+        if (lineMatches) {
+          matches.push({
+            line: index + 1,
+            content: line,
+            matches: lineMatches,
+          });
+        }
+      });
+
+      return {
+        path: path.resolve(filePath),
+        pattern,
+        totalMatches: matches.length,
+        matches,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Search in file failed: ${message}`);
+    }
+  }
+
+  private async replaceInFile(
+    filePath: string,
+    search: string,
+    replace: string,
+    regex?: boolean,
+    all?: boolean
+  ): Promise<any> {
+    try {
+      const content = await fs.readFile(filePath, 'utf-8');
+
+      let newContent: string;
+      let count = 0;
+
+      if (regex) {
+        const flags = (all === false) ? '' : 'g';
+        const re = new RegExp(search, flags);
+        const matches = content.match(re);
+        count = matches ? matches.length : 0;
+        newContent = content.replace(re, replace);
+      } else {
+        if (all === false) {
+          // Replace only first occurrence
+          const index = content.indexOf(search);
+          if (index !== -1) {
+            newContent = content.substring(0, index) + replace + content.substring(index + search.length);
+            count = 1;
+          } else {
+            newContent = content;
+          }
+        } else {
+          // Replace all occurrences
+          const parts = content.split(search);
+          count = parts.length - 1;
+          newContent = parts.join(replace);
+        }
+      }
+
+      await fs.writeFile(filePath, newContent, 'utf-8');
+
+      return {
+        path: path.resolve(filePath),
+        replacements: count,
+        message: `Replaced ${count} occurrence(s)`,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Replace in file failed: ${message}`);
+    }
+  }
+
+  private async insertAtLine(filePath: string, lineNumber: number, content: string): Promise<string> {
+    try {
+      const fileContent = await fs.readFile(filePath, 'utf-8');
+      const lines = fileContent.split('\n');
+
+      if (lineNumber < 1 || lineNumber > lines.length + 1) {
+        throw new Error(`Line number ${lineNumber} is out of range (1-${lines.length + 1})`);
+      }
+
+      // Insert at line (1-based index)
+      lines.splice(lineNumber - 1, 0, content);
+
+      const newContent = lines.join('\n');
+      await fs.writeFile(filePath, newContent, 'utf-8');
+
+      return `Successfully inserted content at line ${lineNumber} in ${path.resolve(filePath)}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Insert at line failed: ${message}`);
+    }
+  }
+
+  private async deleteLines(filePath: string, startLine: number, endLine: number): Promise<string> {
+    try {
+      const content = await fs.readFile(filePath, 'utf-8');
+      const lines = content.split('\n');
+
+      if (startLine < 1 || endLine > lines.length || startLine > endLine) {
+        throw new Error(`Invalid line range: ${startLine}-${endLine} (file has ${lines.length} lines)`);
+      }
+
+      // Delete lines (1-based, inclusive)
+      const deleteCount = endLine - startLine + 1;
+      lines.splice(startLine - 1, deleteCount);
+
+      const newContent = lines.join('\n');
+      await fs.writeFile(filePath, newContent, 'utf-8');
+
+      return `Successfully deleted lines ${startLine}-${endLine} (${deleteCount} lines) from ${path.resolve(filePath)}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Delete lines failed: ${message}`);
+    }
   }
 }
