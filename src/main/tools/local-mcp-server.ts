@@ -3,6 +3,12 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import {
+  Document, Packer, Paragraph, TextRun, HeadingLevel,
+  Table, TableRow, TableCell, WidthType, BorderStyle,
+  AlignmentType, PageBreak, Header, Footer,
+  ImageRun, ExternalHyperlink, TableOfContents,
+} from 'docx';
 
 const execAsync = promisify(exec);
 
@@ -407,6 +413,58 @@ export class LocalMcpServer {
           required: ['path', 'startLine', 'endLine'],
         },
       },
+      // Word document operations
+      {
+        name: 'docx_create',
+        description: 'Create a Word (.docx) document from a structured JSON definition. Supports headings, paragraphs, bold/italic/underline text, bullet lists, numbered lists, tables, page breaks, headers, and footers. The document is saved to disk as a .docx file.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Output file path for the .docx file',
+            },
+            content: {
+              type: 'array',
+              description: 'Array of content blocks. Each block has a "type" and type-specific properties. Types: "heading" (text, level 1-6), "paragraph" (text or runs array with bold/italic/underline/color), "bullet" (text or items array), "numbered" (text or items array), "table" (headers array, rows array of arrays), "pageBreak", "image" (path, width, height in pixels)',
+              items: {
+                type: 'object',
+              },
+            },
+            title: {
+              type: 'string',
+              description: 'Document title (metadata)',
+            },
+            author: {
+              type: 'string',
+              description: 'Document author (metadata)',
+            },
+            header: {
+              type: 'string',
+              description: 'Header text for all pages (optional)',
+            },
+            footer: {
+              type: 'string',
+              description: 'Footer text for all pages (optional)',
+            },
+          },
+          required: ['path', 'content'],
+        },
+      },
+      {
+        name: 'docx_read',
+        description: 'Read and extract text content from a Word (.docx) document. Returns the text of each paragraph with its style information.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Path to the .docx file to read',
+            },
+          },
+          required: ['path'],
+        },
+      },
     ];
   }
 
@@ -459,6 +517,11 @@ export class LocalMcpServer {
         return this.insertAtLine(args.path as string, args.line as number, args.content as string);
       case 'delete_lines':
         return this.deleteLines(args.path as string, args.startLine as number, args.endLine as number);
+      // Word document operations
+      case 'docx_create':
+        return this.docxCreate(args.path as string, args.content as any[], args.title as string | undefined, args.author as string | undefined, args.header as string | undefined, args.footer as string | undefined);
+      case 'docx_read':
+        return this.docxRead(args.path as string);
       default:
         throw new Error(`Unknown tool: ${toolName}`);
     }
@@ -907,6 +970,323 @@ export class LocalMcpServer {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Delete lines failed: ${message}`);
+    }
+  }
+
+  // Word document operations
+
+  /**
+   * Convert a heading level number to the docx HeadingLevel enum
+   */
+  private getHeadingLevel(level: number): (typeof HeadingLevel)[keyof typeof HeadingLevel] {
+    const map: Record<number, (typeof HeadingLevel)[keyof typeof HeadingLevel]> = {
+      1: HeadingLevel.HEADING_1,
+      2: HeadingLevel.HEADING_2,
+      3: HeadingLevel.HEADING_3,
+      4: HeadingLevel.HEADING_4,
+      5: HeadingLevel.HEADING_5,
+      6: HeadingLevel.HEADING_6,
+    };
+    return map[level] || HeadingLevel.HEADING_1;
+  }
+
+  /**
+   * Build TextRun objects from a runs array or plain text
+   */
+  private buildTextRuns(block: any): TextRun[] {
+    if (block.runs && Array.isArray(block.runs)) {
+      return block.runs.map((run: any) => new TextRun({
+        text: run.text || '',
+        bold: run.bold || false,
+        italics: run.italic || run.italics || false,
+        underline: run.underline ? {} : undefined,
+        color: run.color || undefined,
+        size: run.size ? run.size * 2 : undefined, // size is in half-points
+        font: run.font || undefined,
+        break: run.break ? 1 : undefined,
+      }));
+    }
+    return [new TextRun({ text: block.text || '' })];
+  }
+
+  /**
+   * Build paragraph children from content blocks
+   */
+  private buildDocxChildren(contentBlocks: any[]): (Paragraph | Table)[] {
+    const children: (Paragraph | Table)[] = [];
+
+    for (const block of contentBlocks) {
+      switch (block.type) {
+        case 'heading':
+          children.push(new Paragraph({
+            children: [new TextRun({
+              text: block.text || '',
+              bold: block.bold !== false, // headings are bold by default
+            })],
+            heading: this.getHeadingLevel(block.level || 1),
+            alignment: block.alignment === 'center' ? AlignmentType.CENTER :
+                       block.alignment === 'right' ? AlignmentType.RIGHT : undefined,
+          }));
+          break;
+
+        case 'paragraph':
+          children.push(new Paragraph({
+            children: this.buildTextRuns(block),
+            alignment: block.alignment === 'center' ? AlignmentType.CENTER :
+                       block.alignment === 'right' ? AlignmentType.RIGHT :
+                       block.alignment === 'justify' ? AlignmentType.JUSTIFIED : undefined,
+            spacing: block.spacing ? {
+              before: block.spacing.before ? block.spacing.before * 20 : undefined,
+              after: block.spacing.after ? block.spacing.after * 20 : undefined,
+            } : undefined,
+          }));
+          break;
+
+        case 'bullet': {
+          const items = block.items || [block.text];
+          for (const item of items) {
+            const text = typeof item === 'string' ? item : item.text || '';
+            children.push(new Paragraph({
+              children: [new TextRun({ text })],
+              bullet: { level: block.level || 0 },
+            }));
+          }
+          break;
+        }
+
+        case 'numbered': {
+          const items = block.items || [block.text];
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            const text = typeof item === 'string' ? item : item.text || '';
+            children.push(new Paragraph({
+              children: [new TextRun({ text })],
+              numbering: { reference: 'default-numbering', level: block.level || 0 },
+            }));
+          }
+          break;
+        }
+
+        case 'table': {
+          const headers = block.headers || [];
+          const rows = block.rows || [];
+          const tableRows: TableRow[] = [];
+
+          // Header row
+          if (headers.length > 0) {
+            tableRows.push(new TableRow({
+              children: headers.map((header: string) => new TableCell({
+                children: [new Paragraph({
+                  children: [new TextRun({ text: header, bold: true })],
+                })],
+                width: { size: Math.floor(100 / headers.length), type: WidthType.PERCENTAGE },
+              })),
+            }));
+          }
+
+          // Data rows
+          for (const row of rows) {
+            const cells = Array.isArray(row) ? row : [];
+            tableRows.push(new TableRow({
+              children: cells.map((cell: string) => new TableCell({
+                children: [new Paragraph({
+                  children: [new TextRun({ text: String(cell) })],
+                })],
+                width: { size: Math.floor(100 / (headers.length || cells.length || 1)), type: WidthType.PERCENTAGE },
+              })),
+            }));
+          }
+
+          if (tableRows.length > 0) {
+            children.push(new Table({
+              rows: tableRows,
+              width: { size: 100, type: WidthType.PERCENTAGE },
+            }));
+          }
+          break;
+        }
+
+        case 'pageBreak':
+          children.push(new Paragraph({
+            children: [new PageBreak()],
+          }));
+          break;
+
+        case 'image': {
+          try {
+            // Read image from local file
+            const imgPath = block.path || block.src;
+            if (imgPath) {
+              // We need sync read for the constructor - use readFileSync via require
+              const fsSync = require('fs');
+              const imgData = fsSync.readFileSync(imgPath);
+              children.push(new Paragraph({
+                children: [new ImageRun({
+                  data: imgData,
+                  transformation: {
+                    width: block.width || 400,
+                    height: block.height || 300,
+                  },
+                  type: 'png',
+                })],
+                alignment: block.alignment === 'center' ? AlignmentType.CENTER : undefined,
+              }));
+            }
+          } catch (imgError) {
+            // If image fails, add a placeholder paragraph
+            children.push(new Paragraph({
+              children: [new TextRun({
+                text: `[Image: ${block.path || 'unknown'} - failed to load]`,
+                italics: true,
+                color: 'FF0000',
+              })],
+            }));
+          }
+          break;
+        }
+
+        default:
+          // Treat unknown types as plain paragraphs
+          if (block.text) {
+            children.push(new Paragraph({
+              children: [new TextRun({ text: block.text })],
+            }));
+          }
+      }
+    }
+
+    return children;
+  }
+
+  /**
+   * Create a Word document from structured content blocks
+   */
+  private async docxCreate(
+    filePath: string,
+    contentBlocks: any[],
+    title?: string,
+    author?: string,
+    headerText?: string,
+    footerText?: string,
+  ): Promise<string> {
+    try {
+      const children = this.buildDocxChildren(contentBlocks);
+
+      // Build section properties
+      const sectionProps: any = {
+        children,
+      };
+
+      // Add header if specified
+      if (headerText) {
+        sectionProps.headers = {
+          default: new Header({
+            children: [new Paragraph({
+              children: [new TextRun({ text: headerText, color: '888888', size: 18 })],
+              alignment: AlignmentType.CENTER,
+            })],
+          }),
+        };
+      }
+
+      // Add footer if specified
+      if (footerText) {
+        sectionProps.footers = {
+          default: new Footer({
+            children: [new Paragraph({
+              children: [new TextRun({ text: footerText, color: '888888', size: 18 })],
+              alignment: AlignmentType.CENTER,
+            })],
+          }),
+        };
+      }
+
+      const doc = new Document({
+        title: title || undefined,
+        creator: author || 'AZ Avatar',
+        numbering: {
+          config: [{
+            reference: 'default-numbering',
+            levels: [{
+              level: 0,
+              format: 'decimal' as any,
+              text: '%1.',
+              alignment: AlignmentType.START,
+            }],
+          }],
+        },
+        sections: [sectionProps],
+      });
+
+      // Generate buffer and save
+      const buffer = await Packer.toBuffer(doc);
+      const dir = path.dirname(filePath);
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(filePath, buffer);
+
+      const resolvedPath = path.resolve(filePath);
+      const stats = await fs.stat(resolvedPath);
+
+      return `Successfully created Word document: ${resolvedPath}\nSize: ${(stats.size / 1024).toFixed(1)} KB\nContent blocks: ${contentBlocks.length}\nTitle: ${title || '(none)'}\nAuthor: ${author || 'AZ Avatar'}`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to create Word document: ${message}`);
+    }
+  }
+
+  /**
+   * Read text content from a Word document by parsing the underlying XML
+   */
+  private async docxRead(filePath: string): Promise<any> {
+    try {
+      const JSZip = require('jszip');
+      const buffer = await fs.readFile(filePath);
+      const zip = await JSZip.loadAsync(buffer);
+
+      // .docx files are ZIP archives containing XML
+      const docXml = await zip.file('word/document.xml')?.async('text');
+      if (!docXml) {
+        throw new Error('Not a valid .docx file (missing word/document.xml)');
+      }
+
+      // Simple XML text extraction
+      const paragraphs: Array<{ text: string; style?: string }> = [];
+
+      // Extract text from <w:t> tags within <w:p> paragraphs
+      const pRegex = /<w:p[ >][\s\S]*?<\/w:p>/g;
+      const tRegex = /<w:t[^>]*>([\s\S]*?)<\/w:t>/g;
+      const styleRegex = /<w:pStyle w:val="([^"]+)"/;
+
+      let pMatch;
+      while ((pMatch = pRegex.exec(docXml)) !== null) {
+        const pXml = pMatch[0];
+
+        // Get paragraph style
+        const styleMatch = styleRegex.exec(pXml);
+        const style = styleMatch ? styleMatch[1] : undefined;
+
+        // Get all text in this paragraph
+        let text = '';
+        let tMatch;
+        const localTRegex = /<w:t[^>]*>([\s\S]*?)<\/w:t>/g;
+        while ((tMatch = localTRegex.exec(pXml)) !== null) {
+          text += tMatch[1];
+        }
+
+        if (text || style) {
+          paragraphs.push({ text, style });
+        }
+      }
+
+      return {
+        path: path.resolve(filePath),
+        paragraphCount: paragraphs.length,
+        paragraphs,
+        textContent: paragraphs.map(p => p.text).join('\n'),
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to read Word document: ${message}`);
     }
   }
 }

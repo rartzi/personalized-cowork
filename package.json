@@ -24,8 +24,10 @@
   "license": "ISC",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
+    "docx": "^9.6.0",
     "dotenv": "^17.3.1",
     "electron": "^40.6.1",
+    "jszip": "^3.10.1",
     "openai": "^6.25.0",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
