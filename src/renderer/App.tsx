@@ -75,6 +75,11 @@ function App() {
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
   const [showToolsModal, setShowToolsModal] = useState(false);
+  const [showToolExecutions, setShowToolExecutions] = useState(() => {
+    // Load preference from localStorage, default to false
+    const saved = localStorage.getItem('showToolExecutions');
+    return saved ? JSON.parse(saved) : false;
+  });
 
   // Artifact editor state
   const [editorVisible, setEditorVisible] = useState(false);
@@ -97,6 +102,11 @@ function App() {
       console.error('Failed to discover tools:', err);
     });
   }, []);
+
+  // Save tool execution visibility preference
+  useEffect(() => {
+    localStorage.setItem('showToolExecutions', JSON.stringify(showToolExecutions));
+  }, [showToolExecutions]);
 
   // Auto-scroll to bottom when messages change
   useEffect(() => {
@@ -242,6 +252,13 @@ function App() {
               🔧 {availableTools.length} tools
             </button>
           )}
+          <button
+            className={`tools-button ${showToolExecutions ? 'active' : ''}`}
+            onClick={() => setShowToolExecutions(!showToolExecutions)}
+            title={showToolExecutions ? "Hide tool executions" : "Show tool executions"}
+          >
+            {showToolExecutions ? '👁️' : '👁️‍🗨️'} Tools
+          </button>
           <button
             className="tools-button"
             onClick={() => setEditorVisible(!editorVisible)}
@@ -395,7 +412,7 @@ function App() {
                 </div>
               </div>
             )}
-            {activeTools.length > 0 && (
+            {showToolExecutions && activeTools.length > 0 && (
               <div className="tool-execution-panel">
                 {activeTools.map(tool => (
                   <div key={tool.id} className={`tool-card ${tool.status}`}>

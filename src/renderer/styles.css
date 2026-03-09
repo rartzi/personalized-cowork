@@ -565,6 +565,15 @@ body {
   transform: translateY(0);
 }
 
+.tools-button.active {
+  background-color: var(--az-magenta);
+  color: white;
+}
+
+.tools-button.active:hover {
+  background-color: var(--az-purple);
+}
+
 /* Modal */
 .modal-overlay {
   position: fixed;
