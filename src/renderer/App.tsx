@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import azLogo from './assets/az-icon.png';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -377,6 +378,7 @@ function App() {
         <div className="chat-container" ref={chatContainerRef}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
+            <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
             <h2>Welcome to AZ-Avatar</h2>
             <p className="tagline">
               Talk to your AZ-Avatar and make things done.
