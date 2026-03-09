@@ -303,7 +303,7 @@ export class LocalToolExecutor {
   /**
    * Get current editor content
    */
-  private static async getEditorContent(): Promise<any> {
+  private static async getEditorContent(): Promise<string> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');
     }
@@ -318,9 +318,12 @@ export class LocalToolExecutor {
       }, 5000);
 
       // Use ipcMain.once to receive the response from renderer
-      ipcMain.once('editor-content-response', (_event, data) => {
+      ipcMain.once('editor-content-response', (_event, data: { content: string; title: string }) => {
         clearTimeout(timeout);
-        resolve(data);
+
+        // Format as clean string response
+        const response = `Editor Title: ${data.title}\nContent Length: ${data.content.length} characters\n\nContent:\n${data.content}`;
+        resolve(response);
       });
 
       // Request content from renderer
