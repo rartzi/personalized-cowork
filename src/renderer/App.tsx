@@ -263,44 +263,89 @@ function App() {
             </div>
             <div className="modal-body">
               {availableTools.length > 0 ? (
-                <ul className="tools-list">
-                  {availableTools.map((tool, idx) => (
-                    <li key={idx} className="tool-item">
-                      <h3>{tool.name}</h3>
-                      <p>{tool.description}</p>
-                      {tool.input_schema.properties && Object.keys(tool.input_schema.properties).length > 0 && (
-                        <details className="tool-schema">
-                          <summary>Parameters ({Object.keys(tool.input_schema.properties).length})</summary>
-                          <div className="parameters-list">
-                            {Object.entries(tool.input_schema.properties).map(([paramName, paramSchema]: [string, any]) => (
-                              <div key={paramName} className="parameter-item">
-                                <div className="parameter-header">
-                                  <code className="parameter-name">{paramName}</code>
-                                  {tool.input_schema.required?.includes(paramName) && (
-                                    <span className="parameter-required">required</span>
-                                  )}
-                                  {paramSchema.type && (
-                                    <span className="parameter-type">{paramSchema.type}</span>
-                                  )}
+                <>
+                  {(() => {
+                    // Known local tool names
+                    const localToolNames = [
+                      'read_file', 'write_file', 'list_directory', 'execute_command', 'get_file_info',
+                      'set_editor_content', 'get_editor_content', 'append_editor_content', 'save_editor_to_file',
+                      'git_status', 'git_diff', 'git_add', 'git_commit', 'git_log', 'git_branch', 'git_checkout',
+                      'search_in_file', 'replace_in_file', 'insert_at_line', 'delete_lines'
+                    ];
+
+                    const localTools = availableTools.filter(tool => localToolNames.includes(tool.name));
+                    const gatewayTools = availableTools.filter(tool => !localToolNames.includes(tool.name));
+
+                    const renderToolList = (tools: McpTool[]) => (
+                      <ul className="tools-list">
+                        {tools.map((tool, idx) => (
+                          <li key={idx} className="tool-item">
+                            <h3>{tool.name}</h3>
+                            <p>{tool.description}</p>
+                            {tool.input_schema.properties && Object.keys(tool.input_schema.properties).length > 0 && (
+                              <details className="tool-schema">
+                                <summary>Parameters ({Object.keys(tool.input_schema.properties).length})</summary>
+                                <div className="parameters-list">
+                                  {Object.entries(tool.input_schema.properties).map(([paramName, paramSchema]: [string, any]) => (
+                                    <div key={paramName} className="parameter-item">
+                                      <div className="parameter-header">
+                                        <code className="parameter-name">{paramName}</code>
+                                        {tool.input_schema.required?.includes(paramName) && (
+                                          <span className="parameter-required">required</span>
+                                        )}
+                                        {paramSchema.type && (
+                                          <span className="parameter-type">{paramSchema.type}</span>
+                                        )}
+                                      </div>
+                                      {paramSchema.description && (
+                                        <p className="parameter-description">{paramSchema.description}</p>
+                                      )}
+                                      {paramSchema.enum && (
+                                        <div className="parameter-enum">
+                                          Options: {paramSchema.enum.map((val: any) => (
+                                            <code key={val}>{String(val)}</code>
+                                          )).reduce((prev: any, curr: any) => [prev, ', ', curr])}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
                                 </div>
-                                {paramSchema.description && (
-                                  <p className="parameter-description">{paramSchema.description}</p>
-                                )}
-                                {paramSchema.enum && (
-                                  <div className="parameter-enum">
-                                    Options: {paramSchema.enum.map((val: any) => (
-                                      <code key={val}>{String(val)}</code>
-                                    )).reduce((prev: any, curr: any) => [prev, ', ', curr])}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
+                              </details>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    );
+
+                    return (
+                      <>
+                        {localTools.length > 0 && (
+                          <div className="tool-group">
+                            <h3 className="tool-group-header">
+                              📁 Local Tools ({localTools.length})
+                            </h3>
+                            <p className="tool-group-description">
+                              In-process tools for filesystem, git, code editing, and artifact editor operations
+                            </p>
+                            {renderToolList(localTools)}
                           </div>
-                        </details>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                        )}
+
+                        {gatewayTools.length > 0 && (
+                          <div className="tool-group">
+                            <h3 className="tool-group-header">
+                              🌐 Gateway Tools ({gatewayTools.length})
+                            </h3>
+                            <p className="tool-group-description">
+                              Remote tools from TrueFoundry MCP gateway
+                            </p>
+                            {renderToolList(gatewayTools)}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </>
               ) : (
                 <p>No tools available</p>
               )}

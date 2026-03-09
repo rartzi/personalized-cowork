@@ -643,6 +643,30 @@ body {
   flex: 1;
 }
 
+.tool-group {
+  margin-bottom: 32px;
+}
+
+.tool-group:last-child {
+  margin-bottom: 0;
+}
+
+.tool-group-header {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--az-purple);
+  margin: 0 0 8px 0;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--border);
+}
+
+.tool-group-description {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0 0 16px 0;
+  font-style: italic;
+}
+
 .tools-list {
   list-style: none;
   display: flex;
