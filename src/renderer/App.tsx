@@ -72,6 +72,11 @@ function App() {
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
   const [showToolsModal, setShowToolsModal] = useState(false);
 
+  // Artifact editor state
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [editorContent, setEditorContent] = useState('');
+  const [editorTitle, setEditorTitle] = useState('Untitled');
+
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const streamingContentRef = useRef('');
@@ -198,6 +203,13 @@ function App() {
               🔧 {availableTools.length} tools
             </button>
           )}
+          <button
+            className="tools-button"
+            onClick={() => setEditorVisible(!editorVisible)}
+            title={editorVisible ? "Hide editor" : "Show editor"}
+          >
+            📝 Editor
+          </button>
         </div>
       </header>
 
@@ -258,7 +270,8 @@ function App() {
         </div>
       )}
 
-      <div className="chat-container" ref={chatContainerRef}>
+      <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
+        <div className="chat-container" ref={chatContainerRef}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
             <h2>Welcome to AZ-Avatar</h2>
@@ -339,6 +352,34 @@ function App() {
               </div>
             )}
           </>
+        )}
+        </div>
+
+        {editorVisible && (
+          <div className="artifact-editor">
+            <div className="editor-header">
+              <input
+                type="text"
+                className="editor-title-input"
+                value={editorTitle}
+                onChange={(e) => setEditorTitle(e.target.value)}
+                placeholder="Document title..."
+              />
+              <button
+                className="editor-close"
+                onClick={() => setEditorVisible(false)}
+                title="Close editor"
+              >
+                ✕
+              </button>
+            </div>
+            <textarea
+              className="editor-textarea"
+              value={editorContent}
+              onChange={(e) => setEditorContent(e.target.value)}
+              placeholder="Start typing or ask the assistant to create content here..."
+            />
+          </div>
         )}
       </div>
 
