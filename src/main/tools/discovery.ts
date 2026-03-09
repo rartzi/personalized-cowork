@@ -1,18 +1,29 @@
 import { McpTool } from '../../shared/tool-types';
 
 /**
- * Dynamic tool discovery service for TrueFoundry gateway.
+ * Dynamic tool discovery service for TrueFoundry MCP integration.
  *
- * Discovers available MCP tools by querying the gateway's tool listing endpoint.
- * Tools are pre-configured as integrations by admins in TrueFoundry.
+ * Architecture:
+ * - MCP servers are configured in TrueFoundry control plane (app.truefoundry.com)
+ * - This service queries the control plane API to discover available tools
+ * - Tools are then passed to the LLM gateway in chat requests
+ * - The gateway handles MCP tool execution internally and routes to configured servers
  *
- * The gateway automatically executes tools when passed in chat requests
- * and routes them to configured MCP servers with proper authentication.
+ * Two separate APIs:
+ * 1. Control Plane API: https://app.truefoundry.com/api/svc/v1/mcp-servers
+ *    - Used for: Tool discovery (what tools are available)
+ *    - Auth: Bearer token
+ * 2. LLM Gateway API: https://v1.ai-gw.astrazeneca.net/api/llm
+ *    - Used for: Chat completions with tool execution
+ *    - Auth: JWT token (same credential, different format)
+ *
+ * The same TrueFoundry API key works for both endpoints.
  */
 export class ToolDiscoveryService {
   private cachedTools: McpTool[] | null = null;
   private lastFetch: Date | null = null;
   private cacheTTL = 300000; // 5 minutes
+  private truefoundryApiUrl = 'https://app.truefoundry.com/api/svc/v1';
 
   constructor(
     private gatewayUrl: string,
@@ -31,50 +42,52 @@ export class ToolDiscoveryService {
     }
 
     try {
-      // Try multiple possible endpoint patterns
-      const endpoints = [
-        `${this.gatewayUrl}/mcp/tools`,
-        `${this.gatewayUrl}/tools`,
-        `${this.gatewayUrl}/integrations/mcp/tools`,
-      ];
+      // Query TrueFoundry control plane for MCP servers
+      const endpoint = `${this.truefoundryApiUrl}/mcp-servers?limit=100`;
 
-      for (const endpoint of endpoints) {
-        try {
-          console.log(`Attempting tool discovery from: ${endpoint}`);
+      console.log(`Discovering MCP tools from TrueFoundry control plane: ${endpoint}`);
 
-          const response = await fetch(endpoint, {
-            method: 'GET',
-            headers: {
-              'Authorization': `JWT ${this.apiKey}`,
-              'Content-Type': 'application/json',
-              'X-TFY-METADATA': '{}',
-            },
-          });
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+      });
 
-          if (response.ok) {
-            const data = await response.json();
+      console.log(`Response status: ${response.status} ${response.statusText}`);
 
-            // Handle different response formats
-            const tools = this.parseToolsResponse(data);
-
-            if (tools.length > 0) {
-              this.cachedTools = tools;
-              this.lastFetch = new Date();
-              console.log(`✓ Discovered ${tools.length} tools from ${endpoint}`);
-              return tools;
-            }
-          }
-        } catch (error) {
-          // Continue to next endpoint
-          continue;
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          console.error('Authentication failed. Verify AZ_AI_KEY is a valid TrueFoundry API token.');
         }
+        console.warn(`TrueFoundry API returned ${response.status}: ${response.statusText}`);
+        this.cachedTools = [];
+        return [];
       }
 
-      // If all endpoints fail, log and return empty array
-      console.warn('No MCP tool discovery endpoint found. MCP features will be unavailable.');
-      console.warn('Configure MCP integrations in TrueFoundry or add tools to discovery.ts');
-      this.cachedTools = [];
-      return [];
+      const data = await response.json();
+      console.log(`Response structure:`, {
+        hasData: 'data' in data,
+        dataIsArray: Array.isArray(data.data),
+        serverCount: data.data?.length || 0,
+      });
+
+      // Parse TrueFoundry MCP servers response
+      const tools = this.parseTruefoundryResponse(data);
+
+      if (tools.length > 0) {
+        this.cachedTools = tools;
+        this.lastFetch = new Date();
+        console.log(`✓ Discovered ${tools.length} MCP tools from ${data.data?.length || 0} servers`);
+        console.log(`Tools:`, tools.map(t => ({ name: t.name, description: t.description })));
+        return tools;
+      } else {
+        console.warn('No MCP servers configured in TrueFoundry, or servers have no tools.');
+        console.info('Configure MCP servers at: https://app.truefoundry.com/mcp-servers');
+        this.cachedTools = [];
+        return [];
+      }
 
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -84,7 +97,32 @@ export class ToolDiscoveryService {
   }
 
   /**
-   * Parse different possible response formats from the gateway
+   * Parse TrueFoundry MCP servers API response
+   * Format: { data: [{ fqn, tools: [...], ... }], pagination: {...} }
+   */
+  private parseTruefoundryResponse(data: any): McpTool[] {
+    if (!data.data || !Array.isArray(data.data)) {
+      console.warn('Invalid TrueFoundry response: missing data array');
+      return [];
+    }
+
+    const allTools: any[] = [];
+
+    for (const server of data.data) {
+      if (!server.tools || !Array.isArray(server.tools)) {
+        continue;
+      }
+
+      console.log(`  Server: ${server.fqn || server.id} has ${server.tools.length} tools`);
+      allTools.push(...server.tools);
+    }
+
+    return this.normalizeTools(allTools);
+  }
+
+  /**
+   * Parse different possible response formats from generic endpoints
+   * (Kept for potential future use with other gateway types)
    */
   private parseToolsResponse(data: any): McpTool[] {
     // Try different response structures

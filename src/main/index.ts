@@ -125,11 +125,25 @@ async function chatStreamWithTools(
 
     console.log(`Streaming chat with ${tools.length} MCP tools available`);
 
+    // Build system message informing the LLM about available tools
+    const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
+    const systemMessage = {
+      role: 'system' as const,
+      content: `You are a helpful AI assistant with access to the following tools:
+
+${toolsList}
+
+You can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.`,
+    };
+
     // TrueFoundry gateway handles MCP tool execution automatically
-    const openaiMessages = messages.map(m => ({
-      role: m.role,
-      content: m.content,
-    }));
+    const openaiMessages = [
+      systemMessage,
+      ...messages.map(m => ({
+        role: m.role,
+        content: m.content,
+      }))
+    ];
 
     const response = await openai.chat.completions.create({
       model: AZ_AI_MODEL,

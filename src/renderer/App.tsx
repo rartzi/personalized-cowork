@@ -69,14 +69,21 @@ function App() {
   const [config, setConfig] = useState<Config | null>(null);
   const [streamingContent, setStreamingContent] = useState('');
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
+  const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const streamingContentRef = useRef('');
 
-  // Load config on mount
+  // Load config and discover tools on mount
   useEffect(() => {
     window.api.getConfig().then(setConfig);
+    window.api.discoverTools().then(tools => {
+      setAvailableTools(tools);
+      console.log('Discovered tools:', tools);
+    }).catch(err => {
+      console.error('Failed to discover tools:', err);
+    });
   }, []);
 
   // Auto-scroll to bottom when messages change
@@ -170,11 +177,18 @@ function App() {
     <div className="app">
       <header className="header">
         <h1>AZ-Avatar</h1>
-        {config && (
-          <span className="config-info">
-            {config.model.split('/').pop()?.split(':')[0] || config.model}
-          </span>
-        )}
+        <div className="header-info">
+          {config && (
+            <span className="config-info">
+              {config.model.split('/').pop()?.split(':')[0] || config.model}
+            </span>
+          )}
+          {availableTools.length > 0 && (
+            <span className="tools-info" title={`Available tools: ${availableTools.map(t => t.name).join(', ')}`}>
+              🔧 {availableTools.length} tools
+            </span>
+          )}
+        </div>
       </header>
 
       <div className="chat-container" ref={chatContainerRef}>
@@ -188,6 +202,18 @@ function App() {
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
               get your work done.
             </p>
+            {availableTools.length > 0 && (
+              <div className="available-tools">
+                <h3>🔧 Available Tools</h3>
+                <ul>
+                  {availableTools.map((tool, idx) => (
+                    <li key={idx}>
+                      <strong>{tool.name}</strong> - {tool.description}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <span className="welcome-credit">
               Developed by Aleix Puig — AI Enterprise Architecture
             </span>
@@ -229,9 +255,13 @@ function App() {
                     <div className="tool-input">
                       {JSON.stringify(tool.input, null, 2)}
                     </div>
-                    {tool.status === 'completed' && tool.result && (
+                    {tool.status === 'completed' && tool.result !== undefined && (
                       <div className="tool-result">
-                        {typeof tool.result === 'string' ? tool.result : JSON.stringify(tool.result, null, 2)}
+                        {typeof tool.result === 'string'
+                          ? tool.result
+                          : (typeof tool.result === 'object'
+                              ? JSON.stringify(tool.result, null, 2)
+                              : String(tool.result))}
                       </div>
                     )}
                     {tool.status === 'failed' && tool.error && (

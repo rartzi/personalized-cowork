@@ -62,10 +62,30 @@ body {
   letter-spacing: 0.5px;
 }
 
+.header-info {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  -webkit-app-region: no-drag;
+}
+
 .header .config-info {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.7);
-  -webkit-app-region: no-drag;
+}
+
+.header .tools-info {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.9);
+  background-color: rgba(255, 255, 255, 0.15);
+  padding: 4px 10px;
+  border-radius: 12px;
+  cursor: help;
+  transition: background-color 0.2s;
+}
+
+.header .tools-info:hover {
+  background-color: rgba(255, 255, 255, 0.25);
 }
 
 /* Chat Container */
@@ -346,6 +366,50 @@ body {
 .welcome p {
   max-width: 400px;
   line-height: 1.6;
+}
+
+.welcome .tagline {
+  font-size: 16px;
+  color: var(--az-magenta);
+  max-width: 500px;
+  margin: 8px 0;
+}
+
+.welcome .available-tools {
+  margin-top: 24px;
+  padding: 20px;
+  background-color: rgba(131, 0, 81, 0.1);
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  max-width: 600px;
+  text-align: left;
+}
+
+.welcome .available-tools h3 {
+  font-size: 16px;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.welcome .available-tools ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.welcome .available-tools li {
+  padding: 8px 12px;
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.welcome .available-tools li strong {
+  color: var(--az-magenta);
+  font-weight: 600;
 }
 
 .welcome::before {
