@@ -144,6 +144,20 @@ export class LocalToolExecutor {
           required: ['content'],
         },
       },
+      {
+        name: 'save_editor_to_file',
+        description: 'Save the current editor content to a file. Takes the content directly from the editor without passing it as an argument. Creates directories as needed.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'File path where to save the editor content',
+            },
+          },
+          required: ['path'],
+        },
+      },
     ];
   }
 
@@ -177,6 +191,9 @@ export class LocalToolExecutor {
 
       case 'append_editor_content':
         return this.appendEditorContent(args.content as string);
+
+      case 'save_editor_to_file':
+        return this.saveEditorToFile(args.path as string);
 
       default:
         throw new Error(`Unknown local tool: ${toolName}`);
@@ -357,6 +374,49 @@ export class LocalToolExecutor {
     this.mainWindow.webContents.send('editor-append-content', { content });
 
     return `Appended ${content.length} characters to editor`;
+  }
+
+  /**
+   * Save editor content to file
+   * Gets content directly from editor via IPC to avoid passing large content through tool arguments
+   */
+  private static async saveEditorToFile(filePath: string): Promise<string> {
+    if (!this.mainWindow) {
+      throw new Error('Main window not available');
+    }
+
+    const window = this.mainWindow;
+
+    return new Promise((resolve, reject) => {
+      // Set up one-time listener for response via ipcMain
+      const timeout = setTimeout(() => {
+        ipcMain.removeHandler('editor-content-response');
+        reject(new Error('Timeout waiting for editor content'));
+      }, 5000);
+
+      // Use ipcMain.once to receive the response from renderer
+      ipcMain.once('editor-content-response', async (_event, data: { content: string; title: string }) => {
+        clearTimeout(timeout);
+
+        try {
+          // Ensure directory exists
+          const dir = path.dirname(filePath);
+          await fs.mkdir(dir, { recursive: true });
+
+          // Write the full content (not truncated)
+          await fs.writeFile(filePath, data.content, 'utf-8');
+
+          const resolvedPath = path.resolve(filePath);
+          resolve(`Successfully saved editor content to ${resolvedPath}\nTitle: ${data.title}\nSize: ${data.content.length} characters`);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown error';
+          reject(new Error(`Failed to save file: ${message}`));
+        }
+      });
+
+      // Request content from renderer
+      window.webContents.send('editor-get-content');
+    });
   }
 
   /**
