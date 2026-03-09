@@ -263,7 +263,7 @@ function App() {
           <div className="welcome">
             <h2>Welcome to AZ-Avatar</h2>
             <p className="tagline">
-              <strong>Your representation in the Agentic Enterprise.</strong>
+              <strong>Your portal to AZ's Agentic Enterprise.</strong>
             </p>
             <p>
               Your AI-powered enterprise assistant. Ask me anything and I'll help you
