@@ -625,6 +625,17 @@ export class LocalMcpServer {
       },
 
       // Outlook tools (delegated)
+      // Screenshot tool
+      {
+        name: 'take_screenshot',
+        description: 'Take a screenshot of the current screen. Returns the image so you can see what is on the user\'s screen. Use this when you need visual context.',
+        inputSchema: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      },
+
       ...this.outlookTools.getToolDefinitions(),
     ];
   }
@@ -692,6 +703,11 @@ export class LocalMcpServer {
         return this.xlsxRead(args.path as string, args.sheet as string | undefined);
       case 'xlsx_add_comments':
         return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
+      // Screenshot
+      case 'take_screenshot':
+        return this.takeScreenshot();
+
+
 
       // Outlook operations (delegated)
       case 'outlook_read_inbox':
@@ -2042,6 +2058,38 @@ export class LocalMcpServer {
       throw new Error(`Failed to add comments to Excel spreadsheet: ${message}`);
     }
   }
+  /**
+   * Take a screenshot of the current screen using macOS screencapture.
+   * Returns an object with text description and base64 image data.
+   */
+  private async takeScreenshot(): Promise<any> {
+    try {
+      const tmpPath = '/tmp/az-avatar-screenshot.png';
+      
+      // Use macOS screencapture (-x = no sound)
+      await execAsync(`screencapture -x "${tmpPath}"`);
+      
+      // Read the screenshot file
+      const imageBuffer = await fs.readFile(tmpPath);
+      const base64 = imageBuffer.toString('base64');
+      const dataUrl = `data:image/png;base64,${base64}`;
+      
+      // Clean up temp file
+      await fs.unlink(tmpPath).catch(() => {});
+      
+      // Return structured result with image
+      return {
+        __image: true,
+        text: 'Screenshot captured successfully.',
+        imageDataUrl: dataUrl,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to take screenshot: ${message}`);
+    }
+  }
+
+
 
 
 }

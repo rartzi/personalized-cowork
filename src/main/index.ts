@@ -155,10 +155,42 @@ async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown
   return data;
 }
 
+// Image attachment type
+interface ImageAttachment {
+  id: string;
+  dataUrl: string;
+  mimeType: string;
+  name?: string;
+}
+
 // Message type for chat
 interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  images?: ImageAttachment[];
+}
+
+/**
+ * Convert a ChatMessage to OpenAI API format.
+ * If the message has images, uses the multimodal content array format.
+ */
+function toOpenAIMessage(m: ChatMessage): any {
+  if (m.images && m.images.length > 0 && m.role === 'user') {
+    const contentParts: any[] = [];
+    // Add images first
+    for (const img of m.images) {
+      contentParts.push({
+        type: 'image_url',
+        image_url: { url: img.dataUrl },
+      });
+    }
+    // Add text
+    if (m.content) {
+      contentParts.push({ type: 'text', text: m.content });
+    }
+    return { role: m.role, content: contentParts };
+  }
+  return { role: m.role, content: m.content };
 }
 
 // Chat function using TrueFoundry gateway
@@ -199,7 +231,7 @@ async function chatStream(
         role: 'system' as const,
         content: `You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.${memoryBlock}`,
       },
-      ...messages.filter(m => m.role !== 'system'),
+      ...messages.filter(m => m.role !== 'system').map(toOpenAIMessage),
     ];
 
     const stream = await openai.chat.completions.create({
@@ -274,7 +306,7 @@ If you intend to call multiple tools and there are no dependencies between the c
     // Initialize conversation history for the agentic loop
     const conversationMessages: any[] = [
       systemMessage,
-      ...messages.map(m => ({ role: m.role, content: m.content }))
+      ...messages.map(toOpenAIMessage)
     ];
 
     const toolDefinitions = tools.map(t => ({
@@ -400,28 +432,43 @@ If you intend to call multiple tools and there are no dependencies between the c
                 // Execute the tool (local or MCP)
                 const result = await executeTool(toolData.name, toolArgs);
 
-                // Format result as string
-                const resultContent = typeof result === 'string'
-                  ? result
-                  : JSON.stringify(result);
+                // Check if result contains an image (e.g., screenshot)
+                const hasImage = result && typeof result === 'object' && result.__image && result.imageDataUrl;
 
-                console.log(`Result: ${resultContent.substring(0, 200)}...`);
+                // Format result as string for UI display
+                const resultText = hasImage
+                  ? result.text || 'Image captured.'
+                  : (typeof result === 'string' ? result : JSON.stringify(result));
+
+                console.log(`Result: ${resultText.substring(0, 200)}...`);
 
                 // Notify UI
                 const toolResultBlock: ToolResultBlock = {
                   type: 'tool_result',
                   tool_use_id: toolData.id,
-                  content: resultContent,
+                  content: resultText,
                   is_error: false,
                 };
                 onToolResult(toolResultBlock);
 
                 // Add tool result to conversation
-                conversationMessages.push({
-                  role: 'tool',
-                  tool_call_id: toolData.id,
-                  content: resultContent,
-                });
+                // For image results, use multimodal content array so the LLM can "see" the image
+                if (hasImage) {
+                  conversationMessages.push({
+                    role: 'tool',
+                    tool_call_id: toolData.id,
+                    content: [
+                      { type: 'image_url', image_url: { url: result.imageDataUrl, detail: 'high' } },
+                      { type: 'text', text: resultText },
+                    ],
+                  });
+                } else {
+                  conversationMessages.push({
+                    role: 'tool',
+                    tool_call_id: toolData.id,
+                    content: resultText,
+                  });
+                }
 
               } catch (error) {
                 console.error(`Tool execution failed:`, error);
