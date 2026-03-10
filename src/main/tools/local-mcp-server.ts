@@ -1,3 +1,5 @@
+import { OutlookTools } from './outlook-tools';
+
 import { BrowserWindow, ipcMain } from 'electron';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -21,9 +23,13 @@ const execAsync = promisify(exec);
 export class LocalMcpServer {
   private sessionId: string;
   private mainWindow: BrowserWindow | null = null;
+  private outlookTools: OutlookTools;
+
 
   constructor() {
     this.sessionId = `local-${Date.now()}`;
+    this.outlookTools = new OutlookTools();
+
   }
 
   setMainWindow(window: BrowserWindow) {
@@ -615,6 +621,8 @@ export class LocalMcpServer {
         },
       },
 
+      // Outlook tools (delegated)
+      ...this.outlookTools.getToolDefinitions(),
     ];
   }
 
@@ -681,6 +689,14 @@ export class LocalMcpServer {
         return this.xlsxRead(args.path as string, args.sheet as string | undefined);
       case 'xlsx_add_comments':
         return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
+
+      // Outlook operations (delegated)
+      case 'outlook_read_inbox':
+      case 'outlook_search_emails':
+      case 'outlook_create_draft':
+      case 'outlook_send_email':
+      case 'outlook_create_event':
+        return this.outlookTools.callTool(toolName, args);
 
       default:
         throw new Error(`Unknown tool: ${toolName}`);
