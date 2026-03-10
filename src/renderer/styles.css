@@ -300,10 +300,46 @@ body {
 /* Input Area */
 .input-area {
   display: flex;
-  gap: 12px;
+  flex-direction: column;
+  gap: 0;
   padding: 16px 20px;
   background-color: var(--bg-secondary);
   border-top: 1px solid var(--border);
+}
+
+.input-area.drag-over {
+  border-color: var(--az-magenta);
+  background-color: rgba(212, 15, 125, 0.05);
+}
+
+.input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.attach-button {
+  padding: 10px 12px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 18px;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.attach-button:hover:not(:disabled) {
+  border-color: var(--az-purple);
+  color: var(--az-magenta);
+  background-color: rgba(131, 0, 81, 0.1);
+}
+
+.attach-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .input-area textarea {
@@ -331,7 +367,7 @@ body {
   color: var(--text-secondary);
 }
 
-.input-area button {
+.input-row > button:last-child {
   padding: 12px 24px;
   background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-magenta) 100%);
   color: white;
@@ -341,20 +377,95 @@ body {
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s;
-  align-self: flex-end;
+  flex-shrink: 0;
 }
 
-.input-area button:hover:not(:disabled) {
+.input-row > button:last-child:hover:not(:disabled) {
   background: linear-gradient(135deg, var(--az-purple-light) 0%, var(--az-magenta) 100%);
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(131, 0, 81, 0.3);
 }
 
-.input-area button:disabled {
+.input-row > button:last-child:disabled {
   opacity: 0.5;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+
+/* Pending Image Attachments (before sending) */
+.pending-images {
+  display: flex;
+  gap: 8px;
+  padding: 8px 0;
+  flex-wrap: wrap;
+}
+
+.pending-image-wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.pending-image {
+  width: 80px;
+  height: 80px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  transition: border-color 0.2s;
+}
+
+.pending-image-wrapper:hover .pending-image {
+  border-color: var(--az-magenta);
+}
+
+.pending-image-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--az-magenta);
+  color: white;
+  border: 2px solid var(--bg-secondary);
+  font-size: 10px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  line-height: 1;
+  padding: 0;
+}
+
+.pending-image-remove:hover {
+  background-color: #ff5252;
+  transform: scale(1.1);
+}
+
+/* Message Images (in sent messages) */
+.message-images {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.message-image {
+  max-width: 300px;
+  max-height: 200px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.message-image:hover {
+  border-color: var(--az-magenta);
+  box-shadow: 0 4px 12px rgba(131, 0, 81, 0.3);
+  transform: scale(1.02);
 }
 
 /* Error message */
