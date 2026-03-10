@@ -5,7 +5,9 @@ import * as path from 'path';
 import * as os from 'os';
 import { BrowserWindow, shell } from 'electron';
 
-const AZ_TENANT_ID = 'c68b5f74-00f0-4d0f-901c-44c6fce0d70c';
+// Use 'common' to allow any Azure AD tenant (or personal MS account).
+// Azure AD will route to the correct tenant based on the user's credentials.
+const AUTHORITY_HOST = 'https://login.microsoftonline.com/common';
 const PUBLIC_CLIENT_ID = 'd3590ed6-52b3-4102-aeff-aad2292ab01c';
 
 const SCOPES = [
@@ -40,7 +42,7 @@ export class OutlookAuth {
     const config: msal.Configuration = {
       auth: {
         clientId: PUBLIC_CLIENT_ID,
-        authority: `https://login.microsoftonline.com/${AZ_TENANT_ID}`,
+        authority: AUTHORITY_HOST,
       },
       cache: {
         cachePlugin: {
@@ -189,8 +191,11 @@ export class OutlookAuth {
         x,
         y,
         parent: this.mainWindow || undefined,
-        modal: true,
+        modal: false,
         show: false,
+        closable: true,
+        minimizable: false,
+        maximizable: false,
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
