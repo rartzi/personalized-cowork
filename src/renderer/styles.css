@@ -1530,3 +1530,63 @@ body {
   margin: 0;
 }
 
+/* ========== Skills Modal ========== */
+.skills-button {
+  background-color: rgba(240, 171, 0, 0.15);
+  color: var(--az-gold);
+}
+
+.skills-button:hover {
+  background-color: rgba(240, 171, 0, 0.3) !important;
+}
+
+.skills-modal {
+  max-width: 500px;
+}
+
+.skills-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.skills-hello {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.skills-hello-icon {
+  font-size: 48px;
+  animation: wave 1.5s ease-in-out infinite;
+}
+
+@keyframes wave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(20deg); }
+  50% { transform: rotate(-10deg); }
+  75% { transform: rotate(15deg); }
+}
+
+.skills-hello h3 {
+  font-size: 24px;
+  font-weight: 600;
+  background: linear-gradient(135deg, var(--az-magenta) 0%, var(--az-gold) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  margin: 0;
+}
+
+.skills-hello p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  max-width: 350px;
+  margin: 0;
+}
+

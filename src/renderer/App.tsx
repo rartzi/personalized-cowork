@@ -126,6 +126,9 @@ function App() {
   const [editorContent, setEditorContent] = useState('');
   const [editorTitle, setEditorTitle] = useState('Untitled');
 
+  // Skills modal state
+  const [showSkills, setShowSkills] = useState(false);
+
   // MCP Marketplace state
   const [showMarketplace, setShowMarketplace] = useState(false);
   const [marketplaceServers, setMarketplaceServers] = useState<MarketplaceServer[]>([]);
@@ -496,6 +499,13 @@ function App() {
             📝 Editor
           </button>
           <button
+            className="tools-button skills-button"
+            onClick={() => setShowSkills(true)}
+            title="View Skills"
+          >
+            ⚡ Skills
+          </button>
+          <button
             className="tools-button marketplace-button"
             onClick={() => setShowMarketplace(true)}
             title="Browse MCP Marketplace"
@@ -602,6 +612,26 @@ function App() {
               ) : (
                 <p>No tools available</p>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showSkills && (
+        <div className="modal-overlay" onClick={() => setShowSkills(false)}>
+          <div className="modal-content skills-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>⚡ Skills</h2>
+              <button className="modal-close" onClick={() => setShowSkills(false)}>
+                ✕
+              </button>
+            </div>
+            <div className="modal-body skills-body">
+              <div className="skills-hello">
+                <span className="skills-hello-icon">👋</span>
+                <h3>Hello!</h3>
+                <p>Skills are coming soon. This is where you'll find reusable workflows and capabilities.</p>
+              </div>
             </div>
           </div>
         </div>
