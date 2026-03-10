@@ -2066,48 +2066,9 @@ export class LocalMcpServer {
     try {
       const tmpPath = '/tmp/az-avatar-screenshot.png';
       
-      // Use macOS screencapture to capture each display separately
-      // -x = no sound, -D n = display number
-      const tmpDir = '/tmp';
-      const display1 = `${tmpDir}/az-avatar-screen-1.png`;
-      const display2 = `${tmpDir}/az-avatar-screen-2.png`;
-      
-      // Capture main display
-      await execAsync(`screencapture -x -D 1 "${display1}"`);
-      
-      // Try to capture second display
-      let hasSecondDisplay = false;
-      try {
-        await execAsync(`screencapture -x -D 2 "${display2}"`);
-        const stat2 = await fs.stat(display2);
-        hasSecondDisplay = stat2.size > 100;
-      } catch {
-        hasSecondDisplay = false;
-      }
-      
-      if (hasSecondDisplay) {
-        // Combine both displays side by side using python + PIL
-        try {
-          await execAsync(`python3 -c "
-from PIL import Image
-img1 = Image.open('${display1}')
-img2 = Image.open('${display2}')
-w = img1.width + img2.width
-h = max(img1.height, img2.height)
-result = Image.new('RGB', (w, h))
-result.paste(img1, (0, 0))
-result.paste(img2, (img1.width, 0))
-result.save('${tmpPath}')
-"`);
-        } catch {
-          // Fallback: just use main display
-          await fs.copyFile(display1, tmpPath);
-        }
-        try { await fs.unlink(display1); } catch {}
-        try { await fs.unlink(display2); } catch {}
-      } else {
-        await fs.rename(display1, tmpPath);
-      }
+      // Use macOS screencapture to capture the entire screen buffer
+      // -x = no sound
+      await execAsync(`screencapture -x "${tmpPath}"`);
       
       // Read the screenshot file
       const imageBuffer = await fs.readFile(tmpPath);
