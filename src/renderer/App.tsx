@@ -3,9 +3,17 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import azLogo from './assets/az-icon.png';
 
+interface ImageAttachment {
+  id: string;
+  dataUrl: string; // base64 data URI (e.g. data:image/png;base64,...)
+  mimeType: string;
+  name?: string;
+}
+
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  images?: ImageAttachment[];
 }
 
 interface Config {
@@ -128,8 +136,12 @@ function App() {
   const [marketplaceSearchInput, setMarketplaceSearchInput] = useState('');
   const [selectedServer, setSelectedServer] = useState<MarketplaceServer | null>(null);
 
+  // Image attachments state
+  const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
+
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const streamingContentRef = useRef('');
   const editorContentRef = useRef('');
   const editorTitleRef = useRef('Untitled');
@@ -319,27 +331,104 @@ function App() {
 
 
 
-  const handleSubmit = useCallback(async () => {
-    if (!input.trim() || isLoading) return;
+  // Image handling helpers
+  const addImageFromFile = useCallback((file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const attachment: ImageAttachment = {
+        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        dataUrl,
+        mimeType: file.type,
+        name: file.name,
+      };
+      setPendingImages(prev => [...prev, attachment]);
+    };
+    reader.readAsDataURL(file);
+  }, []);
 
-    const userMessage: Message = { role: 'user', content: input.trim() };
+  const addImageFromClipboard = useCallback((item: DataTransferItem) => {
+    const file = item.getAsFile();
+    if (file) addImageFromFile(file);
+  }, [addImageFromFile]);
+
+  const removePendingImage = useCallback((id: string) => {
+    setPendingImages(prev => prev.filter(img => img.id !== id));
+  }, []);
+
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type.startsWith('image/')) {
+        e.preventDefault();
+        addImageFromClipboard(items[i]);
+      }
+    }
+  }, [addImageFromClipboard]);
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const files = e.dataTransfer?.files;
+    if (!files) return;
+    for (let i = 0; i < files.length; i++) {
+      if (files[i].type.startsWith('image/')) {
+        addImageFromFile(files[i]);
+      }
+    }
+  }, [addImageFromFile]);
+
+  const handleDragOver = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+
+  const handleSubmit = useCallback(async () => {
+    if ((!input.trim() && pendingImages.length === 0) || isLoading) return;
+
+    const userMessage: Message = {
+      role: 'user',
+      content: input.trim(),
+      images: pendingImages.length > 0 ? [...pendingImages] : undefined,
+    };
     const newMessages = [...messages, userMessage];
 
     setMessages(newMessages);
     setInput('');
+    setPendingImages([]);
     setError(null);
     setIsLoading(true);
     streamingContentRef.current = '';
     setStreamingContent('');
     setActiveTools([]); // Clear previous tool executions
 
+    // Trim messages sent to backend to prevent context overflow
+    // Keep only the most recent messages; the backend will further trim for the LLM
+    const MAX_MESSAGES_TO_SEND = 50;
+    let messagesToSend = newMessages;
+    if (messagesToSend.length > MAX_MESSAGES_TO_SEND) {
+      console.log(`Trimming messages from ${messagesToSend.length} to ${MAX_MESSAGES_TO_SEND} before sending to backend`);
+      messagesToSend = messagesToSend.slice(-MAX_MESSAGES_TO_SEND);
+      // Strip images from all but the last 6 messages to reduce IPC payload
+      const imgThreshold = messagesToSend.length - 6;
+      messagesToSend = messagesToSend.map((msg, idx) => {
+        if (idx < imgThreshold && msg.images && msg.images.length > 0) {
+          return { ...msg, images: undefined };
+        }
+        return msg;
+      });
+    }
+
     // Use streaming
-    window.api.chatStream(newMessages);
-  }, [input, isLoading, messages]);
+    window.api.chatStream(messagesToSend);
+  }, [input, isLoading, messages, pendingImages]);
 
   const handleNewChat = useCallback(() => {
     setMessages([]);
     setInput('');
+    setPendingImages([]);
     setError(null);
     setStreamingContent('');
     streamingContentRef.current = '';
@@ -772,6 +861,19 @@ function App() {
                   {message.role === 'user' ? 'You' : 'Enterprise'}
                 </span>
                 <div className="message-content">
+                  {message.images && message.images.length > 0 && (
+                    <div className="message-images">
+                      {message.images.map(img => (
+                        <img
+                          key={img.id}
+                          src={img.dataUrl}
+                          alt={img.name || 'attached image'}
+                          className="message-image"
+                          onClick={() => window.open(img.dataUrl, '_blank')}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {message.content}
                   </ReactMarkdown>
@@ -851,19 +953,62 @@ function App() {
 
       {error && <div className="error-message">{error}</div>}
 
-      <div className="input-area">
-        <textarea
-          ref={textareaRef}
-          value={input}
-          onChange={handleInputChange}
-          onKeyDown={handleKeyDown}
-          placeholder="Ask anything..."
-          disabled={isLoading}
-          rows={1}
-        />
-        <button onClick={handleSubmit} disabled={isLoading || !input.trim()}>
-          {isLoading ? 'Thinking...' : 'Send'}
-        </button>
+      <div className="input-area" onDrop={handleDrop} onDragOver={handleDragOver}>
+        {pendingImages.length > 0 && (
+          <div className="pending-images">
+            {pendingImages.map(img => (
+              <div key={img.id} className="pending-image-wrapper">
+                <img src={img.dataUrl} alt={img.name || 'attachment'} className="pending-image" />
+                <button
+                  className="pending-image-remove"
+                  onClick={() => removePendingImage(img.id)}
+                  title="Remove image"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="input-row">
+          <button
+            className="attach-button"
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach image"
+            disabled={isLoading}
+          >
+            📎
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const files = e.target.files;
+              if (files) {
+                for (let i = 0; i < files.length; i++) {
+                  addImageFromFile(files[i]);
+                }
+              }
+              e.target.value = '';
+            }}
+          />
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={handleInputChange}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            placeholder="Ask anything... (paste or drop images here)"
+            disabled={isLoading}
+            rows={1}
+          />
+          <button onClick={handleSubmit} disabled={isLoading || (!input.trim() && pendingImages.length === 0)}>
+            {isLoading ? 'Thinking...' : 'Send'}
+          </button>
+        </div>
       </div>
     </div>
   );

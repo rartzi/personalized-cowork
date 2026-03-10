@@ -193,6 +193,88 @@ function toOpenAIMessage(m: ChatMessage): any {
   return { role: m.role, content: m.content };
 }
 
+// === Conversation size management ===
+// These constants control how much history we send to the LLM and keep on disk.
+
+/** Max number of user/assistant messages to send to the LLM (not counting system prompt) */
+const MAX_MESSAGES_TO_LLM = 40;
+
+/** Max character length for a single tool result before truncation */
+const MAX_TOOL_RESULT_LENGTH = 30000;
+
+/** Max number of messages to persist to disk */
+const MAX_PERSISTED_MESSAGES = 50;
+
+/**
+ * Estimate rough size of a message in characters (proxy for tokens).
+ * Images are counted as a fixed size since they get processed differently.
+ */
+function estimateMessageSize(msg: any): number {
+  if (typeof msg.content === 'string') {
+    return msg.content.length;
+  }
+  if (Array.isArray(msg.content)) {
+    let size = 0;
+    for (const part of msg.content) {
+      if (part.type === 'text') size += (part.text || '').length;
+      else if (part.type === 'image_url') size += 1000; // fixed estimate for images
+    }
+    return size;
+  }
+  return JSON.stringify(msg).length;
+}
+
+/**
+ * Trim conversation messages to fit within limits before sending to LLM.
+ * Keeps system message(s) at the front, then the most recent messages.
+ * Also strips images from older messages to reduce payload size.
+ */
+function trimConversationForLLM(messages: any[]): any[] {
+  // Separate system messages from the rest
+  const systemMessages = messages.filter(m => m.role === 'system');
+  const nonSystemMessages = messages.filter(m => m.role !== 'system');
+
+  if (nonSystemMessages.length <= MAX_MESSAGES_TO_LLM) {
+    return messages;
+  }
+
+  console.log(`Trimming conversation from ${nonSystemMessages.length} to ${MAX_MESSAGES_TO_LLM} messages for LLM`);
+
+  // Keep the most recent messages, but we need to be careful with tool call/result pairs.
+  // We trim from the front, keeping the tail.
+  let trimmed = nonSystemMessages.slice(-MAX_MESSAGES_TO_LLM);
+
+  // Ensure we don't start with a 'tool' message (orphaned tool result without its assistant+tool_calls)
+  while (trimmed.length > 0 && trimmed[0].role === 'tool') {
+    trimmed = trimmed.slice(1);
+  }
+
+  // Strip images from all but the last 6 messages to reduce payload
+  const imageKeepThreshold = trimmed.length - 6;
+  trimmed = trimmed.map((msg, idx) => {
+    if (idx < imageKeepThreshold && Array.isArray(msg.content)) {
+      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
+      if (filtered.length === 0) {
+        return { ...msg, content: '[image content removed to save context space]' };
+      }
+      return { ...msg, content: filtered };
+    }
+    return msg;
+  });
+
+  return [...systemMessages, ...trimmed];
+}
+
+/**
+ * Truncate a tool result string if it exceeds the maximum length.
+ */
+function truncateToolResult(result: string): string {
+  if (result.length <= MAX_TOOL_RESULT_LENGTH) return result;
+  const truncated = result.substring(0, MAX_TOOL_RESULT_LENGTH);
+  return truncated + `\n\n... [truncated: ${result.length - MAX_TOOL_RESULT_LENGTH} characters omitted]`;
+}
+
+
 // Chat function using TrueFoundry gateway
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
   try {
@@ -326,9 +408,12 @@ If you intend to call multiple tools and there are no dependencies between the c
       iteration++;
       console.log(`\n--- Iteration ${iteration} ---`);
 
+      // Trim conversation to prevent context overflow
+      const trimmedMessages = trimConversationForLLM(conversationMessages);
+
       const response = await openai.chat.completions.create({
         model: AZ_AI_MODEL,
-        messages: conversationMessages,
+        messages: trimmedMessages,
         tools: toolDefinitions,
         tool_choice: 'auto',
         max_tokens: 4096,
@@ -437,10 +522,11 @@ If you intend to call multiple tools and there are no dependencies between the c
                 const hasMultipleImages = result && typeof result === 'object' && result.__images && result.imageDataUrls;
                 const hasImage = hasSingleImage || hasMultipleImages;
 
-                // Format result as string for UI display
-                const resultText = hasImage
+                // Format result as string for UI display, truncate if too large
+                const rawResultText = hasImage
                   ? result.text || 'Image captured.'
                   : (typeof result === 'string' ? result : JSON.stringify(result));
+                const resultText = truncateToolResult(rawResultText);
 
                 console.log(`Result: ${resultText.substring(0, 200)}...`);
 
@@ -627,7 +713,32 @@ function setupIpcHandlers() {
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(conversationPath, JSON.stringify(data, null, 2), 'utf-8');
+
+      // Limit the number of messages persisted to disk
+      let messagesToSave = data.messages;
+      if (messagesToSave.length > MAX_PERSISTED_MESSAGES) {
+        console.log(`Trimming persisted conversation from ${messagesToSave.length} to ${MAX_PERSISTED_MESSAGES} messages`);
+        messagesToSave = messagesToSave.slice(-MAX_PERSISTED_MESSAGES);
+      }
+
+      // Strip base64 images from older messages to reduce file size
+      // Keep images only in the last 10 messages
+      const imageKeepThreshold = messagesToSave.length - 10;
+      messagesToSave = messagesToSave.map((msg: any, idx: number) => {
+        if (idx < imageKeepThreshold && msg.images && msg.images.length > 0) {
+          return {
+            ...msg,
+            images: msg.images.map((img: any) => ({
+              ...img,
+              dataUrl: '[image data stripped to save space]',
+            })),
+          };
+        }
+        return msg;
+      });
+
+      const dataToSave = { messages: messagesToSave, timestamp: data.timestamp };
+      fs.writeFileSync(conversationPath, JSON.stringify(dataToSave, null, 2), 'utf-8');
       return { success: true };
     } catch (error) {
       console.error('Failed to save conversation:', error);
