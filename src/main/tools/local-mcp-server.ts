@@ -2066,8 +2066,8 @@ export class LocalMcpServer {
     try {
       const tmpPath = '/tmp/az-avatar-screenshot.png';
       
-      // Use macOS screencapture (-x = no sound)
-      await execAsync(`screencapture -x "${tmpPath}"`);
+      // Use macOS screencapture (-x = no sound, -S = all screens)
+      await execAsync(`screencapture -x -S "${tmpPath}"`);
       
       // Read the screenshot file
       const imageBuffer = await fs.readFile(tmpPath);
