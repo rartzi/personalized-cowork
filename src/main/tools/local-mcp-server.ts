@@ -495,7 +495,7 @@ export class LocalMcpServer {
             },
             author: {
               type: 'string',
-              description: 'Author name for the comments (default: "AZ Avatar AI")',
+              description: 'Author name for the comments (default: "Aleix Puig")',
             },
           },
           required: ['path', 'comments'],
@@ -1343,7 +1343,7 @@ export class LocalMcpServer {
       const buffer = await fs.readFile(filePath);
       const zip = await JSZip.loadAsync(buffer);
 
-      const authorName = author || 'AZ Avatar AI';
+      const authorName = author || 'Aleix Puig';
       const dateStr = new Date().toISOString();
 
       // Read document.xml
