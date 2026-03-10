@@ -495,7 +495,7 @@ export class LocalMcpServer {
             },
             author: {
               type: 'string',
-              description: 'Author name for the comments (default: "Aleix Puig")',
+              description: 'Author name for the comments (defaults to value from ~/.az-avatar/settings.json)',
             },
           },
           required: ['path', 'comments'],
@@ -1343,7 +1343,20 @@ export class LocalMcpServer {
       const buffer = await fs.readFile(filePath);
       const zip = await JSZip.loadAsync(buffer);
 
-      const authorName = author || 'Aleix Puig';
+      // Read default author from settings
+      let defaultAuthor = 'Aleix Puig';
+      try {
+        const os = require('os');
+        const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
+        const settingsContent = await fs.readFile(settingsPath, 'utf-8');
+        const settings = JSON.parse(settingsContent);
+        if (settings.defaults?.comment_author) {
+          defaultAuthor = settings.defaults.comment_author;
+        }
+      } catch {
+        // Settings file not found, use hardcoded default
+      }
+      const authorName = author || defaultAuthor;
       const dateStr = new Date().toISOString();
 
       // Read document.xml
