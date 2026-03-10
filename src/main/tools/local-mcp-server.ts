@@ -2059,31 +2059,70 @@ export class LocalMcpServer {
     }
   }
   /**
-   * Take a screenshot of the current screen using macOS screencapture.
-   * Returns an object with text description and base64 image data.
+   * Take a screenshot of each display separately using macOS screencapture.
+   * Each display is captured at full Retina resolution, then resized to
+   * a readable width (~2000px) to keep base64 payload manageable.
+   * Returns multiple images so the LLM gets a clear view of each screen.
    */
   private async takeScreenshot(): Promise<any> {
     try {
-      const tmpPath = '/tmp/az-avatar-screenshot.png';
-      
-      // Use macOS screencapture to capture the entire screen buffer
-      // -x = no sound
-      await execAsync(`screencapture -x "${tmpPath}"`);
-      
-      // Read the screenshot file
-      const imageBuffer = await fs.readFile(tmpPath);
-      const base64 = imageBuffer.toString('base64');
-      const dataUrl = `data:image/png;base64,${base64}`;
-      
-      // Clean up temp file
-      await fs.unlink(tmpPath).catch(() => {});
-      
-      // Return structured result with image
-      return {
-        __image: true,
-        text: 'Screenshot captured successfully.',
-        imageDataUrl: dataUrl,
-      };
+      const images: string[] = [];
+      const tmpDir = '/tmp/az-avatar-screenshots';
+      await fs.mkdir(tmpDir, { recursive: true });
+
+      // Try capturing each display separately (macOS screencapture -D <display_number>)
+      for (let displayNum = 1; displayNum <= 4; displayNum++) {
+        const tmpPath = `${tmpDir}/display-${displayNum}.png`;
+        try {
+          await execAsync(`screencapture -x -D ${displayNum} "${tmpPath}"`);
+          // Check if file was created and has content
+          const stats = await fs.stat(tmpPath);
+          if (stats.size > 1000) {
+            // Resize to max 2000px wide for readable text while keeping payload small
+            // Use sips (built into macOS) to resize
+            const resizedPath = `${tmpDir}/display-${displayNum}-resized.png`;
+            await execAsync(`sips --resampleWidth 2000 "${tmpPath}" --out "${resizedPath}" 2>/dev/null || cp "${tmpPath}" "${resizedPath}"`);
+            
+            const imageBuffer = await fs.readFile(resizedPath);
+            const base64 = imageBuffer.toString('base64');
+            images.push(`data:image/png;base64,${base64}`);
+            
+            // Clean up
+            await fs.unlink(tmpPath).catch(() => {});
+            await fs.unlink(resizedPath).catch(() => {});
+          } else {
+            await fs.unlink(tmpPath).catch(() => {});
+          }
+        } catch {
+          // Display doesn't exist, stop trying
+          break;
+        }
+      }
+
+      // Fallback: if no individual displays captured, capture everything
+      if (images.length === 0) {
+        const tmpPath = `${tmpDir}/fallback.png`;
+        await execAsync(`screencapture -x "${tmpPath}"`);
+        const imageBuffer = await fs.readFile(tmpPath);
+        const base64 = imageBuffer.toString('base64');
+        images.push(`data:image/png;base64,${base64}`);
+        await fs.unlink(tmpPath).catch(() => {});
+      }
+
+      // Return multiple images
+      if (images.length === 1) {
+        return {
+          __image: true,
+          text: 'Screenshot captured (1 display).',
+          imageDataUrl: images[0],
+        };
+      } else {
+        return {
+          __images: true,
+          text: `Screenshots captured (${images.length} displays).`,
+          imageDataUrls: images,
+        };
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Failed to take screenshot: ${message}`);

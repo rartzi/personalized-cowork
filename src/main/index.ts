@@ -432,8 +432,10 @@ If you intend to call multiple tools and there are no dependencies between the c
                 // Execute the tool (local or MCP)
                 const result = await executeTool(toolData.name, toolArgs);
 
-                // Check if result contains an image (e.g., screenshot)
-                const hasImage = result && typeof result === 'object' && result.__image && result.imageDataUrl;
+                // Check if result contains image(s) (e.g., screenshot)
+                const hasSingleImage = result && typeof result === 'object' && result.__image && result.imageDataUrl;
+                const hasMultipleImages = result && typeof result === 'object' && result.__images && result.imageDataUrls;
+                const hasImage = hasSingleImage || hasMultipleImages;
 
                 // Format result as string for UI display
                 const resultText = hasImage
@@ -452,8 +454,19 @@ If you intend to call multiple tools and there are no dependencies between the c
                 onToolResult(toolResultBlock);
 
                 // Add tool result to conversation
-                // For image results, use multimodal content array so the LLM can "see" the image
-                if (hasImage) {
+                // For image results, use multimodal content array so the LLM can "see" the image(s)
+                if (hasMultipleImages) {
+                  const contentParts: any[] = [];
+                  for (const imageUrl of result.imageDataUrls) {
+                    contentParts.push({ type: 'image_url', image_url: { url: imageUrl, detail: 'high' } });
+                  }
+                  contentParts.push({ type: 'text', text: resultText });
+                  conversationMessages.push({
+                    role: 'tool',
+                    tool_call_id: toolData.id,
+                    content: contentParts,
+                  });
+                } else if (hasSingleImage) {
                   conversationMessages.push({
                     role: 'tool',
                     tool_call_id: toolData.id,
