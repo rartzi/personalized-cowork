@@ -2064,43 +2064,40 @@ export class LocalMcpServer {
    * a readable width (~2000px) to keep base64 payload manageable.
    * Returns multiple images so the LLM gets a clear view of each screen.
    */
+  /**
+   * Take a screenshot of each display using Python + macOS Core Graphics.
+   * Only captures visible (on-screen) windows — no hidden windows behind others.
+   * Each display is captured at full Retina resolution, then resized to 2000px wide.
+   * Returns separate images per display for maximum clarity.
+   */
   private async takeScreenshot(): Promise<any> {
     try {
       const images: string[] = [];
       const tmpDir = '/tmp/az-avatar-screenshots';
-      await fs.mkdir(tmpDir, { recursive: true });
+      // __dirname is dist/main/tools/ at runtime, so go up 3 levels to project root
+      const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
 
-      // Try capturing each display separately (macOS screencapture -D <display_number>)
-      for (let displayNum = 1; displayNum <= 4; displayNum++) {
-        const tmpPath = `${tmpDir}/display-${displayNum}.png`;
-        try {
-          await execAsync(`screencapture -x -D ${displayNum} "${tmpPath}"`);
-          // Check if file was created and has content
-          const stats = await fs.stat(tmpPath);
-          if (stats.size > 1000) {
-            // Resize to max 2000px wide for readable text while keeping payload small
-            // Use sips (built into macOS) to resize
-            const resizedPath = `${tmpDir}/display-${displayNum}-resized.png`;
-            await execAsync(`sips --resampleWidth 2000 "${tmpPath}" --out "${resizedPath}" 2>/dev/null || cp "${tmpPath}" "${resizedPath}"`);
-            
-            const imageBuffer = await fs.readFile(resizedPath);
+      // Use Python Core Graphics script for accurate visible-only capture
+      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 2000`);
+      const result = JSON.parse(stdout.trim());
+
+      if (result.displays && result.displays.length > 0) {
+        for (const display of result.displays) {
+          try {
+            const imageBuffer = await fs.readFile(display.path);
             const base64 = imageBuffer.toString('base64');
             images.push(`data:image/png;base64,${base64}`);
-            
             // Clean up
-            await fs.unlink(tmpPath).catch(() => {});
-            await fs.unlink(resizedPath).catch(() => {});
-          } else {
-            await fs.unlink(tmpPath).catch(() => {});
+            await fs.unlink(display.path).catch(() => {});
+          } catch {
+            // Skip failed reads
           }
-        } catch {
-          // Display doesn't exist, stop trying
-          break;
         }
       }
 
-      // Fallback: if no individual displays captured, capture everything
+      // Fallback: if Python script failed, use screencapture
       if (images.length === 0) {
+        await fs.mkdir(tmpDir, { recursive: true });
         const tmpPath = `${tmpDir}/fallback.png`;
         await execAsync(`screencapture -x "${tmpPath}"`);
         const imageBuffer = await fs.readFile(tmpPath);
