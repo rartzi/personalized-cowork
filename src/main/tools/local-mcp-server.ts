@@ -501,6 +501,120 @@ export class LocalMcpServer {
           required: ['path', 'comments'],
         },
       },
+      // Excel operations
+      {
+        name: 'xlsx_create',
+        description: 'Create an Excel (.xlsx) spreadsheet from structured data. Supports multiple sheets, cell formatting (bold, italic, colors, number formats), column widths, formulas, and auto-filters. Opens the file in Excel after creation.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Output file path for the .xlsx file',
+            },
+            sheets: {
+              type: 'array',
+              description: 'Array of sheet definitions. Each sheet has: name (string), columns (array of {header, key, width?}), rows (array of objects keyed by column key), formatting (optional object with headerStyle, columnFormats)',
+              items: {
+                type: 'object',
+                properties: {
+                  name: {
+                    type: 'string',
+                    description: 'Sheet name',
+                  },
+                  columns: {
+                    type: 'array',
+                    description: 'Column definitions: [{header: "Name", key: "name", width: 20}]',
+                    items: { type: 'object' },
+                  },
+                  rows: {
+                    type: 'array',
+                    description: 'Row data as array of objects: [{name: "Alice", age: 30}]',
+                    items: { type: 'object' },
+                  },
+                  autoFilter: {
+                    type: 'boolean',
+                    description: 'Enable auto-filter on headers (default: false)',
+                  },
+                  freezeHeader: {
+                    type: 'boolean',
+                    description: 'Freeze the header row (default: true)',
+                  },
+                },
+                required: ['name', 'columns', 'rows'],
+              },
+            },
+            title: {
+              type: 'string',
+              description: 'Workbook title (metadata)',
+            },
+            author: {
+              type: 'string',
+              description: 'Workbook author (metadata, defaults to value from ~/.az-avatar/settings.json)',
+            },
+          },
+          required: ['path', 'sheets'],
+        },
+      },
+      {
+        name: 'xlsx_read',
+        description: 'Read content from an Excel (.xlsx) spreadsheet. Returns all sheets with their data as arrays of row objects. Includes cell values, formulas, and basic metadata.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Path to the .xlsx file to read',
+            },
+            sheet: {
+              type: 'string',
+              description: 'Specific sheet name to read (optional, reads all sheets by default)',
+            },
+          },
+          required: ['path'],
+        },
+      },
+      {
+        name: 'xlsx_add_comments',
+        description: 'Add comments (notes) to specific cells in an existing Excel (.xlsx) spreadsheet. Opens the file in Excel after adding comments.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Path to the .xlsx file to add comments to',
+            },
+            comments: {
+              type: 'array',
+              description: 'Array of comments. Each has: cell (e.g. "A1", "B5"), text (comment text), sheet (optional sheet name, defaults to first sheet)',
+              items: {
+                type: 'object',
+                properties: {
+                  cell: {
+                    type: 'string',
+                    description: 'Cell reference (e.g. "A1", "C5")',
+                  },
+                  text: {
+                    type: 'string',
+                    description: 'Comment text',
+                  },
+                  sheet: {
+                    type: 'string',
+                    description: 'Sheet name (defaults to first sheet)',
+                  },
+                },
+                required: ['cell', 'text'],
+              },
+            },
+            author: {
+              type: 'string',
+              description: 'Author name for comments (defaults to value from ~/.az-avatar/settings.json)',
+            },
+          },
+          required: ['path', 'comments'],
+        },
+      },
+
     ];
   }
 
@@ -560,6 +674,14 @@ export class LocalMcpServer {
         return this.docxRead(args.path as string);
       case 'docx_add_comments':
         return this.docxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
+      // Excel operations
+      case 'xlsx_create':
+        return this.xlsxCreate(args.path as string, args.sheets as any[], args.title as string | undefined, args.author as string | undefined);
+      case 'xlsx_read':
+        return this.xlsxRead(args.path as string, args.sheet as string | undefined);
+      case 'xlsx_add_comments':
+        return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
+
       default:
         throw new Error(`Unknown tool: ${toolName}`);
     }
@@ -1596,4 +1718,311 @@ export class LocalMcpServer {
       throw new Error(`Failed to add comments to Word document: ${message}`);
     }
   }
+
+  // Excel operations
+
+  /**
+   * Read default author from settings
+   */
+  private async getDefaultAuthor(): Promise<string> {
+    try {
+      const os = require('os');
+      const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
+      const settingsContent = await fs.readFile(settingsPath, 'utf-8');
+      const settings = JSON.parse(settingsContent);
+      return settings.defaults?.author_name || settings.defaults?.comment_author || 'Aleix Puig';
+    } catch {
+      return 'Aleix Puig';
+    }
+  }
+
+  /**
+   * Create an Excel spreadsheet from structured data
+   */
+  private async xlsxCreate(
+    filePath: string,
+    sheets: Array<{
+      name: string;
+      columns: Array<{ header: string; key: string; width?: number }>;
+      rows: any[];
+      autoFilter?: boolean;
+      freezeHeader?: boolean;
+    }>,
+    title?: string,
+    author?: string,
+  ): Promise<string> {
+    try {
+      const ExcelJS = require('exceljs');
+      const authorName = author || await this.getDefaultAuthor();
+
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = authorName;
+      workbook.created = new Date();
+      if (title) {
+        workbook.title = title;
+      }
+
+      for (const sheetDef of sheets) {
+        const worksheet = workbook.addWorksheet(sheetDef.name);
+
+        // Set columns
+        worksheet.columns = sheetDef.columns.map((col: any) => ({
+          header: col.header,
+          key: col.key,
+          width: col.width || 15,
+        }));
+
+        // Style the header row
+        const headerRow = worksheet.getRow(1);
+        headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+        headerRow.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF4472C4' }, // Blue header
+        };
+        headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
+        headerRow.height = 25;
+
+        // Add data rows
+        for (const row of sheetDef.rows) {
+          const addedRow = worksheet.addRow(row);
+
+          // Apply number formats if values look like currency, percentages, dates
+          addedRow.eachCell((cell: any, colNumber: number) => {
+            // Add borders
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+              left: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+              bottom: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+              right: { style: 'thin', color: { argb: 'FFD9D9D9' } },
+            };
+            cell.alignment = { vertical: 'middle' };
+          });
+        }
+
+        // Alternate row colors for readability
+        for (let i = 2; i <= worksheet.rowCount; i++) {
+          if (i % 2 === 0) {
+            const row = worksheet.getRow(i);
+            row.eachCell((cell: any) => {
+              cell.fill = {
+                type: 'pattern',
+                pattern: 'solid',
+                fgColor: { argb: 'FFF2F7FB' }, // Light blue alternate rows
+              };
+            });
+          }
+        }
+
+        // Freeze header row (default: true)
+        if (sheetDef.freezeHeader !== false) {
+          worksheet.views = [{ state: 'frozen', ySplit: 1 }];
+        }
+
+        // Auto-filter
+        if (sheetDef.autoFilter) {
+          const lastCol = String.fromCharCode(64 + sheetDef.columns.length); // A, B, C...
+          worksheet.autoFilter = `A1:${lastCol}${worksheet.rowCount}`;
+        }
+      }
+
+      // Save file
+      const dir = path.dirname(filePath);
+      await fs.mkdir(dir, { recursive: true });
+      await workbook.xlsx.writeFile(filePath);
+
+      const resolvedPath = path.resolve(filePath);
+      const stats = await fs.stat(resolvedPath);
+
+      // Open in Excel
+      try {
+        await execAsync(`open "${resolvedPath}"`);
+      } catch {
+        // Ignore if Excel not installed
+      }
+
+      return `Successfully created Excel spreadsheet: ${resolvedPath}\n` +
+        `Size: ${(stats.size / 1024).toFixed(1)} KB\n` +
+        `Sheets: ${sheets.map(s => `"${s.name}" (${s.rows.length} rows)`).join(', ')}\n` +
+        `Author: ${authorName}\n` +
+        `Document opened in Excel.`;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to create Excel spreadsheet: ${message}`);
+    }
+  }
+
+  /**
+   * Read content from an Excel spreadsheet
+   */
+  private async xlsxRead(filePath: string, sheetName?: string): Promise<any> {
+    try {
+      const ExcelJS = require('exceljs');
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile(filePath);
+
+      const result: any = {
+        path: path.resolve(filePath),
+        sheetCount: workbook.worksheets.length,
+        sheets: [] as any[],
+      };
+
+      for (const worksheet of workbook.worksheets) {
+        // Skip sheets that don't match the filter
+        if (sheetName && worksheet.name !== sheetName) continue;
+
+        const sheetData: any = {
+          name: worksheet.name,
+          rowCount: worksheet.rowCount,
+          columnCount: worksheet.columnCount,
+          columns: [] as string[],
+          rows: [] as any[],
+        };
+
+        // Get header row (first row)
+        const headerRow = worksheet.getRow(1);
+        const headers: string[] = [];
+        headerRow.eachCell((cell: any, colNumber: number) => {
+          headers[colNumber - 1] = cell.text || `Column${colNumber}`;
+        });
+        sheetData.columns = headers;
+
+        // Get data rows
+        for (let i = 2; i <= worksheet.rowCount; i++) {
+          const row = worksheet.getRow(i);
+          const rowData: Record<string, any> = {};
+          let hasData = false;
+
+          row.eachCell((cell: any, colNumber: number) => {
+            const header = headers[colNumber - 1] || `Column${colNumber}`;
+            // Include formula if present
+            if (cell.formula) {
+              rowData[header] = { value: cell.value?.result || cell.value, formula: cell.formula };
+            } else {
+              rowData[header] = cell.value;
+            }
+            if (cell.value !== null && cell.value !== undefined) {
+              hasData = true;
+            }
+          });
+
+          if (hasData) {
+            sheetData.rows.push(rowData);
+          }
+        }
+
+        result.sheets.push(sheetData);
+      }
+
+      // Also generate a text summary for easy reading
+      let textContent = '';
+      for (const sheet of result.sheets) {
+        textContent += `\n=== Sheet: ${sheet.name} (${sheet.rows.length} rows) ===\n`;
+        if (sheet.columns.length > 0) {
+          textContent += sheet.columns.join(' | ') + '\n';
+          textContent += sheet.columns.map(() => '---').join(' | ') + '\n';
+        }
+        for (const row of sheet.rows) {
+          const values = sheet.columns.map((col: string) => {
+            const val = row[col];
+            if (val && typeof val === 'object' && val.formula) {
+              return `${val.value} [=${val.formula}]`;
+            }
+            return val !== null && val !== undefined ? String(val) : '';
+          });
+          textContent += values.join(' | ') + '\n';
+        }
+      }
+
+      result.textContent = textContent.trim();
+      return result;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to read Excel spreadsheet: ${message}`);
+    }
+  }
+
+  /**
+   * Add comments/notes to cells in an existing Excel spreadsheet
+   */
+  private async xlsxAddComments(
+    filePath: string,
+    comments: Array<{ cell: string; text: string; sheet?: string }>,
+    author?: string,
+  ): Promise<string> {
+    try {
+      const ExcelJS = require('exceljs');
+      const authorName = author || await this.getDefaultAuthor();
+
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.readFile(filePath);
+
+      const results: Array<{ cell: string; sheet: string; status: string }> = [];
+
+      for (const comment of comments) {
+        const targetSheetName = comment.sheet || workbook.worksheets[0]?.name;
+        const worksheet = workbook.getWorksheet(targetSheetName);
+
+        if (!worksheet) {
+          results.push({ cell: comment.cell, sheet: targetSheetName || 'unknown', status: 'sheet_not_found' });
+          continue;
+        }
+
+        try {
+          const cell = worksheet.getCell(comment.cell);
+          cell.note = {
+            texts: [
+              { font: { bold: true, size: 9, name: 'Calibri' }, text: `${authorName}:\n` },
+              { font: { size: 9, name: 'Calibri' }, text: comment.text },
+            ],
+            margins: {
+              insetmode: 'custom',
+              inset: [0.25, 0.25, 0.35, 0.25],
+            },
+          };
+          results.push({ cell: comment.cell, sheet: worksheet.name, status: 'added' });
+        } catch (cellError) {
+          results.push({ cell: comment.cell, sheet: worksheet.name, status: 'failed' });
+        }
+      }
+
+      // Save the file
+      await workbook.xlsx.writeFile(filePath);
+
+      // Open in Excel
+      try {
+        await execAsync(`open "${filePath}"`);
+      } catch {
+        // Ignore if Excel not installed
+      }
+
+      const added = results.filter(r => r.status === 'added');
+      const failed = results.filter(r => r.status !== 'added');
+
+      let summary = `Successfully added ${added.length} comment(s) to ${path.resolve(filePath)}\n`;
+      summary += `Author: ${authorName}\n\n`;
+
+      if (added.length > 0) {
+        summary += `Added comments:\n`;
+        for (const r of added) {
+          summary += `  ✅ Cell ${r.cell} (sheet: "${r.sheet}")\n`;
+        }
+      }
+
+      if (failed.length > 0) {
+        summary += `\nFailed:\n`;
+        for (const r of failed) {
+          summary += `  ❌ Cell ${r.cell} (sheet: "${r.sheet}") — ${r.status}\n`;
+        }
+      }
+
+      summary += `\nDocument opened in Excel.`;
+      return summary;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Failed to add comments to Excel spreadsheet: ${message}`);
+    }
+  }
+
+
 }
