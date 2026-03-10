@@ -63,7 +63,6 @@ declare global {
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string) => void;
-      onOutlookAuthMessage: (callback: (message: string) => void) => () => void;
     };
   }
 }
@@ -293,15 +292,7 @@ function App() {
     };
   }, []); // Empty deps - mount once
 
-  // Handle Outlook auth device code messages
-  useEffect(() => {
-    const unsubscribe = window.api.onOutlookAuthMessage((message: string) => {
-      // Show the auth message in the streaming content so user sees it during tool execution
-      setStreamingContent(prev => prev + '\n\n' + message + '\n\n');
-      streamingContentRef.current += '\n\n' + message + '\n\n';
-    });
-    return () => unsubscribe();
-  }, []);
+
 
   const handleSubmit = useCallback(async () => {
     if (!input.trim() || isLoading) return;

@@ -1,4 +1,5 @@
 import { OutlookAuth } from './outlook-auth';
+import { BrowserWindow } from 'electron';
 import https from 'https';
 
 interface GraphResponse {
@@ -13,8 +14,12 @@ export class OutlookTools {
     this.auth = new OutlookAuth();
   }
 
-  setDeviceCodeCallback(cb: (message: string) => void) {
-    this.auth.setDeviceCodeCallback(cb);
+  /**
+   * Set the main window reference for the auth popup.
+   * Must be called after the main window is created.
+   */
+  setMainWindow(window: BrowserWindow) {
+    this.auth.setMainWindow(window);
   }
 
   // --- Tool definitions ---
