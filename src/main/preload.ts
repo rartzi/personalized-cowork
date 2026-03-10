@@ -71,4 +71,11 @@ contextBridge.exposeInMainWorld('api', {
   sendEditorContent: (content: string, title: string) => {
     ipcRenderer.send('editor-content-response', { content, title });
   },
+
+  // Outlook auth message (device code flow)
+  onOutlookAuthMessage: (callback: (message: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, message: string) => callback(message);
+    ipcRenderer.on('outlook-auth-message', handler);
+    return () => ipcRenderer.removeListener('outlook-auth-message', handler);
+  },
 });

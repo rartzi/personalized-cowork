@@ -2,6 +2,7 @@ import * as msal from '@azure/msal-node';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { shell } from 'electron';
 
 const AZ_TENANT_ID = 'c68b5f74-00f0-4d0f-901c-44c6fce0d70c';
 const PUBLIC_CLIENT_ID = 'd3590ed6-52b3-4102-aeff-aad2292ab01c';
@@ -75,6 +76,10 @@ export class OutlookAuth {
         const msg = `🔐 Outlook Authentication Required\n\n${response.message}`;
         if (this.deviceCodeCallback) {
           this.deviceCodeCallback(msg);
+        }
+        // Auto-open the browser to the verification URL
+        if (response.verificationUri) {
+          shell.openExternal(response.verificationUri).catch(() => {});
         }
       },
     });

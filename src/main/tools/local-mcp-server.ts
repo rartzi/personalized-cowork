@@ -34,6 +34,14 @@ export class LocalMcpServer {
 
   setMainWindow(window: BrowserWindow) {
     this.mainWindow = window;
+
+    // Wire up the Outlook device code callback to send auth messages to the renderer
+    this.outlookTools.setDeviceCodeCallback((message: string) => {
+      if (this.mainWindow) {
+        this.mainWindow.webContents.send('outlook-auth-message', message);
+      }
+      console.log('[LocalMCP] Outlook auth:', message);
+    });
   }
 
   /**
