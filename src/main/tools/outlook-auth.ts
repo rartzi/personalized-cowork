@@ -7,8 +7,8 @@ import { BrowserWindow, shell } from 'electron';
 
 // Use 'common' to allow any Azure AD tenant (or personal MS account).
 // Azure AD will route to the correct tenant based on the user's credentials.
-const AUTHORITY_HOST = 'https://login.microsoftonline.com/common';
-const PUBLIC_CLIENT_ID = 'd3590ed6-52b3-4102-aeff-aad2292ab01c';
+const AUTHORITY_HOST = 'https://login.microsoftonline.com/af8e89a3-d9ac-422f-ad06-cc4eb4214314';
+const PUBLIC_CLIENT_ID = '1a7b1c48-8d45-4a42-8c1a-88eafe365742';
 
 const SCOPES = [
   'Mail.Read',
