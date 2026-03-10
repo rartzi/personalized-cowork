@@ -1498,6 +1498,12 @@ export class LocalMcpServer {
     try {
       const JSZip = require('jszip');
       const buffer = await fs.readFile(filePath);
+
+      // SAFETY: Always create a backup before modifying
+      const backupPath = filePath + '.bak';
+      await fs.writeFile(backupPath, buffer);
+      console.log(`[LocalMCP] Created backup: ${backupPath}`);
+
       const zip = await JSZip.loadAsync(buffer);
 
       // Read default author from settings
@@ -1719,8 +1725,27 @@ export class LocalMcpServer {
         zip.file('[Content_Types].xml', contentTypesXml);
       }
 
-      // Save the modified file
+      // Save the modified file with validation
       const newBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+
+      // Validate: ensure the new ZIP is valid and contains document.xml
+      try {
+        const validationZip = await JSZip.loadAsync(newBuffer);
+        const validDocXml = await validationZip.file('word/document.xml')?.async('text');
+        if (!validDocXml) {
+          throw new Error('Generated file is missing word/document.xml');
+        }
+        // Check that the XML has basic structure
+        if (!validDocXml.includes('<w:body>') || !validDocXml.includes('</w:body>')) {
+          throw new Error('Generated document.xml has broken structure');
+        }
+      } catch (validationError) {
+        // Restore from backup
+        console.error(`[LocalMCP] Validation failed, restoring backup: ${validationError}`);
+        await fs.copyFile(backupPath, filePath);
+        throw new Error(`Comment insertion corrupted the document. Original file restored from backup. Error: ${validationError}`);
+      }
+
       await fs.writeFile(filePath, newBuffer);
 
       // Open in Word
@@ -1734,7 +1759,8 @@ export class LocalMcpServer {
       const notFound = results.filter(r => r.status === 'not_found');
 
       let summary = `Successfully added ${attached.length} comment(s) to ${path.resolve(filePath)}\n`;
-      summary += `Author: ${authorName}\n\n`;
+      summary += `Author: ${authorName}\n`;
+      summary += `Backup saved: ${backupPath}\n\n`;
       summary += `Attached comments:\n`;
       for (const r of attached) {
         summary += `  ✅ "${r.anchor_text}" → Comment #${r.commentId}\n`;
@@ -1988,6 +2014,12 @@ export class LocalMcpServer {
     try {
       const ExcelJS = require('exceljs');
       const authorName = author || await this.getDefaultAuthor();
+
+      // SAFETY: Always create a backup before modifying
+      const backupPath = filePath + '.bak';
+      const originalBuffer = await fs.readFile(filePath);
+      await fs.writeFile(backupPath, originalBuffer);
+      console.log(`[LocalMCP] Created backup: ${backupPath}`);
 
       const workbook = new ExcelJS.Workbook();
       await workbook.xlsx.readFile(filePath);
