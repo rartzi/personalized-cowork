@@ -72,4 +72,17 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('editor-content-response', { content, title });
   },
 
+  // Conversation persistence (short-term memory)
+  saveConversation: (data: { messages: ChatMessage[]; timestamp: string }): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('save-conversation', data);
+  },
+
+  loadConversation: (): Promise<{ success: boolean; data?: { messages: ChatMessage[]; timestamp: string } | null; error?: string }> => {
+    return ipcRenderer.invoke('load-conversation');
+  },
+
+  clearConversation: (): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('clear-conversation');
+  },
+
 });

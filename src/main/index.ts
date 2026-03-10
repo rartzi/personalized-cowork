@@ -558,6 +558,50 @@ function setupIpcHandlers() {
     }
   });
 
+  // Conversation persistence (short-term memory)
+  const conversationPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
+
+  ipcMain.handle('save-conversation', async (_event, data: { messages: any[]; timestamp: string }) => {
+    try {
+      const dir = path.dirname(conversationPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.writeFileSync(conversationPath, JSON.stringify(data, null, 2), 'utf-8');
+      return { success: true };
+    } catch (error) {
+      console.error('Failed to save conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('load-conversation', async () => {
+    try {
+      if (fs.existsSync(conversationPath)) {
+        const raw = fs.readFileSync(conversationPath, 'utf-8');
+        const data = JSON.parse(raw);
+        return { success: true, data };
+      }
+      return { success: true, data: null };
+    } catch (error) {
+      console.error('Failed to load conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('clear-conversation', async () => {
+    try {
+      if (fs.existsSync(conversationPath)) {
+        fs.unlinkSync(conversationPath);
+      }
+      return { success: true };
+    } catch (error) {
+      console.error('Failed to clear conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+
   // Get configuration info
   ipcMain.handle('get-config', () => {
     return {

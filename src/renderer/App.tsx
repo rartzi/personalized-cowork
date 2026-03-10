@@ -63,6 +63,9 @@ declare global {
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string) => void;
+      saveConversation: (data: { messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
+      loadConversation: () => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; error?: string }>;
+      clearConversation: () => Promise<{ success: boolean; error?: string }>;
     };
   }
 }
@@ -140,6 +143,16 @@ function App() {
     }).catch(err => {
       console.error('Failed to discover tools:', err);
     });
+
+    // Restore conversation from short-term memory
+    window.api.loadConversation().then(result => {
+      if (result.success && result.data && result.data.messages.length > 0) {
+        console.log('Restored conversation from', result.data.timestamp, `(${result.data.messages.length} messages)`);
+        setMessages(result.data.messages);
+      }
+    }).catch(err => {
+      console.error('Failed to restore conversation:', err);
+    });
   }, []);
 
   // Fetch marketplace servers
@@ -206,6 +219,18 @@ function App() {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [messages, streamingContent]);
+
+  // Auto-save conversation to short-term memory whenever messages change
+  useEffect(() => {
+    if (messages.length > 0) {
+      window.api.saveConversation({
+        messages,
+        timestamp: new Date().toISOString(),
+      }).catch(err => {
+        console.error('Failed to save conversation:', err);
+      });
+    }
+  }, [messages]);
 
   // Handle streaming responses
   useEffect(() => {
@@ -312,6 +337,18 @@ function App() {
     window.api.chatStream(newMessages);
   }, [input, isLoading, messages]);
 
+  const handleNewChat = useCallback(() => {
+    setMessages([]);
+    setInput('');
+    setError(null);
+    setStreamingContent('');
+    streamingContentRef.current = '';
+    setActiveTools([]);
+    window.api.clearConversation().catch(err => {
+      console.error('Failed to clear conversation:', err);
+    });
+  }, []);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -332,6 +369,13 @@ function App() {
       <header className="header">
         <div className="header-left">
           <h1>AZ-Avatar</h1>
+          <button
+            className="tools-button new-chat-button"
+            onClick={handleNewChat}
+            title="Start a new conversation"
+          >
+            ✨ New Chat
+          </button>
           <button
             className={`tools-button ${showToolExecutions ? 'active' : ''}`}
             onClick={() => setShowToolExecutions(!showToolExecutions)}
