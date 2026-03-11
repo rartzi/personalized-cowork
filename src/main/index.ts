@@ -673,10 +673,12 @@ If you intend to call multiple tools and there are no dependencies between the c
       } catch (apiError) {
         const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
         console.error(`API call failed (iteration ${iteration}): ${apiErrMsg}`);
+        console.log(`DEBUG: Inner catch reached. Will attempt payload dump...`);
 
         // Dump the payload to a file for debugging
+        // Use multiple fallback strategies since JSON.stringify itself may fail
+        const dumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-${Date.now()}.json`);
         try {
-          const dumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-${Date.now()}.json`);
           const fullPayload = {
             model: AZ_AI_MODEL,
             messages: trimmedMessages,
@@ -685,7 +687,54 @@ If you intend to call multiple tools and there are no dependencies between the c
           fs.writeFileSync(dumpPath, JSON.stringify(fullPayload, null, 2));
           console.log(`DEBUG: Payload dumped to ${dumpPath}`);
         } catch (dumpErr) {
-          console.error('Failed to dump payload:', dumpErr);
+          console.error('Failed to dump full payload as JSON:', dumpErr);
+          // Fallback: dump messages individually to find the problematic one
+          try {
+            const diagnostics: string[] = [];
+            diagnostics.push(`=== DEBUG DUMP (JSON.stringify failed) ===`);
+            diagnostics.push(`Error: ${dumpErr instanceof Error ? dumpErr.message : String(dumpErr)}`);
+            diagnostics.push(`Total messages: ${trimmedMessages.length}`);
+            diagnostics.push('');
+            for (let i = 0; i < trimmedMessages.length; i++) {
+              const msg = trimmedMessages[i];
+              try {
+                const msgJson = JSON.stringify(msg);
+                diagnostics.push(`[${i}] role=${msg.role} OK (${msgJson.length} chars)`);
+                // Check tool_calls arguments individually
+                if (msg.tool_calls) {
+                  for (let j = 0; j < msg.tool_calls.length; j++) {
+                    const tc = msg.tool_calls[j];
+                    const args = tc.function?.arguments || '';
+                    try {
+                      JSON.parse(args);
+                      diagnostics.push(`  tool_call[${j}] ${tc.function?.name}: args valid JSON (${args.length} chars)`);
+                    } catch (e) {
+                      diagnostics.push(`  tool_call[${j}] ${tc.function?.name}: *** INVALID JSON *** (${args.length} chars)`);
+                      diagnostics.push(`    First 500 chars: ${args.substring(0, 500)}`);
+                      diagnostics.push(`    Last 200 chars: ${args.substring(args.length - 200)}`);
+                    }
+                  }
+                }
+              } catch (msgErr) {
+                diagnostics.push(`[${i}] role=${msg.role} *** FAILS JSON.stringify *** : ${msgErr instanceof Error ? msgErr.message : String(msgErr)}`);
+                // Try to identify the problematic field
+                if (msg.content) {
+                  try { JSON.stringify(msg.content); diagnostics.push(`  content: OK`); }
+                  catch { diagnostics.push(`  content: *** FAILS ***`); }
+                }
+                if (msg.tool_calls) {
+                  for (let j = 0; j < msg.tool_calls.length; j++) {
+                    try { JSON.stringify(msg.tool_calls[j]); diagnostics.push(`  tool_calls[${j}]: OK`); }
+                    catch { diagnostics.push(`  tool_calls[${j}]: *** FAILS ***`); }
+                  }
+                }
+              }
+            }
+            fs.writeFileSync(dumpPath.replace('.json', '-diagnostics.txt'), diagnostics.join('\n'));
+            console.log(`DEBUG: Diagnostics dumped to ${dumpPath.replace('.json', '-diagnostics.txt')}`);
+          } catch (diagErr) {
+            console.error('Failed to dump diagnostics too:', diagErr);
+          }
         }
 
         // Check if it's a JSON/size/request error that might be recoverable
@@ -709,6 +758,24 @@ If you intend to call multiple tools and there are no dependencies between the c
           } catch (retryError) {
             const retryErrMsg = retryError instanceof Error ? retryError.message : String(retryError);
             console.error(`Retry also failed: ${retryErrMsg}`);
+            // Dump the retry payload for debugging
+            const retryDumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-retry-${Date.now()}.json`);
+            try {
+              fs.writeFileSync(retryDumpPath, JSON.stringify({ model: AZ_AI_MODEL, messages: trimmedMessages }, null, 2));
+              console.log(`DEBUG: Retry payload dumped to ${retryDumpPath}`);
+            } catch (dumpErr) {
+              console.error('Failed to dump retry payload:', dumpErr);
+              // Last resort: dump message roles and sizes
+              try {
+                const info = trimmedMessages.map((m: any, i: number) => {
+                  const size = JSON.stringify(m).length;
+                  const tcInfo = m.tool_calls ? m.tool_calls.map((tc: any) => `${tc.function?.name}(${tc.function?.arguments?.length || 0})`).join(',') : '';
+                  return `[${i}] ${m.role} ${size}b ${tcInfo}`;
+                }).join('\n');
+                fs.writeFileSync(retryDumpPath.replace('.json', '-info.txt'), info);
+                console.log(`DEBUG: Retry info dumped to ${retryDumpPath.replace('.json', '-info.txt')}`);
+              } catch {}
+            }
             onError(`API request failed after retry: ${retryErrMsg}`);
             onDone();
             return;
@@ -958,7 +1025,33 @@ If you intend to call multiple tools and there are no dependencies between the c
     const message = error instanceof Error ? error.message : 'Unknown error';
     // Try to extract more context about what was happening
     const errorStr = error instanceof Error ? error.stack || error.message : String(error);
-    console.error('Chat stream error:', errorStr);
+    console.error('Chat stream error (OUTER CATCH):', errorStr);
+    
+    // Dump conversation state for debugging (this outer catch means the error escaped the inner try/catch)
+    try {
+      const outerDumpPath = path.join(os.homedir(), '.az-avatar', `debug-outer-catch-${Date.now()}.json`);
+      // Also try to read the persisted conversation for context
+      let persistedConvo = 'N/A';
+      try {
+        const convoPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
+        if (fs.existsSync(convoPath)) {
+          const raw = fs.readFileSync(convoPath, 'utf-8');
+          const msgs = JSON.parse(raw);
+          persistedConvo = `${msgs.length} messages, last role: ${msgs[msgs.length - 1]?.role}`;
+        }
+      } catch {}
+      const dumpData = {
+        error: message,
+        stack: errorStr,
+        persistedConversation: persistedConvo,
+        note: 'Error escaped to outer catch — inner API error handler did not catch it. Check if error came from stream iteration, not API creation.',
+      };
+      fs.writeFileSync(outerDumpPath, JSON.stringify(dumpData, null, 2));
+      console.log(`DEBUG: Outer catch dump saved to ${outerDumpPath}`);
+    } catch (dumpErr) {
+      console.error('Failed to dump outer catch state:', dumpErr);
+    }
+
     // Provide a more helpful error message
     if (/invalid.*json|json.*invalid/i.test(message)) {
       onError(`Invalid JSON in API request. The conversation may contain data that breaks serialization. Try starting a new chat. (${message})`);
