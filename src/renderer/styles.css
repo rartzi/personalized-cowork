@@ -1116,39 +1116,104 @@ body {
 }
 
 .skills-modal {
-  max-width: 500px;
+  max-width: 600px;
+  max-height: 70vh;
 }
 
 .skills-body {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
   min-height: 200px;
+  max-height: calc(70vh - 60px);
+  overflow-y: auto;
 }
 
-.skills-hello {
+/* Header layout */
+.skills-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.skills-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.modal-header:has(.skills-header-left) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.skills-back-btn {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+
+.skills-back-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+.skills-folder-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  transition: background 0.15s ease;
+}
+
+.skills-folder-btn:hover {
+  background: var(--hover-bg);
+}
+
+/* Error */
+.skills-error {
+  background: rgba(255, 80, 80, 0.1);
+  border: 1px solid rgba(255, 80, 80, 0.3);
+  color: #ff6b6b;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+/* Loading */
+.skills-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+/* Empty state */
+.skills-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   gap: 12px;
-  padding: 24px;
+  padding: 32px;
 }
 
-.skills-hello-icon {
+.skills-empty-icon {
   font-size: 48px;
-  animation: wave 1.5s ease-in-out infinite;
 }
 
-@keyframes wave {
-  0%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(20deg); }
-  50% { transform: rotate(-10deg); }
-  75% { transform: rotate(15deg); }
-}
-
-.skills-hello h3 {
-  font-size: 24px;
+.skills-empty h3 {
+  font-size: 20px;
   font-weight: 600;
   background: linear-gradient(135deg, var(--az-magenta) 0%, var(--az-gold) 100%);
   -webkit-background-clip: text;
@@ -1157,11 +1222,209 @@ body {
   margin: 0;
 }
 
-.skills-hello p {
-  font-size: 14px;
+.skills-empty p {
+  font-size: 13px;
   color: var(--text-secondary);
   line-height: 1.5;
   max-width: 350px;
   margin: 0;
+}
+
+.skills-open-folder-btn {
+  background: rgba(240, 171, 0, 0.15);
+  color: var(--az-gold);
+  border: 1px solid rgba(240, 171, 0, 0.3);
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.15s ease;
+}
+
+.skills-open-folder-btn:hover {
+  background: rgba(240, 171, 0, 0.25);
+}
+
+/* Skills list */
+.skills-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skill-card {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.skill-card:hover {
+  border-color: var(--az-gold);
+  background: rgba(240, 171, 0, 0.04);
+}
+
+.skill-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.skill-card-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.skill-card-source {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.skill-source-local {
+  background: rgba(100, 180, 255, 0.15);
+  color: #64b4ff;
+}
+
+.skill-source-enterprise {
+  background: rgba(240, 171, 0, 0.15);
+  color: var(--az-gold);
+}
+
+.skill-card-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.skill-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.skill-tag {
+  font-size: 11px;
+  background: var(--hover-bg);
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+
+/* Skill detail / view / edit */
+.skill-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skill-detail-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.skill-action-btn {
+  background: none;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+
+.skill-action-btn:hover {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+}
+
+.skill-edit-btn:hover {
+  border-color: var(--az-gold);
+  color: var(--az-gold);
+}
+
+.skill-save-btn {
+  background: rgba(240, 171, 0, 0.15);
+  color: var(--az-gold);
+  border-color: rgba(240, 171, 0, 0.3);
+}
+
+.skill-save-btn:hover {
+  background: rgba(240, 171, 0, 0.25);
+}
+
+.skill-delete-btn:hover {
+  border-color: #ff6b6b;
+  color: #ff6b6b;
+}
+
+.skill-delete-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #ff6b6b;
+}
+
+.skill-delete-yes {
+  background: rgba(255, 80, 80, 0.15);
+  color: #ff6b6b;
+  border-color: rgba(255, 80, 80, 0.3);
+}
+
+.skill-delete-yes:hover {
+  background: rgba(255, 80, 80, 0.25);
+}
+
+.skill-delete-no:hover {
+  background: var(--hover-bg);
+}
+
+.skill-raw-content {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 14px;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  margin: 0;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.skill-edit-textarea {
+  background: var(--bg-primary);
+  border: 1px solid rgba(240, 171, 0, 0.3);
+  border-radius: 8px;
+  padding: 14px;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  resize: vertical;
+  min-height: 300px;
+  max-height: 400px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.skill-edit-textarea:focus {
+  border-color: var(--az-gold);
 }
 

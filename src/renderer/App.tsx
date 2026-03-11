@@ -100,6 +100,13 @@ function App() {
 
   // Skills modal state
   const [showSkills, setShowSkills] = useState(false);
+  const [skillsList, setSkillsList] = useState<any[]>([]);
+  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
+  const [skillEditContent, setSkillEditContent] = useState('');
+  const [skillsLoading, setSkillsLoading] = useState(false);
+  const [skillsError, setSkillsError] = useState<string | null>(null);
+  const [skillView, setSkillView] = useState<'list' | 'view' | 'edit'>('list');
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
 
   // Image attachments state
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
@@ -379,6 +386,94 @@ function App() {
     textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
   };
 
+  // ─── Skills helpers ──────────────────────────────────────────────────
+
+  const loadSkillsList = async () => {
+    setSkillsLoading(true);
+    setSkillsError(null);
+    try {
+      const result = await window.api.skillsList();
+      if (result.success) {
+        setSkillsList(result.skills || []);
+      } else {
+        setSkillsError(result.error || 'Failed to load skills');
+      }
+    } catch (err: any) {
+      setSkillsError(err.message || 'Failed to load skills');
+    } finally {
+      setSkillsLoading(false);
+    }
+  };
+
+  const openSkillsModal = async () => {
+    setShowSkills(true);
+    setSkillView('list');
+    setSelectedSkill(null);
+    setDeleteConfirm(null);
+    await loadSkillsList();
+  };
+
+  const viewSkill = async (name: string) => {
+    setSelectedSkill(name);
+    setSkillsError(null);
+    try {
+      const result = await window.api.skillsGetRaw(name);
+      if (result.success) {
+        setSkillEditContent(result.content || '');
+        setSkillView('view');
+      } else {
+        setSkillsError(result.error || 'Failed to load skill');
+      }
+    } catch (err: any) {
+      setSkillsError(err.message || 'Failed to load skill');
+    }
+  };
+
+  const startEditSkill = () => {
+    setSkillView('edit');
+  };
+
+  const saveSkill = async () => {
+    if (!selectedSkill) return;
+    setSkillsError(null);
+    try {
+      const result = await window.api.skillsSaveRaw(selectedSkill, skillEditContent);
+      if (result.success) {
+        setSkillView('view');
+        await loadSkillsList();
+      } else {
+        setSkillsError(result.error || 'Failed to save skill');
+      }
+    } catch (err: any) {
+      setSkillsError(err.message || 'Failed to save skill');
+    }
+  };
+
+  const confirmDeleteSkill = async (name: string) => {
+    setSkillsError(null);
+    try {
+      const result = await window.api.skillsDelete(name);
+      if (result.success) {
+        setDeleteConfirm(null);
+        setSelectedSkill(null);
+        setSkillView('list');
+        await loadSkillsList();
+      } else {
+        setSkillsError(result.error || 'Failed to delete skill');
+      }
+    } catch (err: any) {
+      setSkillsError(err.message || 'Failed to delete skill');
+    }
+  };
+
+  const openSkillsDir = async () => {
+    try {
+      await window.api.skillsOpenDir();
+    } catch {
+      // ignore
+    }
+  };
+
   return (
     <div className="app">
       <header className="header">
@@ -423,7 +518,7 @@ function App() {
           </button>
           <button
             className="tools-button skills-button"
-            onClick={() => setShowSkills(true)}
+            onClick={() => openSkillsModal()}
             title="View Skills"
           >
             ⚡ Skills
@@ -538,17 +633,110 @@ function App() {
         <div className="modal-overlay" onClick={() => setShowSkills(false)}>
           <div className="modal-content skills-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>⚡ Skills</h2>
-              <button className="modal-close" onClick={() => setShowSkills(false)}>
-                ✕
-              </button>
+              <div className="skills-header-left">
+                {skillView !== 'list' && (
+                  <button className="skills-back-btn" onClick={() => { setSkillView('list'); setSelectedSkill(null); setSkillsError(null); setDeleteConfirm(null); }}>
+                    ← Back
+                  </button>
+                )}
+                <h2>⚡ Skills</h2>
+              </div>
+              <div className="skills-header-right">
+                <button className="skills-folder-btn" onClick={openSkillsDir} title="Open skills folder">
+                  📂
+                </button>
+                <button className="modal-close" onClick={() => setShowSkills(false)}>
+                  ✕
+                </button>
+              </div>
             </div>
             <div className="modal-body skills-body">
-              <div className="skills-hello">
-                <span className="skills-hello-icon">👋</span>
-                <h3>Hello!</h3>
-                <p>Skills are coming soon. This is where you'll find reusable workflows and capabilities.</p>
-              </div>
+              {skillsError && (
+                <div className="skills-error">⚠️ {skillsError}</div>
+              )}
+
+              {skillView === 'list' && (
+                <>
+                  {skillsLoading ? (
+                    <div className="skills-loading">Loading skills...</div>
+                  ) : skillsList.length === 0 ? (
+                    <div className="skills-empty">
+                      <span className="skills-empty-icon">📦</span>
+                      <h3>No skills yet</h3>
+                      <p>Create skills by chatting with me, or add SKILL.md files to the skills folder.</p>
+                      <button className="skills-open-folder-btn" onClick={openSkillsDir}>
+                        Open Skills Folder
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="skills-list">
+                      {skillsList.map((skill: any) => (
+                        <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
+                          <div className="skill-card-header">
+                            <span className="skill-card-name">{skill.name}</span>
+                            <span className={`skill-card-source skill-source-${skill.source}`}>
+                              {skill.source}
+                            </span>
+                          </div>
+                          <p className="skill-card-desc">{skill.description}</p>
+                          {skill.tags && skill.tags.length > 0 && (
+                            <div className="skill-card-tags">
+                              {skill.tags.map((tag: string) => (
+                                <span key={tag} className="skill-tag">{tag}</span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {skillView === 'view' && selectedSkill && (
+                <div className="skill-detail">
+                  <div className="skill-detail-actions">
+                    <button className="skill-action-btn skill-edit-btn" onClick={startEditSkill}>
+                      ✏️ Edit
+                    </button>
+                    {deleteConfirm === selectedSkill ? (
+                      <div className="skill-delete-confirm">
+                        <span>Delete this skill?</span>
+                        <button className="skill-action-btn skill-delete-yes" onClick={() => confirmDeleteSkill(selectedSkill)}>
+                          Yes, delete
+                        </button>
+                        <button className="skill-action-btn skill-delete-no" onClick={() => setDeleteConfirm(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button className="skill-action-btn skill-delete-btn" onClick={() => setDeleteConfirm(selectedSkill)}>
+                        🗑️ Delete
+                      </button>
+                    )}
+                  </div>
+                  <pre className="skill-raw-content">{skillEditContent}</pre>
+                </div>
+              )}
+
+              {skillView === 'edit' && selectedSkill && (
+                <div className="skill-detail">
+                  <div className="skill-detail-actions">
+                    <button className="skill-action-btn skill-save-btn" onClick={saveSkill}>
+                      💾 Save
+                    </button>
+                    <button className="skill-action-btn skill-cancel-btn" onClick={() => { setSkillView('view'); setSkillsError(null); }}>
+                      Cancel
+                    </button>
+                  </div>
+                  <textarea
+                    className="skill-edit-textarea"
+                    value={skillEditContent}
+                    onChange={(e) => setSkillEditContent(e.target.value)}
+                    spellCheck={false}
+                  />
+                </div>
+              )}
             </div>
           </div>
         </div>
