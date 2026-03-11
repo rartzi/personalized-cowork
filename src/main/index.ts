@@ -277,11 +277,19 @@ function truncateToolResult(result: string): string {
 /**
  * Sanitize a string to ensure it's safe for JSON serialization.
  * Removes or replaces characters that can break JSON.
+ * This is critical because tool results and LLM-generated arguments
+ * can contain characters that break the API gateway's JSON parser.
  */
 function sanitizeString(str: string): string {
   if (typeof str !== 'string') return String(str);
   // Replace null bytes and other control characters that break JSON
-  return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+  let cleaned = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+  // Remove BOM and other zero-width characters that can cause issues
+  cleaned = cleaned.replace(/[\uFEFF\uFFFE\uFFFF]/g, '');
+  // Remove lone surrogates (invalid Unicode that breaks JSON serialization)
+  cleaned = cleaned.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '');
+  cleaned = cleaned.replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  return cleaned;
 }
 
 /**
@@ -357,6 +365,22 @@ function emergencyTrimConversation(messages: any[]): any[] {
   trimmed = trimmed.map(msg => {
     if (msg.role === 'tool' && typeof msg.content === 'string' && msg.content.length > 5000) {
       return { ...msg, content: msg.content.substring(0, 5000) + '\n... [aggressively truncated]' };
+    }
+    // Also truncate oversized tool_calls arguments in assistant messages
+    if (msg.role === 'assistant' && msg.tool_calls) {
+      const trimmedToolCalls = msg.tool_calls.map((tc: any) => {
+        if (tc.function?.arguments && tc.function.arguments.length > 2000) {
+          return {
+            ...tc,
+            function: {
+              ...tc.function,
+              arguments: tc.function.arguments.substring(0, 2000),
+            },
+          };
+        }
+        return tc;
+      });
+      return { ...msg, tool_calls: trimmedToolCalls };
     }
     return msg;
   });
@@ -574,6 +598,16 @@ If you intend to call multiple tools and there are no dependencies between the c
       const payloadSize = estimatePayloadSize(trimmedMessages);
       console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
 
+      // Proactive size guard: if payload is too large, emergency trim before sending
+      // The TrueFoundry gateway / OpenAI has limits; payloads over ~200KB are risky
+      const MAX_PAYLOAD_SIZE = 200 * 1024; // 200KB
+      if (payloadSize > MAX_PAYLOAD_SIZE) {
+        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — proactive emergency trim`);
+        trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+        const newSize = estimatePayloadSize(trimmedMessages);
+        console.log(`After proactive trim: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+      }
+
       // Make the API call with retry on JSON/request errors
       let response;
       try {
@@ -591,7 +625,7 @@ If you intend to call multiple tools and there are no dependencies between the c
 
         // Check if it's a JSON/size/request error that might be recoverable
         const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
-        if (isRecoverable && iteration <= 2) {
+        if (isRecoverable) {
           console.log('Recoverable API error detected — attempting emergency trim and retry...');
           // Emergency trim: keep much less context
           trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
@@ -680,12 +714,16 @@ If you intend to call multiple tools and there are no dependencies between the c
             // Add assistant message with tool calls to history
             const toolCalls: any[] = [];
             for (const [_, toolData] of toolCallsMap.entries()) {
+              // Sanitize the arguments string — it comes raw from the LLM stream
+              // and may contain characters that break the API gateway's JSON parser
+              // when re-sent in subsequent iterations.
+              const safeArgs = sanitizeString(toolData.arguments);
               toolCalls.push({
                 id: toolData.id,
                 type: 'function',
                 function: {
                   name: toolData.name,
-                  arguments: toolData.arguments,
+                  arguments: safeArgs,
                 },
               });
             }
@@ -719,28 +757,30 @@ If you intend to call multiple tools and there are no dependencies between the c
                   try {
                     toolArgs = JSON.parse(toolData.arguments);
                   } catch (parseError) {
-                    const rawSnippet = toolData.arguments.length > 500
-                      ? toolData.arguments.substring(0, 500) + '...'
-                      : toolData.arguments;
                     const parseErrMsg = parseError instanceof Error ? parseError.message : String(parseError);
-                    const errorDetail = `Invalid JSON in arguments for tool "${toolData.name}": ${parseErrMsg}\n\nRaw arguments received:\n${rawSnippet}\n\nPlease fix the JSON and retry the tool call. Common issues: unescaped quotes in strings, trailing commas, missing closing braces.`;
+                    // IMPORTANT: Do NOT include the raw broken JSON in the error message
+                    // that gets fed back into the conversation. Including it causes the
+                    // broken JSON to be re-sent on the next API call, which can trigger
+                    // "400 Invalid JSON" errors from the API gateway.
+                    const errorForLLM = `Invalid JSON in arguments for tool "${toolData.name}": ${parseErrMsg}. The arguments were ${toolData.arguments.length} characters long. Please simplify the tool call — use smaller payloads, avoid special characters in strings, and ensure proper JSON escaping. Common issues: unescaped quotes, trailing commas, missing closing braces.`;
+                    const errorForUI = `Invalid JSON in arguments for tool "${toolData.name}": ${parseErrMsg}\n\nRaw arguments (first 500 chars):\n${toolData.arguments.substring(0, 500)}`;
                     console.error(`JSON parse error for tool ${toolData.name}:`, parseErrMsg);
-                    console.error(`Raw arguments:`, toolData.arguments.substring(0, 1000));
+                    console.error(`Raw arguments (first 1000 chars):`, toolData.arguments.substring(0, 1000));
 
-                    // Notify UI of the JSON parse error
+                    // Notify UI of the JSON parse error (UI can show raw snippet safely)
                     const toolResultBlock: ToolResultBlock = {
                       type: 'tool_result',
                       tool_use_id: toolData.id,
-                      content: errorDetail,
+                      content: errorForUI,
                       is_error: true,
                     };
                     onToolResult(toolResultBlock);
 
-                    // Feed the error back to the LLM so it can self-correct and retry
+                    // Feed a CLEAN error back to the LLM (no raw broken JSON!)
                     conversationMessages.push({
                       role: 'tool',
                       tool_call_id: toolData.id,
-                      content: `Error: ${errorDetail}`,
+                      content: sanitizeString(errorForLLM),
                     });
 
                     // Skip to next tool (don't execute with broken args)
