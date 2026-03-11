@@ -1,4 +1,5 @@
 import { OutlookTools } from './outlook-tools';
+import { SkillsManager } from './skills-manager';
 
 import { BrowserWindow, ipcMain } from 'electron';
 import * as fs from 'fs/promises';
@@ -24,12 +25,16 @@ export class LocalMcpServer {
   private sessionId: string;
   private mainWindow: BrowserWindow | null = null;
   private outlookTools: OutlookTools;
-
+  private skillsManager: SkillsManager;
 
   constructor() {
     this.sessionId = `local-${Date.now()}`;
     this.outlookTools = new OutlookTools();
+    this.skillsManager = new SkillsManager();
+  }
 
+  getSkillsManager(): SkillsManager {
+    return this.skillsManager;
   }
 
   setMainWindow(window: BrowserWindow) {
@@ -624,6 +629,149 @@ export class LocalMcpServer {
         },
       },
 
+      // Skills tools
+      {
+        name: 'skill_list',
+        description: 'List all available skills. Returns name, description, source (local/enterprise), and tags for each skill. Use this to see what skills are available before activating one.',
+        inputSchema: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      },
+      {
+        name: 'skill_activate',
+        description: 'Activate a skill by name. Returns the full instructions (body) and list of available resources. Once activated, follow the instructions in the skill to guide your behavior. Use skill_list first to see available skills.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Name of the skill to activate (exact match)',
+            },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'skill_read_resource',
+        description: 'Read a resource file from an activated skill\'s directory. Resources are referenced in the skill\'s frontmatter. Use this to load templates, examples, or reference files that a skill provides.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            skill_name: {
+              type: 'string',
+              description: 'Name of the skill that owns the resource',
+            },
+            resource_path: {
+              type: 'string',
+              description: 'Relative path to the resource file within the skill directory',
+            },
+          },
+          required: ['skill_name', 'resource_path'],
+        },
+      },
+      {
+        name: 'skill_create',
+        description: 'Create a new local skill. Creates a directory with a SKILL.md file. The frontmatter contains metadata (name, description, tags, etc.) and the body contains the instructions in Markdown. Use the editor to let the user review/edit the SKILL.md before saving.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Skill name (used as identifier)',
+            },
+            description: {
+              type: 'string',
+              description: 'Short description of what the skill does',
+            },
+            body: {
+              type: 'string',
+              description: 'Markdown instructions for the skill (the main content after the YAML frontmatter)',
+            },
+            tags: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Tags for categorization',
+            },
+            tools: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Tool names this skill uses',
+            },
+            resources: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Resource file paths relative to the skill directory',
+            },
+            version: {
+              type: 'string',
+              description: 'Skill version (default: 1.0.0)',
+            },
+            author: {
+              type: 'string',
+              description: 'Skill author',
+            },
+          },
+          required: ['name', 'description', 'body'],
+        },
+      },
+      {
+        name: 'skill_update',
+        description: 'Update an existing local skill. Can update the frontmatter fields and/or the body (instructions). Cannot modify enterprise skills.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Name of the skill to update (exact match)',
+            },
+            description: {
+              type: 'string',
+              description: 'Updated description',
+            },
+            body: {
+              type: 'string',
+              description: 'Updated Markdown instructions',
+            },
+            tags: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Updated tags',
+            },
+            tools: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Updated tool names',
+            },
+            resources: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Updated resource file paths',
+            },
+            version: {
+              type: 'string',
+              description: 'Updated version',
+            },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'skill_delete',
+        description: 'Delete a local skill by name. Removes the skill directory and all its contents. Cannot delete enterprise skills.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Name of the skill to delete (exact match)',
+            },
+          },
+          required: ['name'],
+        },
+      },
+
       // Outlook tools (delegated)
       // Screenshot tool
       {
@@ -707,7 +855,19 @@ export class LocalMcpServer {
       case 'take_screenshot':
         return this.takeScreenshot();
 
-
+      // Skills operations
+      case 'skill_list':
+        return this.skillList();
+      case 'skill_activate':
+        return this.skillActivate(args.name as string);
+      case 'skill_read_resource':
+        return this.skillReadResource(args.skill_name as string, args.resource_path as string);
+      case 'skill_create':
+        return this.skillCreate(args as any);
+      case 'skill_update':
+        return this.skillUpdate(args as any);
+      case 'skill_delete':
+        return this.skillDelete(args.name as string);
 
       // Outlook operations (delegated)
       case 'outlook_read_inbox':
@@ -2098,6 +2258,110 @@ export class LocalMcpServer {
    * Returns separate images per display for maximum clarity.
    * Safety cap: images >800KB base64 are dropped to prevent oversized API requests.
    */
+  // ─── Skills tool implementations ─────────────────────────────────────────
+
+  private async skillList(): Promise<any> {
+    const catalog = this.skillsManager.getCatalog();
+    const activeSkills = this.skillsManager.getActiveSkills();
+    return {
+      skills: catalog.map(s => ({
+        ...s,
+        active: activeSkills.includes(s.name),
+      })),
+      count: catalog.length,
+      active: activeSkills,
+      skillsDir: this.skillsManager.getSkillsDir(),
+    };
+  }
+
+  private async skillActivate(name: string): Promise<any> {
+    const result = this.skillsManager.activateSkill(name);
+    if (!result) {
+      throw new Error(`Skill "${name}" not found. Use skill_list to see available skills.`);
+    }
+    return {
+      name,
+      instructions: result.instructions,
+      resources: result.resources,
+      message: `Skill "${name}" activated. Follow the instructions above.`,
+    };
+  }
+
+  private async skillReadResource(skillName: string, resourcePath: string): Promise<string> {
+    const content = this.skillsManager.readResource(skillName, resourcePath);
+    if (content === null) {
+      throw new Error(`Resource "${resourcePath}" not found in skill "${skillName}". Check the resource path and ensure the skill exists.`);
+    }
+    return content;
+  }
+
+  private async skillCreate(args: {
+    name: string;
+    description: string;
+    body: string;
+    tags?: string[];
+    tools?: string[];
+    resources?: string[];
+    version?: string;
+    author?: string;
+  }): Promise<any> {
+    const filePath = this.skillsManager.createSkill(args.name, {
+      description: args.description,
+      tags: args.tags,
+      tools: args.tools,
+      resources: args.resources,
+      version: args.version,
+      author: args.author,
+    }, args.body);
+
+    return {
+      message: `Skill "${args.name}" created successfully.`,
+      filePath,
+      skillsDir: this.skillsManager.getSkillsDir(),
+    };
+  }
+
+  private async skillUpdate(args: {
+    name: string;
+    description?: string;
+    body?: string;
+    tags?: string[];
+    tools?: string[];
+    resources?: string[];
+    version?: string;
+  }): Promise<any> {
+    const skill = this.skillsManager.getSkill(args.name);
+    if (!skill) {
+      throw new Error(`Skill "${args.name}" not found.`);
+    }
+
+    const frontmatter: any = {};
+    if (args.description !== undefined) frontmatter.description = args.description;
+    if (args.tags !== undefined) frontmatter.tags = args.tags;
+    if (args.tools !== undefined) frontmatter.tools = args.tools;
+    if (args.resources !== undefined) frontmatter.resources = args.resources;
+    if (args.version !== undefined) frontmatter.version = args.version;
+
+    const body = args.body !== undefined ? args.body : skill.body;
+
+    const filePath = this.skillsManager.updateSkill(args.name, frontmatter, body);
+
+    return {
+      message: `Skill "${args.name}" updated successfully.`,
+      filePath,
+    };
+  }
+
+  private async skillDelete(name: string): Promise<any> {
+    const deleted = this.skillsManager.deleteSkill(name);
+    if (!deleted) {
+      throw new Error(`Skill "${name}" not found.`);
+    }
+    return {
+      message: `Skill "${name}" deleted successfully.`,
+    };
+  }
+
   private async takeScreenshot(): Promise<any> {
     try {
       const images: string[] = [];

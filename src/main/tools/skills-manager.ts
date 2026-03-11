@@ -1,0 +1,387 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as yaml from 'yaml';
+import { app } from 'electron';
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export interface SkillFrontmatter {
+  name: string;
+  version?: string;
+  description: string;
+  author?: string;
+  tags?: string[];
+  tools?: string[];
+  resources?: string[];
+}
+
+export interface SkillDefinition {
+  frontmatter: SkillFrontmatter;
+  body: string; // Markdown instructions
+  filePath: string; // Absolute path to SKILL.md
+  dirPath: string; // Absolute path to skill directory
+  source: 'local' | 'enterprise';
+}
+
+export interface SkillCatalogEntry {
+  name: string;
+  description: string;
+  source: 'local' | 'enterprise';
+  tags?: string[];
+}
+
+// ─── SkillsManager ──────────────────────────────────────────────────────────
+
+export class SkillsManager {
+  private localSkillsDir: string;
+  private skillCache: Map<string, SkillDefinition> = new Map();
+  private activeSkills: Set<string> = new Set();
+
+  constructor() {
+    const userDataPath = app.getPath('userData');
+    // Skills live in ~/.az-avatar/skills/
+    this.localSkillsDir = path.join(path.dirname(userDataPath), '.az-avatar', 'skills');
+    this.ensureSkillsDir();
+  }
+
+  private ensureSkillsDir(): void {
+    if (!fs.existsSync(this.localSkillsDir)) {
+      fs.mkdirSync(this.localSkillsDir, { recursive: true });
+    }
+  }
+
+  // ─── SKILL.md Parser ────────────────────────────────────────────────────
+
+  private parseSkillMd(content: string): { frontmatter: SkillFrontmatter; body: string } | null {
+    const fmRegex = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/;
+    const match = content.match(fmRegex);
+    if (!match) {
+      // Try without body
+      const fmOnlyRegex = /^---\n([\s\S]*?)\n---\s*$/;
+      const fmOnlyMatch = content.match(fmOnlyRegex);
+      if (fmOnlyMatch) {
+        try {
+          const frontmatter = yaml.parse(fmOnlyMatch[1]) as SkillFrontmatter;
+          if (!frontmatter.name || !frontmatter.description) return null;
+          return { frontmatter, body: '' };
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+
+    try {
+      const frontmatter = yaml.parse(match[1]) as SkillFrontmatter;
+      if (!frontmatter.name || !frontmatter.description) return null;
+      return { frontmatter, body: match[2].trim() };
+    } catch {
+      return null;
+    }
+  }
+
+  // ─── Discovery ──────────────────────────────────────────────────────────
+
+  discoverSkills(): SkillDefinition[] {
+    this.skillCache.clear();
+    const skills: SkillDefinition[] = [];
+
+    // Scan local skills directory
+    if (fs.existsSync(this.localSkillsDir)) {
+      const entries = fs.readdirSync(this.localSkillsDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.isDirectory()) {
+          const skillMdPath = path.join(this.localSkillsDir, entry.name, 'SKILL.md');
+          if (fs.existsSync(skillMdPath)) {
+            const content = fs.readFileSync(skillMdPath, 'utf-8');
+            const parsed = this.parseSkillMd(content);
+            if (parsed) {
+              const skill: SkillDefinition = {
+                frontmatter: parsed.frontmatter,
+                body: parsed.body,
+                filePath: skillMdPath,
+                dirPath: path.join(this.localSkillsDir, entry.name),
+                source: 'local',
+              };
+              skills.push(skill);
+              this.skillCache.set(parsed.frontmatter.name, skill);
+            }
+          }
+        }
+      }
+    }
+
+    // TODO: Phase 3 — discover enterprise skills from AI Gateway
+    // Enterprise skills would override local skills with the same name
+
+    return skills;
+  }
+
+  // ─── Catalog (names + descriptions only, for system prompt) ─────────────
+
+  getCatalog(): SkillCatalogEntry[] {
+    const skills = this.discoverSkills();
+    return skills.map(s => ({
+      name: s.frontmatter.name,
+      description: s.frontmatter.description,
+      source: s.source,
+      tags: s.frontmatter.tags,
+    }));
+  }
+
+  // ─── Get catalog as XML for system prompt injection ─────────────────────
+
+  getCatalogXml(): string {
+    const catalog = this.getCatalog();
+    if (catalog.length === 0) return '';
+
+    let xml = '<available_skills>\n';
+    for (const entry of catalog) {
+      xml += `  <skill name="${this.escapeXml(entry.name)}" source="${entry.source}">\n`;
+      xml += `    <description>${this.escapeXml(entry.description)}</description>\n`;
+      if (entry.tags && entry.tags.length > 0) {
+        xml += `    <tags>${entry.tags.join(', ')}</tags>\n`;
+      }
+      xml += `  </skill>\n`;
+    }
+    xml += '</available_skills>';
+    return xml;
+  }
+
+  private escapeXml(str: string): string {
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ─── Activation (returns full instructions) ─────────────────────────────
+
+  activateSkill(name: string): { instructions: string; resources: string[] } | null {
+    // Re-discover to ensure fresh
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(name);
+    if (!skill) return null;
+
+    this.activeSkills.add(name);
+
+    return {
+      instructions: skill.body,
+      resources: skill.frontmatter.resources || [],
+    };
+  }
+
+  // ─── Deactivation ──────────────────────────────────────────────────────
+
+  deactivateSkill(name: string): boolean {
+    return this.activeSkills.delete(name);
+  }
+
+  getActiveSkills(): string[] {
+    return Array.from(this.activeSkills);
+  }
+
+  // ─── Read a resource file from a skill's directory ──────────────────────
+
+  readResource(skillName: string, resourcePath: string): string | null {
+    if (!this.skillCache.has(skillName)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(skillName);
+    if (!skill) return null;
+
+    // Security: prevent path traversal
+    const resolved = path.resolve(skill.dirPath, resourcePath);
+    if (!resolved.startsWith(skill.dirPath)) {
+      return null; // Path traversal attempt
+    }
+
+    if (!fs.existsSync(resolved)) return null;
+
+    try {
+      return fs.readFileSync(resolved, 'utf-8');
+    } catch {
+      return null;
+    }
+  }
+
+  // ─── CRUD: Create ──────────────────────────────────────────────────────
+
+  createSkill(name: string, frontmatter: Partial<SkillFrontmatter>, body: string): string {
+    const dirName = this.slugify(name);
+    const dirPath = path.join(this.localSkillsDir, dirName);
+
+    if (fs.existsSync(dirPath)) {
+      throw new Error(`Skill directory "${dirName}" already exists`);
+    }
+
+    fs.mkdirSync(dirPath, { recursive: true });
+
+    const fm: SkillFrontmatter = {
+      name,
+      description: frontmatter.description || '',
+      version: frontmatter.version || '1.0.0',
+      author: frontmatter.author || 'User',
+      tags: frontmatter.tags || [],
+      tools: frontmatter.tools || [],
+      resources: frontmatter.resources || [],
+    };
+
+    const content = this.serializeSkillMd(fm, body);
+    const filePath = path.join(dirPath, 'SKILL.md');
+    fs.writeFileSync(filePath, content, 'utf-8');
+
+    // Refresh cache
+    this.discoverSkills();
+
+    return filePath;
+  }
+
+  // ─── CRUD: Update ──────────────────────────────────────────────────────
+
+  updateSkill(name: string, frontmatter: Partial<SkillFrontmatter>, body: string): string {
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(name);
+    if (!skill) {
+      throw new Error(`Skill "${name}" not found`);
+    }
+
+    if (skill.source !== 'local') {
+      throw new Error(`Cannot modify enterprise skill "${name}"`);
+    }
+
+    const fm: SkillFrontmatter = {
+      ...skill.frontmatter,
+      ...frontmatter,
+      name, // name can't change
+    };
+
+    const content = this.serializeSkillMd(fm, body);
+    fs.writeFileSync(skill.filePath, content, 'utf-8');
+
+    // Refresh cache
+    this.discoverSkills();
+
+    return skill.filePath;
+  }
+
+  // ─── CRUD: Delete ──────────────────────────────────────────────────────
+
+  deleteSkill(name: string): boolean {
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(name);
+    if (!skill) return false;
+
+    if (skill.source !== 'local') {
+      throw new Error(`Cannot delete enterprise skill "${name}"`);
+    }
+
+    // Remove directory recursively
+    fs.rmSync(skill.dirPath, { recursive: true, force: true });
+    this.skillCache.delete(name);
+    this.activeSkills.delete(name);
+
+    return true;
+  }
+
+  // ─── CRUD: Get single skill ────────────────────────────────────────────
+
+  getSkill(name: string): SkillDefinition | null {
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+    return this.skillCache.get(name) || null;
+  }
+
+  // ─── Get all skills ────────────────────────────────────────────────────
+
+  getAllSkills(): SkillDefinition[] {
+    return this.discoverSkills();
+  }
+
+  // ─── Serialize SKILL.md ────────────────────────────────────────────────
+
+  private serializeSkillMd(frontmatter: SkillFrontmatter, body: string): string {
+    const fmObj: Record<string, unknown> = {
+      name: frontmatter.name,
+      version: frontmatter.version || '1.0.0',
+      description: frontmatter.description,
+    };
+    if (frontmatter.author) fmObj.author = frontmatter.author;
+    if (frontmatter.tags && frontmatter.tags.length > 0) fmObj.tags = frontmatter.tags;
+    if (frontmatter.tools && frontmatter.tools.length > 0) fmObj.tools = frontmatter.tools;
+    if (frontmatter.resources && frontmatter.resources.length > 0) fmObj.resources = frontmatter.resources;
+
+    const fmStr = yaml.stringify(fmObj).trim();
+    return `---\n${fmStr}\n---\n\n${body}\n`;
+  }
+
+  private slugify(text: string): string {
+    return text
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  // ─── Skills directory path (for UI) ────────────────────────────────────
+
+  getSkillsDir(): string {
+    return this.localSkillsDir;
+  }
+
+  // ─── Raw content access (for UI editing) ──────────────────────────────
+
+  getRawSkillContent(name: string): string | null {
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(name);
+    if (!skill) return null;
+
+    try {
+      return fs.readFileSync(skill.filePath, 'utf-8');
+    } catch {
+      return null;
+    }
+  }
+
+  saveRawSkillContent(name: string, content: string): string {
+    if (!this.skillCache.has(name)) {
+      this.discoverSkills();
+    }
+
+    const skill = this.skillCache.get(name);
+    if (!skill) {
+      throw new Error(`Skill "${name}" not found`);
+    }
+
+    if (skill.source !== 'local') {
+      throw new Error(`Cannot modify enterprise skill "${name}"`);
+    }
+
+    // Validate that the content is parseable
+    const parsed = this.parseSkillMd(content);
+    if (!parsed) {
+      throw new Error('Invalid SKILL.md format: must have YAML frontmatter with name and description');
+    }
+
+    fs.writeFileSync(skill.filePath, content, 'utf-8');
+
+    // Refresh cache
+    this.discoverSkills();
+
+    return skill.filePath;
+  }
+}

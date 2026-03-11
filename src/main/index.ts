@@ -460,6 +460,15 @@ async function chatStreamWithTools(
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
     const memory = loadMemory();
     const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions. Use this to maintain continuity:\n\n${memory}` : '';
+
+    // Inject skills catalog into the system prompt
+    const localMcpServer = toolDiscovery.getLocalMcpServer();
+    const skillsManager = localMcpServer.getSkillsManager();
+    const skillsCatalogXml = skillsManager.getCatalogXml();
+    const skillsBlock = skillsCatalogXml
+      ? `\n\nYou have access to a skills system. Skills are reusable instruction sets that guide your behavior for specific tasks. Here is the catalog of available skills:\n\n${skillsCatalogXml}\n\nTo use a skill, call the skill_activate tool with the skill name. This will return full instructions to follow. You can also help users create new skills through conversation (interview them, then use skill_create).`
+      : '';
+
     const systemMessage = {
       role: 'system' as const,
       content: `You are a helpful AI assistant with access to the following tools:
@@ -473,7 +482,7 @@ When making function calls using tools that accept array or object parameters en
 
 Answer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.
 
-If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${memoryBlock}`,
+If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${skillsBlock}${memoryBlock}`,
     };
 
     // Initialize conversation history for the agentic loop
@@ -946,6 +955,97 @@ function setupIpcHandlers() {
     }
   });
 
+
+  // Skills IPC handlers
+  ipcMain.handle('skills-list', async () => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const catalog = skillsManager.getCatalog();
+      const activeSkills = skillsManager.getActiveSkills();
+      return {
+        success: true,
+        skills: catalog.map(s => ({
+          ...s,
+          active: activeSkills.includes(s.name),
+        })),
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('skills-get', async (_event, name: string) => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const skill = skillsManager.getSkill(name);
+      if (!skill) {
+        return { success: false, error: `Skill "${name}" not found` };
+      }
+      return { success: true, skill };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('skills-get-raw', async (_event, name: string) => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const raw = skillsManager.getRawSkillContent(name);
+      if (raw === null) {
+        return { success: false, error: `Skill "${name}" not found` };
+      }
+      return { success: true, content: raw };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('skills-save-raw', async (_event, name: string, content: string) => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const filePath = skillsManager.saveRawSkillContent(name, content);
+      return { success: true, filePath };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('skills-delete', async (_event, name: string) => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const deleted = skillsManager.deleteSkill(name);
+      if (!deleted) {
+        return { success: false, error: `Skill "${name}" not found` };
+      }
+      return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('skills-open-dir', async () => {
+    try {
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const skillsManager = localMcpServer.getSkillsManager();
+      const dir = skillsManager.getSkillsDir();
+      const { shell } = require('electron');
+      await shell.openPath(dir);
+      return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
 
   // Get configuration info
   ipcMain.handle('get-config', () => {

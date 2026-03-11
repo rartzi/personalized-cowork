@@ -88,4 +88,29 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('clear-conversation');
   },
 
+  // Skills
+  skillsList: (): Promise<{ success: boolean; skills?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('skills-list');
+  },
+
+  skillsGet: (name: string): Promise<{ success: boolean; skill?: any; error?: string }> => {
+    return ipcRenderer.invoke('skills-get', name);
+  },
+
+  skillsGetRaw: (name: string): Promise<{ success: boolean; content?: string; error?: string }> => {
+    return ipcRenderer.invoke('skills-get-raw', name);
+  },
+
+  skillsSaveRaw: (name: string, content: string): Promise<{ success: boolean; filePath?: string; error?: string }> => {
+    return ipcRenderer.invoke('skills-save-raw', name, content);
+  },
+
+  skillsDelete: (name: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('skills-delete', name);
+  },
+
+  skillsOpenDir: (): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('skills-open-dir');
+  },
+
 });
