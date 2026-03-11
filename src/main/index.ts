@@ -372,12 +372,23 @@ function emergencyTrimConversation(messages: any[]): any[] {
     // We cannot just truncate (that breaks JSON), so we replace with a valid placeholder.
     if (msg.role === 'assistant' && msg.tool_calls) {
       const fixedToolCalls = msg.tool_calls.map((tc: any) => {
-        if (tc.function?.arguments) {
-          // First check if arguments is valid JSON
+        if (tc.function) {
+          const args = tc.function.arguments;
+          // Empty string or missing arguments — replace with valid empty JSON object
+          if (!args || args.trim() === '') {
+            return {
+              ...tc,
+              function: {
+                ...tc.function,
+                arguments: '{}',
+              },
+            };
+          }
+          // Check if arguments is valid JSON
           try {
-            JSON.parse(tc.function.arguments);
+            JSON.parse(args);
             // Valid JSON — check if it's too large
-            if (tc.function.arguments.length > 2000) {
+            if (args.length > 2000) {
               return {
                 ...tc,
                 function: {
@@ -607,13 +618,26 @@ If you intend to call multiple tools and there are no dependencies between the c
         if (msg.role === 'assistant' && msg.tool_calls) {
           let needsFix = false;
           const fixedToolCalls = msg.tool_calls.map((tc: any) => {
-            if (tc.function?.arguments) {
+            if (tc.function) {
+              const args = tc.function.arguments;
+              // Empty string or missing — must be valid JSON
+              if (!args || args.trim() === '') {
+                needsFix = true;
+                console.warn(`Fixing empty arguments for ${tc.function?.name || 'unknown'}`);
+                return {
+                  ...tc,
+                  function: {
+                    ...tc.function,
+                    arguments: '{}',
+                  },
+                };
+              }
               try {
-                JSON.parse(tc.function.arguments);
+                JSON.parse(args);
                 return tc; // Valid JSON, keep as-is
               } catch {
                 needsFix = true;
-                console.warn(`Fixing invalid JSON in tool_calls arguments for ${tc.function?.name || 'unknown'} (${tc.function.arguments.length} chars)`);
+                console.warn(`Fixing invalid JSON in tool_calls arguments for ${tc.function?.name || 'unknown'} (${args.length} chars)`);
                 return {
                   ...tc,
                   function: {
@@ -849,7 +873,19 @@ If you intend to call multiple tools and there are no dependencies between the c
               // Sanitize the arguments string — it comes raw from the LLM stream
               // and may contain characters that break the API gateway's JSON parser
               // when re-sent in subsequent iterations.
-              const safeArgs = sanitizeString(toolData.arguments);
+              let safeArgs = sanitizeString(toolData.arguments);
+              // Ensure arguments is valid JSON — empty or whitespace-only becomes '{}'
+              if (!safeArgs || safeArgs.trim() === '') {
+                safeArgs = '{}';
+              } else {
+                try {
+                  JSON.parse(safeArgs);
+                } catch {
+                  // Invalid JSON from the LLM stream — replace with placeholder
+                  console.warn(`Invalid JSON in tool arguments for ${toolData.name}, replacing with {}`);
+                  safeArgs = '{}';
+                }
+              }
               toolCalls.push({
                 id: toolData.id,
                 type: 'function',
