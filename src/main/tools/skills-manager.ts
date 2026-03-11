@@ -38,9 +38,8 @@ export class SkillsManager {
   private activeSkills: Set<string> = new Set();
 
   constructor() {
-    const userDataPath = app.getPath('userData');
     // Skills live in ~/.az-avatar/skills/
-    this.localSkillsDir = path.join(path.dirname(userDataPath), '.az-avatar', 'skills');
+    this.localSkillsDir = path.join(app.getPath('home'), '.az-avatar', 'skills');
     this.ensureSkillsDir();
   }
 

@@ -83,6 +83,7 @@ declare global {
       loadConversation: () => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; error?: string }>;
       clearConversation: () => Promise<{ success: boolean; error?: string }>;
       onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
+      getFilePath: (file: File) => string;
     };
   }
 }
@@ -107,6 +108,7 @@ function App() {
   const [editorVisible, setEditorVisible] = useState(false);
   const [editorContent, setEditorContent] = useState('');
   const [editorTitle, setEditorTitle] = useState('Untitled');
+  const [editorTab, setEditorTab] = useState<'edit' | 'preview'>('edit');
 
   // Skills modal state
   const [showSkills, setShowSkills] = useState(false);
@@ -302,16 +304,20 @@ function App() {
       reader.readAsDataURL(file);
     } else {
       // Non-image files: attach as file path reference
-      // Electron's File objects have a .path property with the full filesystem path
-      const filePath = (file as any).path as string;
-      if (filePath) {
-        const attachment: FileAttachment = {
-          id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          path: filePath,
-          name: file.name,
-        };
-        setPendingFiles(prev => [...prev, attachment]);
+      // Use Electron's webUtils.getPathForFile() (exposed via preload)
+      let filePath = '';
+      try {
+        filePath = window.api.getFilePath(file);
+      } catch {
+        filePath = file.name; // fallback
       }
+      console.log('addFile non-image:', file.name, 'path:', filePath, 'type:', file.type);
+      const attachment: FileAttachment = {
+        id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        path: filePath || file.name,
+        name: file.name,
+      };
+      setPendingFiles(prev => [...prev, attachment]);
     }
   }, []);
 
@@ -905,6 +911,20 @@ function App() {
                 onChange={(e) => setEditorTitle(e.target.value)}
                 placeholder="Document title..."
               />
+              <div className="editor-tabs">
+                <button
+                  className={`editor-tab ${editorTab === 'edit' ? 'active' : ''}`}
+                  onClick={() => setEditorTab('edit')}
+                >
+                  Edit
+                </button>
+                <button
+                  className={`editor-tab ${editorTab === 'preview' ? 'active' : ''}`}
+                  onClick={() => setEditorTab('preview')}
+                >
+                  Preview
+                </button>
+              </div>
               <button
                 className="editor-close"
                 onClick={() => setEditorVisible(false)}
@@ -913,12 +933,24 @@ function App() {
                 ✕
               </button>
             </div>
-            <textarea
-              className="editor-textarea"
-              value={editorContent}
-              onChange={(e) => setEditorContent(e.target.value)}
-              placeholder="Start typing or ask the assistant to create content here..."
-            />
+            {editorTab === 'edit' ? (
+              <textarea
+                className="editor-textarea"
+                value={editorContent}
+                onChange={(e) => setEditorContent(e.target.value)}
+                placeholder="Start typing or ask the assistant to create content here..."
+              />
+            ) : (
+              <div className="editor-preview">
+                {editorContent ? (
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {editorContent}
+                  </ReactMarkdown>
+                ) : (
+                  <p className="editor-preview-empty">Nothing to preview</p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

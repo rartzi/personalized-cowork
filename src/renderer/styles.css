@@ -1183,6 +1183,129 @@ body {
   opacity: 0.5;
 }
 
+/* Editor tabs */
+.editor-tabs {
+  display: flex;
+  gap: 2px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  padding: 2px;
+}
+
+.editor-tab {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.editor-tab:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.editor-tab.active {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Editor preview */
+.editor-preview {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.6;
+  background-color: var(--bg-primary);
+}
+
+.editor-preview h1,
+.editor-preview h2,
+.editor-preview h3,
+.editor-preview h4,
+.editor-preview h5,
+.editor-preview h6 {
+  color: var(--text-primary);
+  margin-top: 1.2em;
+  margin-bottom: 0.5em;
+}
+
+.editor-preview h1 { font-size: 1.6em; border-bottom: 1px solid var(--border); padding-bottom: 0.3em; }
+.editor-preview h2 { font-size: 1.3em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
+.editor-preview h3 { font-size: 1.1em; }
+
+.editor-preview p {
+  margin: 0.5em 0;
+}
+
+.editor-preview ul,
+.editor-preview ol {
+  margin: 0.5em 0;
+  padding-left: 1.5em;
+}
+
+.editor-preview li {
+  margin: 0.25em 0;
+}
+
+.editor-preview code {
+  background-color: rgba(255, 255, 255, 0.08);
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-family: 'SF Mono', 'Fira Code', Consolas, Monaco, monospace;
+  font-size: 0.9em;
+}
+
+.editor-preview pre {
+  background-color: rgba(0, 0, 0, 0.3);
+  padding: 12px 16px;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+
+.editor-preview pre code {
+  background: none;
+  padding: 0;
+}
+
+.editor-preview table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5em 0;
+}
+
+.editor-preview th,
+.editor-preview td {
+  border: 1px solid var(--border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.editor-preview th {
+  background-color: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+
+.editor-preview blockquote {
+  border-left: 3px solid var(--az-purple);
+  margin: 0.5em 0;
+  padding: 0.25em 1em;
+  color: var(--text-secondary);
+}
+
+.editor-preview-empty {
+  color: var(--text-secondary);
+  opacity: 0.5;
+  font-style: italic;
+}
+
 /* ========== Skills Modal ========== */
 .skills-button {
   background-color: rgba(240, 171, 0, 0.15);

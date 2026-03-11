@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { McpTool, StreamChunk as SharedStreamChunk, ToolExecutionStatus } from '../shared/tool-types';
 
 export interface ImageAttachment {
@@ -123,6 +123,11 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_event: Electron.IpcRendererEvent, isFullscreen: boolean) => callback(isFullscreen);
     ipcRenderer.on('fullscreen-change', handler);
     return () => ipcRenderer.removeListener('fullscreen-change', handler);
+  },
+
+  // File path helper (Electron 32+ removed File.path from renderer)
+  getFilePath: (file: File): string => {
+    return webUtils.getPathForFile(file);
   },
 
 });
