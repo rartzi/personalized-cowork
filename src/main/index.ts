@@ -274,6 +274,97 @@ function truncateToolResult(result: string): string {
   return truncated + `\n\n... [truncated: ${result.length - MAX_TOOL_RESULT_LENGTH} characters omitted]`;
 }
 
+/**
+ * Sanitize a string to ensure it's safe for JSON serialization.
+ * Removes or replaces characters that can break JSON.
+ */
+function sanitizeString(str: string): string {
+  if (typeof str !== 'string') return String(str);
+  // Replace null bytes and other control characters that break JSON
+  return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+}
+
+/**
+ * Deep sanitize a message object to ensure all strings are JSON-safe.
+ */
+function sanitizeMessage(msg: any): any {
+  if (typeof msg === 'string') return sanitizeString(msg);
+  if (Array.isArray(msg)) return msg.map(sanitizeMessage);
+  if (msg && typeof msg === 'object') {
+    const cleaned: any = {};
+    for (const [key, value] of Object.entries(msg)) {
+      cleaned[key] = sanitizeMessage(value);
+    }
+    return cleaned;
+  }
+  return msg;
+}
+
+/**
+ * Estimate the total JSON payload size of conversation messages (in bytes).
+ * Used for debugging request size issues.
+ */
+function estimatePayloadSize(messages: any[]): number {
+  try {
+    return JSON.stringify(messages).length;
+  } catch {
+    return -1; // JSON serialization itself failed
+  }
+}
+
+/**
+ * Validate that messages can be serialized to JSON.
+ * Returns null if OK, or an error description if not.
+ */
+function validateMessagesJSON(messages: any[]): string | null {
+  try {
+    JSON.stringify(messages);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
+/**
+ * Emergency trim: aggressively reduce conversation size by keeping only
+ * the system message and the last few messages, stripping all images.
+ */
+function emergencyTrimConversation(messages: any[]): any[] {
+  const systemMessages = messages.filter(m => m.role === 'system');
+  const nonSystemMessages = messages.filter(m => m.role !== 'system');
+
+  // Keep only the last 10 messages
+  let trimmed = nonSystemMessages.slice(-10);
+
+  // Remove orphaned tool results
+  while (trimmed.length > 0 && trimmed[0].role === 'tool') {
+    trimmed = trimmed.slice(1);
+  }
+
+  // Strip ALL images
+  trimmed = trimmed.map(msg => {
+    if (Array.isArray(msg.content)) {
+      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
+      if (filtered.length === 0) {
+        return { ...msg, content: '[content removed to reduce request size]' };
+      }
+      return { ...msg, content: filtered };
+    }
+    return msg;
+  });
+
+  // Truncate any very long tool results more aggressively
+  trimmed = trimmed.map(msg => {
+    if (msg.role === 'tool' && typeof msg.content === 'string' && msg.content.length > 5000) {
+      return { ...msg, content: msg.content.substring(0, 5000) + '\n... [aggressively truncated]' };
+    }
+    return msg;
+  });
+
+  console.log(`Emergency trim: ${nonSystemMessages.length} → ${trimmed.length} messages`);
+  return [...systemMessages, ...trimmed];
+}
+
 
 // Chat function using TrueFoundry gateway
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
@@ -409,16 +500,76 @@ If you intend to call multiple tools and there are no dependencies between the c
       console.log(`\n--- Iteration ${iteration} ---`);
 
       // Trim conversation to prevent context overflow
-      const trimmedMessages = trimConversationForLLM(conversationMessages);
+      let trimmedMessages = trimConversationForLLM(conversationMessages);
 
-      const response = await openai.chat.completions.create({
-        model: AZ_AI_MODEL,
-        messages: trimmedMessages,
-        tools: toolDefinitions,
-        tool_choice: 'auto',
-        max_tokens: 4096,
-        stream: true,
-      });
+      // Sanitize all messages to prevent broken JSON serialization
+      trimmedMessages = trimmedMessages.map(sanitizeMessage);
+
+      // Validate JSON before sending — catch serialization issues early
+      const jsonError = validateMessagesJSON(trimmedMessages);
+      if (jsonError) {
+        console.error(`JSON validation failed before API call: ${jsonError}`);
+        console.log('Attempting emergency trim...');
+        trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+        const retryError = validateMessagesJSON(trimmedMessages);
+        if (retryError) {
+          console.error(`JSON validation still failing after emergency trim: ${retryError}`);
+          onError(`Request could not be serialized to JSON. Try starting a new chat. (${retryError})`);
+          onDone();
+          return;
+        }
+      }
+
+      // Log payload size for debugging
+      const payloadSize = estimatePayloadSize(trimmedMessages);
+      console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+
+      // Make the API call with retry on JSON/request errors
+      let response;
+      try {
+        response = await openai.chat.completions.create({
+          model: AZ_AI_MODEL,
+          messages: trimmedMessages,
+          tools: toolDefinitions,
+          tool_choice: 'auto',
+          max_tokens: 4096,
+          stream: true,
+        });
+      } catch (apiError) {
+        const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
+        console.error(`API call failed (iteration ${iteration}): ${apiErrMsg}`);
+
+        // Check if it's a JSON/size/request error that might be recoverable
+        const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
+        if (isRecoverable && iteration <= 2) {
+          console.log('Recoverable API error detected — attempting emergency trim and retry...');
+          // Emergency trim: keep much less context
+          trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+          const retryPayloadSize = estimatePayloadSize(trimmedMessages);
+          console.log(`Retry payload: ~${(retryPayloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+          try {
+            response = await openai.chat.completions.create({
+              model: AZ_AI_MODEL,
+              messages: trimmedMessages,
+              tools: toolDefinitions,
+              tool_choice: 'auto',
+              max_tokens: 4096,
+              stream: true,
+            });
+            console.log('Retry succeeded after emergency trim');
+          } catch (retryError) {
+            const retryErrMsg = retryError instanceof Error ? retryError.message : String(retryError);
+            console.error(`Retry also failed: ${retryErrMsg}`);
+            onError(`API request failed after retry: ${retryErrMsg}`);
+            onDone();
+            return;
+          }
+        } else {
+          onError(`API request failed: ${apiErrMsg}`);
+          onDone();
+          return;
+        }
+      }
 
       console.log('Streaming response...');
 
@@ -497,22 +648,56 @@ If you intend to call multiple tools and there are no dependencies between the c
 
             // Execute each tool and collect results
             for (const [_, toolData] of toolCallsMap.entries()) {
+              // Always notify UI of the tool call first (even before JSON parsing)
+              // so the user can see which tool was called even if arguments are malformed
+              const toolUse: ToolUseBlock = {
+                type: 'tool_use',
+                id: toolData.id,
+                name: toolData.name,
+                input: {}, // Will be updated if parsing succeeds
+              };
+              onToolUse(toolUse);
+
               try {
                 console.log(`\n=== Executing tool ${toolData.id} ===`);
                 console.log(`Tool name: "${toolData.name}"`);
                 console.log(`Tool arguments string: ${toolData.arguments}`);
 
-                const toolArgs = toolData.arguments ? JSON.parse(toolData.arguments) : {};
-                console.log(`Parsed arguments:`, toolArgs);
+                // Parse JSON arguments — catch parse errors separately with clear context
+                let toolArgs: Record<string, unknown> = {};
+                if (toolData.arguments) {
+                  try {
+                    toolArgs = JSON.parse(toolData.arguments);
+                  } catch (parseError) {
+                    const rawSnippet = toolData.arguments.length > 500
+                      ? toolData.arguments.substring(0, 500) + '...'
+                      : toolData.arguments;
+                    const parseErrMsg = parseError instanceof Error ? parseError.message : String(parseError);
+                    const errorDetail = `Invalid JSON in arguments for tool "${toolData.name}": ${parseErrMsg}\n\nRaw arguments received:\n${rawSnippet}\n\nPlease fix the JSON and retry the tool call. Common issues: unescaped quotes in strings, trailing commas, missing closing braces.`;
+                    console.error(`JSON parse error for tool ${toolData.name}:`, parseErrMsg);
+                    console.error(`Raw arguments:`, toolData.arguments.substring(0, 1000));
 
-                // Notify UI
-                const toolUse: ToolUseBlock = {
-                  type: 'tool_use',
-                  id: toolData.id,
-                  name: toolData.name,
-                  input: toolArgs,
-                };
-                onToolUse(toolUse);
+                    // Notify UI of the JSON parse error
+                    const toolResultBlock: ToolResultBlock = {
+                      type: 'tool_result',
+                      tool_use_id: toolData.id,
+                      content: errorDetail,
+                      is_error: true,
+                    };
+                    onToolResult(toolResultBlock);
+
+                    // Feed the error back to the LLM so it can self-correct and retry
+                    conversationMessages.push({
+                      role: 'tool',
+                      tool_call_id: toolData.id,
+                      content: `Error: ${errorDetail}`,
+                    });
+
+                    // Skip to next tool (don't execute with broken args)
+                    continue;
+                  }
+                }
+                console.log(`Parsed arguments:`, toolArgs);
 
                 // Execute the tool (local or MCP)
                 const result = await executeTool(toolData.name, toolArgs);
@@ -528,13 +713,16 @@ If you intend to call multiple tools and there are no dependencies between the c
                   : (typeof result === 'string' ? result : JSON.stringify(result));
                 const resultText = truncateToolResult(rawResultText);
 
-                console.log(`Result: ${resultText.substring(0, 200)}...`);
+                // Sanitize result text to prevent JSON serialization issues in future API calls
+                const safeResultText = sanitizeString(resultText);
+
+                console.log(`Result: ${safeResultText.substring(0, 200)}...`);
 
                 // Notify UI
                 const toolResultBlock: ToolResultBlock = {
                   type: 'tool_result',
                   tool_use_id: toolData.id,
-                  content: resultText,
+                  content: safeResultText,
                   is_error: false,
                 };
                 onToolResult(toolResultBlock);
@@ -546,7 +734,7 @@ If you intend to call multiple tools and there are no dependencies between the c
                   for (const imageUrl of result.imageDataUrls) {
                     contentParts.push({ type: 'image_url', image_url: { url: imageUrl, detail: 'high' } });
                   }
-                  contentParts.push({ type: 'text', text: resultText });
+                  contentParts.push({ type: 'text', text: safeResultText });
                   conversationMessages.push({
                     role: 'tool',
                     tool_call_id: toolData.id,
@@ -558,35 +746,35 @@ If you intend to call multiple tools and there are no dependencies between the c
                     tool_call_id: toolData.id,
                     content: [
                       { type: 'image_url', image_url: { url: result.imageDataUrl, detail: 'high' } },
-                      { type: 'text', text: resultText },
+                      { type: 'text', text: safeResultText },
                     ],
                   });
                 } else {
                   conversationMessages.push({
                     role: 'tool',
                     tool_call_id: toolData.id,
-                    content: resultText,
+                    content: safeResultText,
                   });
                 }
 
               } catch (error) {
-                console.error(`Tool execution failed:`, error);
+                console.error(`Tool "${toolData.name}" execution failed:`, error);
                 const errorMsg = error instanceof Error ? error.message : String(error);
 
-                // Notify UI of error
+                // Notify UI of error (includes tool name for clarity)
                 const toolResultBlock: ToolResultBlock = {
                   type: 'tool_result',
                   tool_use_id: toolData.id,
-                  content: `Error executing tool: ${errorMsg}`,
+                  content: `Error executing tool "${toolData.name}": ${errorMsg}`,
                   is_error: true,
                 };
                 onToolResult(toolResultBlock);
 
-                // Add error to conversation
+                // Add error to conversation so LLM can react/retry
                 conversationMessages.push({
                   role: 'tool',
                   tool_call_id: toolData.id,
-                  content: `Error: ${errorMsg}`,
+                  content: `Error executing tool "${toolData.name}": ${errorMsg}`,
                 });
               }
             }
@@ -613,8 +801,17 @@ If you intend to call multiple tools and there are no dependencies between the c
     onDone();
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('Chat stream error:', message);
-    onError(message);
+    // Try to extract more context about what was happening
+    const errorStr = error instanceof Error ? error.stack || error.message : String(error);
+    console.error('Chat stream error:', errorStr);
+    // Provide a more helpful error message
+    if (/invalid.*json|json.*invalid/i.test(message)) {
+      onError(`Invalid JSON in API request. The conversation may contain data that breaks serialization. Try starting a new chat. (${message})`);
+    } else if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(message)) {
+      onError(`Connection error: ${message}`);
+    } else {
+      onError(message);
+    }
   }
 }
 
