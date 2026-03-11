@@ -519,15 +519,6 @@ function App() {
               {config.model.split('/').pop()?.split(':')[0] || config.model}
             </span>
           )}
-          {availableTools.length > 0 && (
-            <button
-              className="tools-button"
-              onClick={() => setShowToolsModal(!showToolsModal)}
-              title="View available tools"
-            >
-              🔧 {availableTools.length} tools
-            </button>
-          )}
           <button
             className="tools-button"
             onClick={() => setEditorVisible(!editorVisible)}
@@ -542,7 +533,15 @@ function App() {
           >
             ⚡ Skills
           </button>
-
+          {availableTools.length > 0 && (
+            <button
+              className="tools-button"
+              onClick={() => setShowToolsModal(!showToolsModal)}
+              title="View available tools"
+            >
+              🔧 {availableTools.length} tools
+            </button>
+          )}
         </div>
       </header>
 
