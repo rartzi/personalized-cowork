@@ -29,6 +29,7 @@ if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
 const openai = new OpenAI({
   apiKey: TRUEFOUNDRY_API_KEY,
   baseURL: TRUEFOUNDRY_GATEWAY,
+  timeout: 5 * 60 * 1000, // 5 minutes — large tool call arguments (e.g. set_editor_content) need time to stream
   defaultHeaders: {
     'X-TFY-METADATA': '{}',
     'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
