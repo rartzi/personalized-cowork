@@ -892,6 +892,15 @@ function createWindow() {
     mainWindow = null;
   });
 
+  // Notify renderer of fullscreen changes so it can adjust header padding
+  // (macOS traffic lights disappear in fullscreen, so left padding should shrink)
+  mainWindow.on('enter-full-screen', () => {
+    mainWindow?.webContents.send('fullscreen-change', true);
+  });
+  mainWindow.on('leave-full-screen', () => {
+    mainWindow?.webContents.send('fullscreen-change', false);
+  });
+
   // Set main window reference for local MCP server (editor operations)
   toolDiscovery.setMainWindow(mainWindow);
 }

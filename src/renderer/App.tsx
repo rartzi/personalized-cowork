@@ -73,6 +73,7 @@ declare global {
       saveConversation: (data: { messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
       loadConversation: () => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; error?: string }>;
       clearConversation: () => Promise<{ success: boolean; error?: string }>;
+      onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
     };
   }
 }
@@ -110,6 +111,9 @@ function App() {
 
   // Image attachments state
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
+
+  // Fullscreen state (for header padding adjustment)
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -258,6 +262,14 @@ function App() {
       unsubscribeAppend();
     };
   }, []); // Empty deps - mount once
+
+  // Listen for fullscreen changes from main process
+  useEffect(() => {
+    const unsubscribe = window.api.onFullscreenChange((isFs) => {
+      setIsFullscreen(isFs);
+    });
+    return () => unsubscribe();
+  }, []);
 
 
 
@@ -483,7 +495,7 @@ function App() {
 
   return (
     <div className="app">
-      <header className="header">
+      <header className={`header${isFullscreen ? ' fullscreen' : ''}`}>
         <div className="header-left">
           <h1>AZ-Avatar</h1>
           <button

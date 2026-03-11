@@ -113,4 +113,11 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('skills-open-dir');
   },
 
+  // Fullscreen change notification
+  onFullscreenChange: (callback: (isFullscreen: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, isFullscreen: boolean) => callback(isFullscreen);
+    ipcRenderer.on('fullscreen-change', handler);
+    return () => ipcRenderer.removeListener('fullscreen-change', handler);
+  },
+
 });
