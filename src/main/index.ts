@@ -38,6 +38,9 @@ const openai = new OpenAI({
 // Initialize tool discovery service (values guaranteed to exist by check above)
 const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
 
+// Abort controller for stopping generation mid-stream
+let currentAbortController: AbortController | null = null;
+
 /**
  * Load persistent memory from ~/.az-avatar/memory.md
  * This file contains context from previous sessions (decisions, known issues, etc.)
@@ -446,7 +449,8 @@ async function chatStream(
   messages: ChatMessage[],
   onText: (text: string) => void,
   onError: (error: string) => void,
-  onDone: () => void
+  onDone: () => void,
+  abortSignal?: AbortSignal
 ): Promise<void> {
   try {
     // Load persistent memory for context
@@ -470,6 +474,11 @@ async function chatStream(
     });
 
     for await (const chunk of stream) {
+      if (abortSignal?.aborted) {
+        console.log('Chat stream aborted by user');
+        stream.controller.abort();
+        break;
+      }
       const content = chunk.choices[0]?.delta?.content;
       if (content) {
         onText(content);
@@ -477,6 +486,11 @@ async function chatStream(
     }
     onDone();
   } catch (error) {
+    if (abortSignal?.aborted) {
+      console.log('Chat stream aborted (caught)');
+      onDone();
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     onError(message);
   }
@@ -497,7 +511,8 @@ async function chatStreamWithTools(
   onToolUse: (tool: ToolUseBlock) => void,
   onToolResult: (result: ToolResultBlock) => void,
   onError: (error: string) => void,
-  onDone: () => void
+  onDone: () => void,
+  abortSignal?: AbortSignal
 ): Promise<void> {
   try {
     // Discover available tools
@@ -505,7 +520,7 @@ async function chatStreamWithTools(
 
     if (tools.length === 0) {
       console.log('No tools discovered, falling back to standard chat');
-      return chatStream(messages, onText, onError, onDone);
+      return chatStream(messages, onText, onError, onDone, abortSignal);
     }
 
     console.log(`\n=== Starting agentic chat with ${tools.length} MCP tools ===`);
@@ -603,6 +618,13 @@ If you intend to call multiple tools and there are no dependencies between the c
     while (iteration < maxIterations) {
       iteration++;
       console.log(`\n--- Iteration ${iteration} ---`);
+
+      // Check for abort before each iteration
+      if (abortSignal?.aborted) {
+        console.log('Agentic loop aborted by user before iteration');
+        onDone();
+        return;
+      }
 
       // Trim conversation to prevent context overflow
       let trimmedMessages = trimConversationForLLM(conversationMessages);
@@ -818,6 +840,14 @@ If you intend to call multiple tools and there are no dependencies between the c
 
       // Process the streaming response
       for await (const chunk of response) {
+        // Check for abort during streaming
+        if (abortSignal?.aborted) {
+          console.log('Stream aborted by user during iteration');
+          response.controller.abort();
+          onDone();
+          return;
+        }
+
         const choice = chunk.choices[0];
         const delta = choice?.delta;
 
@@ -904,6 +934,13 @@ If you intend to call multiple tools and there are no dependencies between the c
 
             // Execute each tool and collect results
             for (const [_, toolData] of toolCallsMap.entries()) {
+              // Check for abort before each tool execution
+              if (abortSignal?.aborted) {
+                console.log('Agentic loop aborted by user before tool execution');
+                onDone();
+                return;
+              }
+
               // Always notify UI of the tool call first (even before JSON parsing)
               // so the user can see which tool was called even if arguments are malformed
               const toolUse: ToolUseBlock = {
@@ -1058,6 +1095,13 @@ If you intend to call multiple tools and there are no dependencies between the c
     onText('\n\n_[Max tool execution iterations reached]_');
     onDone();
   } catch (error) {
+    // If aborted, just finish cleanly
+    if (abortSignal?.aborted) {
+      console.log('Chat stream with tools aborted (outer catch)');
+      onDone();
+      return;
+    }
+
     const message = error instanceof Error ? error.message : 'Unknown error';
     // Try to extract more context about what was happening
     const errorStr = error instanceof Error ? error.stack || error.message : String(error);
@@ -1147,6 +1191,10 @@ function setupIpcHandlers() {
 
   // Handle streaming chat messages with tool support
   ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
+    // Create a new AbortController for this stream session
+    currentAbortController = new AbortController();
+    const { signal } = currentAbortController;
+
     await chatStreamWithTools(
       messages,
       (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text }),
@@ -1156,8 +1204,21 @@ function setupIpcHandlers() {
       }),
       (result) => event.sender.send('chat-stream-chunk', { type: 'tool_result', tool_result: result }),
       (error) => event.sender.send('chat-stream-chunk', { type: 'error', error }),
-      () => event.sender.send('chat-stream-chunk', { type: 'done' })
+      () => {
+        currentAbortController = null;
+        event.sender.send('chat-stream-chunk', { type: 'done' });
+      },
+      signal
     );
+  });
+
+  // Abort current streaming generation
+  ipcMain.on('chat-stream-abort', () => {
+    if (currentAbortController) {
+      console.log('Aborting current stream...');
+      currentAbortController.abort();
+      currentAbortController = null;
+    }
   });
 
   // Discover available tools

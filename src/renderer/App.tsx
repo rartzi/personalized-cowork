@@ -62,6 +62,7 @@ declare global {
     api: {
       chat: (messages: Message[]) => Promise<{ success: boolean; content?: string; error?: string }>;
       chatStream: (messages: Message[]) => void;
+      abortStream: () => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
@@ -938,9 +939,15 @@ function App() {
             disabled={isLoading}
             rows={1}
           />
-          <button onClick={handleSubmit} disabled={isLoading || (!input.trim() && pendingImages.length === 0)}>
-            {isLoading ? 'Thinking...' : 'Send'}
-          </button>
+          {isLoading ? (
+            <button className="stop-button" onClick={() => window.api.abortStream()}>
+              ■ Stop
+            </button>
+          ) : (
+            <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0}>
+              Send
+            </button>
+          )}
         </div>
       </div>
     </div>

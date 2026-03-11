@@ -32,6 +32,11 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('chat-stream', messages);
   },
 
+  // Abort current streaming generation
+  abortStream: () => {
+    ipcRenderer.send('chat-stream-abort');
+  },
+
   onStreamChunk: (callback: (chunk: StreamChunk) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, chunk: StreamChunk) => callback(chunk);
     ipcRenderer.on('chat-stream-chunk', handler);

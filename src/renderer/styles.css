@@ -399,6 +399,32 @@ body {
   box-shadow: none;
 }
 
+/* Stop generation button */
+.stop-button {
+  padding: 12px 24px;
+  background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  flex-shrink: 0;
+  animation: stop-pulse 2s ease-in-out infinite;
+}
+
+.stop-button:hover {
+  background: linear-gradient(135deg, #e04050 0%, #dc3545 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(220, 53, 69, 0.4);
+}
+
+@keyframes stop-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.3); }
+  50% { box-shadow: 0 0 0 6px rgba(220, 53, 69, 0); }
+}
+
 /* Pending Image Attachments (before sending) */
 .pending-images {
   display: flex;
