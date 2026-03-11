@@ -595,28 +595,30 @@ function App() {
             {showToolExecutions && activeTools.length > 0 && (
               <div className="tool-execution-panel">
                 {activeTools.map(tool => (
-                  <div key={tool.id} className={`tool-card ${tool.status}`}>
-                    <div className="tool-header">
+                  <details key={tool.id} className={`tool-card ${tool.status}`} open={tool.status === 'executing'}>
+                    <summary className="tool-header">
                       <span className="tool-icon">🔧</span>
                       <span className="tool-name">{tool.name}</span>
                       <span className="tool-status">{tool.status}</span>
-                    </div>
-                    <div className="tool-input">
-                      {JSON.stringify(tool.input, null, 2)}
-                    </div>
-                    {tool.status === 'completed' && tool.result !== undefined && (
-                      <div className="tool-result">
-                        {typeof tool.result === 'string'
-                          ? tool.result
-                          : (typeof tool.result === 'object'
-                              ? JSON.stringify(tool.result, null, 2)
-                              : String(tool.result))}
+                    </summary>
+                    <div className="tool-body">
+                      <div className="tool-input">
+                        {JSON.stringify(tool.input, null, 2)}
                       </div>
-                    )}
-                    {tool.status === 'failed' && tool.error && (
-                      <div className="tool-error">{tool.error}</div>
-                    )}
-                  </div>
+                      {tool.status === 'completed' && tool.result !== undefined && (
+                        <div className="tool-result">
+                          {typeof tool.result === 'string'
+                            ? tool.result
+                            : (typeof tool.result === 'object'
+                                ? JSON.stringify(tool.result, null, 2)
+                                : String(tool.result))}
+                        </div>
+                      )}
+                      {tool.status === 'failed' && tool.error && (
+                        <div className="tool-error">{tool.error}</div>
+                      )}
+                    </div>
+                  </details>
                 ))}
               </div>
             )}

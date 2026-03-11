@@ -580,10 +580,10 @@ body {
 }
 
 .tool-card {
-  padding: 12px;
   background-color: rgba(0, 0, 0, 0.2);
   border-radius: 6px;
   border-left: 3px solid var(--az-magenta);
+  overflow: hidden;
 }
 
 .tool-card.executing {
@@ -608,7 +608,32 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 8px;
+  padding: 10px 12px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  transition: background-color 0.2s;
+}
+
+.tool-header::-webkit-details-marker {
+  display: none;
+}
+
+.tool-header::before {
+  content: '▶';
+  display: inline-block;
+  font-size: 10px;
+  color: var(--text-secondary);
+  transition: transform 0.2s;
+  flex-shrink: 0;
+}
+
+.tool-card[open] > .tool-header::before {
+  transform: rotate(90deg);
+}
+
+.tool-header:hover {
+  background-color: rgba(255, 255, 255, 0.05);
 }
 
 .tool-icon {
@@ -630,6 +655,10 @@ body {
   letter-spacing: 0.5px;
 }
 
+.tool-body {
+  padding: 0 12px 10px 12px;
+}
+
 .tool-input {
   background-color: rgba(0, 0, 0, 0.3);
   padding: 8px;
@@ -639,6 +668,8 @@ body {
   overflow-x: auto;
   color: var(--text-secondary);
   white-space: pre;
+  max-height: 200px;
+  overflow-y: auto;
 }
 
 .tool-result {
@@ -651,6 +682,8 @@ body {
   border: 1px solid rgba(0, 200, 83, 0.3);
   white-space: pre-wrap;
   word-break: break-word;
+  max-height: 300px;
+  overflow-y: auto;
 }
 
 .tool-error {
@@ -663,6 +696,8 @@ body {
   border: 1px solid rgba(255, 82, 82, 0.3);
   white-space: pre-wrap;
   word-break: break-word;
+  max-height: 200px;
+  overflow-y: auto;
 }
 
 /* Tools Button */
