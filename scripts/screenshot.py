@@ -2,13 +2,14 @@
 """
 Capture screenshots of each display, only showing visible (on-screen) windows.
 Uses macOS Core Graphics API via Quartz for accurate capture at full Retina resolution.
-Saves each display as a separate PNG file, resized to a target width for readability.
+Saves each display as a JPEG file, resized to a target width for readability.
 
-Usage: python3 screenshot.py [output_dir] [max_width]
+Usage: python3 screenshot.py [output_dir] [max_width] [quality]
   output_dir: Directory for output files (default: /tmp/az-avatar-screenshots)
-  max_width:  Max width in pixels for each image (default: 2000)
+  max_width:  Max width in pixels for each image (default: 1200)
+  quality:    JPEG quality 0.0-1.0 (default: 0.7)
 
-Output files: display-0.png, display-1.png, etc.
+Output files: display-0.jpg, display-1.jpg, etc.
 Prints JSON with file paths and display info to stdout.
 """
 
@@ -16,9 +17,11 @@ import sys
 import os
 import json
 import Quartz
+from CoreFoundation import CFURLCreateWithFileSystemPath, kCFAllocatorDefault, kCFURLPOSIXPathStyle, CFNumberCreate, kCFNumberFloat64Type
+import ctypes
 
 
-def capture_display(display_id, output_path, max_width=2000):
+def capture_display(display_id, output_path, max_width=1200, quality=0.7):
     """Capture a single display showing only visible windows."""
     bounds = Quartz.CGDisplayBounds(display_id)
     
@@ -56,12 +59,13 @@ def capture_display(display_id, output_path, max_width=2000):
             width = new_width
             height = new_height
     
-    # Save as PNG using CGImageDestination
-    from CoreFoundation import CFURLCreateWithFileSystemPath, kCFAllocatorDefault, kCFURLPOSIXPathStyle
+    # Save as JPEG using CGImageDestination
     url = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, output_path, kCFURLPOSIXPathStyle, False)
-    dest = Quartz.CGImageDestinationCreateWithURL(url, "public.png", 1, None)
+    dest = Quartz.CGImageDestinationCreateWithURL(url, "public.jpeg", 1, None)
     if dest:
-        Quartz.CGImageDestinationAddImage(dest, image, None)
+        # Set JPEG compression quality
+        props = {Quartz.kCGImageDestinationLossyCompressionQuality: quality}
+        Quartz.CGImageDestinationAddImage(dest, image, props)
         Quartz.CGImageDestinationFinalize(dest)
     
     return {"width": width, "height": height, "path": output_path}
@@ -69,7 +73,8 @@ def capture_display(display_id, output_path, max_width=2000):
 
 def main():
     output_dir = sys.argv[1] if len(sys.argv) > 1 else "/tmp/az-avatar-screenshots"
-    max_width = int(sys.argv[2]) if len(sys.argv) > 2 else 2000
+    max_width = int(sys.argv[2]) if len(sys.argv) > 2 else 1200
+    quality = float(sys.argv[3]) if len(sys.argv) > 3 else 0.7
     
     os.makedirs(output_dir, exist_ok=True)
     
@@ -78,8 +83,8 @@ def main():
     
     results = []
     for i, did in enumerate(display_ids):
-        output_path = os.path.join(output_dir, f"display-{i}.png")
-        info = capture_display(did, output_path, max_width)
+        output_path = os.path.join(output_dir, f"display-{i}.jpg")
+        info = capture_display(did, output_path, max_width, quality)
         if info:
             results.append(info)
     

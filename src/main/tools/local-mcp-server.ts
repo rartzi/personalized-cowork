@@ -2091,16 +2091,12 @@ export class LocalMcpServer {
     }
   }
   /**
-   * Take a screenshot of each display separately using macOS screencapture.
-   * Each display is captured at full Retina resolution, then resized to
-   * a readable width (~2000px) to keep base64 payload manageable.
-   * Returns multiple images so the LLM gets a clear view of each screen.
-   */
-  /**
    * Take a screenshot of each display using Python + macOS Core Graphics.
    * Only captures visible (on-screen) windows — no hidden windows behind others.
-   * Each display is captured at full Retina resolution, then resized to 2000px wide.
+   * Each display is captured at full Retina resolution, then resized to 1200px wide.
+   * Saved as JPEG (quality 0.7) to keep base64 payload under ~500KB per display.
    * Returns separate images per display for maximum clarity.
+   * Safety cap: images >800KB base64 are dropped to prevent oversized API requests.
    */
   private async takeScreenshot(): Promise<any> {
     try {
@@ -2110,7 +2106,8 @@ export class LocalMcpServer {
       const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
 
       // Use Python Core Graphics script for accurate visible-only capture
-      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 2000`);
+      // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
+      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`);
       const result = JSON.parse(stdout.trim());
 
       if (result.displays && result.displays.length > 0) {
@@ -2118,7 +2115,8 @@ export class LocalMcpServer {
           try {
             const imageBuffer = await fs.readFile(display.path);
             const base64 = imageBuffer.toString('base64');
-            images.push(`data:image/png;base64,${base64}`);
+            const mimeType = display.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+            images.push(`data:${mimeType};base64,${base64}`);
             // Clean up
             await fs.unlink(display.path).catch(() => {});
           } catch {
@@ -2127,29 +2125,48 @@ export class LocalMcpServer {
         }
       }
 
-      // Fallback: if Python script failed, use screencapture
+      // Fallback: if Python script failed, use screencapture with JPEG
       if (images.length === 0) {
         await fs.mkdir(tmpDir, { recursive: true });
-        const tmpPath = `${tmpDir}/fallback.png`;
-        await execAsync(`screencapture -x "${tmpPath}"`);
+        const tmpPath = `${tmpDir}/fallback.jpg`;
+        // -x = no sound, -t jpg = JPEG format
+        await execAsync(`screencapture -x -t jpg "${tmpPath}"`);
         const imageBuffer = await fs.readFile(tmpPath);
         const base64 = imageBuffer.toString('base64');
-        images.push(`data:image/png;base64,${base64}`);
+        images.push(`data:image/jpeg;base64,${base64}`);
         await fs.unlink(tmpPath).catch(() => {});
       }
 
+      // Safety: cap total base64 size to prevent oversized API requests
+      // Each image data URL should be under ~800KB; skip any that are too large
+      const MAX_IMAGE_SIZE = 800_000; // ~800KB per image
+      const safeImages = images.filter(img => {
+        if (img.length > MAX_IMAGE_SIZE) {
+          console.warn(`[Screenshot] Skipping oversized image (${(img.length / 1024).toFixed(0)}KB > ${(MAX_IMAGE_SIZE / 1024).toFixed(0)}KB limit)`);
+          return false;
+        }
+        return true;
+      });
+
+      if (safeImages.length === 0) {
+        return {
+          __image: false,
+          text: 'Screenshot captured but image was too large to include. The screenshot was taken at the current screen resolution.',
+        };
+      }
+
       // Return multiple images
-      if (images.length === 1) {
+      if (safeImages.length === 1) {
         return {
           __image: true,
           text: 'Screenshot captured (1 display).',
-          imageDataUrl: images[0],
+          imageDataUrl: safeImages[0],
         };
       } else {
         return {
           __images: true,
-          text: `Screenshots captured (${images.length} displays).`,
-          imageDataUrls: images,
+          text: `Screenshots captured (${safeImages.length} displays).`,
+          imageDataUrls: safeImages,
         };
       }
     } catch (error) {
