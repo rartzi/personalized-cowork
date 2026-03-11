@@ -1,9 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { McpTool, StreamChunk as SharedStreamChunk, ToolExecutionStatus } from '../shared/tool-types';
 
+export interface ImageAttachment {
+  id: string;
+  dataUrl: string;
+  mimeType: string;
+  name?: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  images?: ImageAttachment[];
 }
 
 export type StreamChunk = SharedStreamChunk;
@@ -44,12 +52,7 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('refresh-tools');
   },
 
-  // MCP Marketplace
-  fetchMarketplace: (cursor?: string, search?: string): Promise<{ success: boolean; data?: any; error?: string }> => {
-    return ipcRenderer.invoke('fetch-marketplace', cursor, search);
-  },
-
-  // Editor operations
+    // Editor operations
   onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
     ipcRenderer.on('editor-set-content', handler);

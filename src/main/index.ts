@@ -681,29 +681,6 @@ function setupIpcHandlers() {
     return toolDiscovery.discoverTools();
   });
 
-  // Fetch MCP marketplace servers from the official registry
-  ipcMain.handle('fetch-marketplace', async (_event, cursor?: string, search?: string) => {
-    try {
-      let url = 'https://registry.modelcontextprotocol.io/v0/servers';
-      const params: string[] = [];
-      if (cursor) params.push(`cursor=${encodeURIComponent(cursor)}`);
-      if (search) params.push(`q=${encodeURIComponent(search)}`);
-      if (params.length > 0) url += '?' + params.join('&');
-
-      console.log(`Fetching MCP marketplace: ${url}`);
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error(`Registry API returned ${response.status}`);
-      }
-      const data = await response.json();
-      return { success: true, data };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      console.error('Marketplace fetch error:', message);
-      return { success: false, error: message };
-    }
-  });
-
   // Conversation persistence (short-term memory)
   const conversationPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
 

@@ -66,7 +66,6 @@ declare global {
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
-      fetchMarketplace: (cursor?: string, search?: string) => Promise<{ success: boolean; data?: any; error?: string }>;
       onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => () => void;
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
@@ -76,33 +75,6 @@ declare global {
       clearConversation: () => Promise<{ success: boolean; error?: string }>;
     };
   }
-}
-
-interface MarketplaceServer {
-  server: {
-    name: string;
-    description: string;
-    title?: string;
-    version: string;
-    websiteUrl?: string;
-    repository?: { url?: string; source?: string };
-    icons?: Array<{ src: string; mimeType?: string; sizes?: string[] }>;
-    remotes?: Array<{ type: string; url: string }>;
-    packages?: Array<{
-      registryType: string;
-      identifier: string;
-      version?: string;
-      transport?: { type: string };
-      environmentVariables?: Array<{ name: string; description: string; isRequired?: boolean; isSecret?: boolean }>;
-    }>;
-  };
-  _meta?: {
-    'io.modelcontextprotocol.registry/official'?: {
-      status: string;
-      publishedAt: string;
-      isLatest?: boolean;
-    };
-  };
 }
 
 function App() {
@@ -128,16 +100,6 @@ function App() {
 
   // Skills modal state
   const [showSkills, setShowSkills] = useState(false);
-
-  // MCP Marketplace state
-  const [showMarketplace, setShowMarketplace] = useState(false);
-  const [marketplaceServers, setMarketplaceServers] = useState<MarketplaceServer[]>([]);
-  const [marketplaceLoading, setMarketplaceLoading] = useState(false);
-  const [marketplaceError, setMarketplaceError] = useState<string | null>(null);
-  const [marketplaceSearch, setMarketplaceSearch] = useState('');
-  const [marketplaceNextCursor, setMarketplaceNextCursor] = useState<string | null>(null);
-  const [marketplaceSearchInput, setMarketplaceSearchInput] = useState('');
-  const [selectedServer, setSelectedServer] = useState<MarketplaceServer | null>(null);
 
   // Image attachments state
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
@@ -169,59 +131,6 @@ function App() {
       console.error('Failed to restore conversation:', err);
     });
   }, []);
-
-  // Fetch marketplace servers
-  const fetchMarketplaceData = useCallback(async () => {
-    setMarketplaceLoading(true);
-    setMarketplaceError(null);
-    try {
-      const result = await window.api.fetchMarketplace(undefined, marketplaceSearch || undefined);
-      if (result.success && result.data) {
-        // Deduplicate: keep only the latest version of each server (by name)
-        const serversRaw: MarketplaceServer[] = result.data.servers || [];
-        const latestMap = new Map<string, MarketplaceServer>();
-        for (const s of serversRaw) {
-          const name = s.server.name;
-          const existing = latestMap.get(name);
-          if (!existing) {
-            latestMap.set(name, s);
-          } else {
-            // Prefer isLatest, otherwise higher version
-            const isLatest = s._meta?.['io.modelcontextprotocol.registry/official']?.isLatest;
-            if (isLatest) {
-              latestMap.set(name, s);
-            }
-          }
-        }
-        setMarketplaceServers(Array.from(latestMap.values()));
-        setMarketplaceNextCursor(result.data.next_cursor || null);
-      } else {
-        setMarketplaceError(result.error || 'Failed to fetch marketplace');
-      }
-    } catch (err) {
-      setMarketplaceError(err instanceof Error ? err.message : 'Unknown error');
-    } finally {
-      setMarketplaceLoading(false);
-    }
-  }, [marketplaceSearch]);
-
-  // Fetch marketplace when modal opens
-  useEffect(() => {
-    if (showMarketplace && marketplaceServers.length === 0) {
-      fetchMarketplaceData();
-    }
-  }, [showMarketplace]);
-
-  // Filter servers client-side based on search input
-  const filteredServers = marketplaceServers.filter(s => {
-    if (!marketplaceSearchInput) return true;
-    const q = marketplaceSearchInput.toLowerCase();
-    return (
-      s.server.name.toLowerCase().includes(q) ||
-      s.server.description?.toLowerCase().includes(q) ||
-      s.server.title?.toLowerCase().includes(q)
-    );
-  });
 
   // Save tool execution visibility preference
   useEffect(() => {
@@ -505,13 +414,7 @@ function App() {
           >
             ⚡ Skills
           </button>
-          <button
-            className="tools-button marketplace-button"
-            onClick={() => setShowMarketplace(true)}
-            title="Browse MCP Marketplace"
-          >
-            🛒 MCP Servers
-          </button>
+
         </div>
       </header>
 
@@ -637,238 +540,6 @@ function App() {
         </div>
       )}
 
-      {showMarketplace && (
-        <div className="modal-overlay marketplace-overlay" onClick={() => { setShowMarketplace(false); setSelectedServer(null); }}>
-          <div className="modal-content marketplace-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header marketplace-modal-header">
-              <h2>🛒 MCP Marketplace</h2>
-              <button className="modal-close" onClick={() => { setShowMarketplace(false); setSelectedServer(null); }}>
-                ✕
-              </button>
-            </div>
-
-            {/* Search bar */}
-            <div className="marketplace-search">
-              <input
-                type="text"
-                className="marketplace-search-input"
-                value={marketplaceSearchInput}
-                onChange={(e) => setMarketplaceSearchInput(e.target.value)}
-                placeholder="Search MCP servers..."
-                autoFocus
-              />
-              {marketplaceSearchInput && (
-                <button className="marketplace-search-clear" onClick={() => setMarketplaceSearchInput('')}>
-                  ✕
-                </button>
-              )}
-            </div>
-
-            <div className="marketplace-body">
-              {/* Server list / grid */}
-              <div className={`marketplace-grid-container ${selectedServer ? 'with-detail' : ''}`}>
-                {marketplaceLoading ? (
-                  <div className="marketplace-loading">
-                    <div className="marketplace-spinner" />
-                    <p>Loading MCP servers...</p>
-                  </div>
-                ) : marketplaceError ? (
-                  <div className="marketplace-error">
-                    <p>❌ {marketplaceError}</p>
-                    <button className="marketplace-retry" onClick={fetchMarketplaceData}>Retry</button>
-                  </div>
-                ) : filteredServers.length === 0 ? (
-                  <div className="marketplace-empty">
-                    <p>No servers found{marketplaceSearchInput ? ` for "${marketplaceSearchInput}"` : ''}</p>
-                  </div>
-                ) : (
-                  <div className="marketplace-grid">
-                    {filteredServers.map((s, idx) => {
-                      const icon = s.server.icons?.[0]?.src;
-                      const displayName = s.server.title || s.server.name.split('/').pop() || s.server.name;
-                      const hasRemote = s.server.remotes && s.server.remotes.length > 0;
-                      const hasPackage = s.server.packages && s.server.packages.length > 0;
-
-                      return (
-                        <div
-                          key={`${s.server.name}-${idx}`}
-                          className={`marketplace-card ${selectedServer?.server.name === s.server.name ? 'selected' : ''}`}
-                          onClick={() => setSelectedServer(s)}
-                        >
-                          <div className="marketplace-card-header">
-                            {icon ? (
-                              <img src={icon} alt="" className="marketplace-card-icon" onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }} />
-                            ) : (
-                              <div className="marketplace-card-icon-placeholder">🔌</div>
-                            )}
-                            <div className="marketplace-card-title-group">
-                              <h3 className="marketplace-card-title">{displayName}</h3>
-                              <span className="marketplace-card-name">{s.server.name}</span>
-                            </div>
-                          </div>
-                          <p className="marketplace-card-desc">{s.server.description}</p>
-                          <div className="marketplace-card-tags">
-                            <span className="marketplace-tag version">v{s.server.version}</span>
-                            {hasRemote && <span className="marketplace-tag remote">Remote</span>}
-                            {hasPackage && <span className="marketplace-tag package">Package</span>}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                <div className="marketplace-count">
-                  {!marketplaceLoading && !marketplaceError && (
-                    <span>{filteredServers.length} server{filteredServers.length !== 1 ? 's' : ''}</span>
-                  )}
-                </div>
-              </div>
-
-              {/* Detail panel */}
-              {selectedServer && (
-                <div className="marketplace-detail">
-                  <div className="marketplace-detail-header">
-                    <button className="marketplace-detail-back" onClick={() => setSelectedServer(null)}>
-                      ← Back
-                    </button>
-                    <h3>{selectedServer.server.title || selectedServer.server.name}</h3>
-                  </div>
-
-                  <div className="marketplace-detail-body">
-                    <div className="marketplace-detail-meta">
-                      <span className="marketplace-tag version">v{selectedServer.server.version}</span>
-                      {selectedServer.server.websiteUrl && (
-                        <a href={selectedServer.server.websiteUrl} target="_blank" rel="noopener noreferrer" className="marketplace-link">
-                          🌐 Website
-                        </a>
-                      )}
-                      {selectedServer.server.repository?.url && (
-                        <a href={selectedServer.server.repository.url} target="_blank" rel="noopener noreferrer" className="marketplace-link">
-                          📦 Repository
-                        </a>
-                      )}
-                    </div>
-
-                    <div className="marketplace-detail-section">
-                      <h4>Description</h4>
-                      <p>{selectedServer.server.description}</p>
-                    </div>
-
-                    {/* Remote connection info */}
-                    {selectedServer.server.remotes && selectedServer.server.remotes.length > 0 && (
-                      <div className="marketplace-detail-section">
-                        <h4>🌐 Remote Connection</h4>
-                        {selectedServer.server.remotes.map((remote, i) => (
-                          <div key={i} className="marketplace-detail-block">
-                            <div className="marketplace-detail-row">
-                              <span className="marketplace-detail-label">Type:</span>
-                              <code>{remote.type}</code>
-                            </div>
-                            <div className="marketplace-detail-row">
-                              <span className="marketplace-detail-label">URL:</span>
-                              <code className="marketplace-detail-url">{remote.url}</code>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Package / install info */}
-                    {selectedServer.server.packages && selectedServer.server.packages.length > 0 && (
-                      <div className="marketplace-detail-section">
-                        <h4>📦 Packages</h4>
-                        {selectedServer.server.packages.map((pkg, i) => (
-                          <div key={i} className="marketplace-detail-block">
-                            <div className="marketplace-detail-row">
-                              <span className="marketplace-detail-label">Registry:</span>
-                              <code>{pkg.registryType}</code>
-                            </div>
-                            <div className="marketplace-detail-row">
-                              <span className="marketplace-detail-label">Package:</span>
-                              <code>{pkg.identifier}</code>
-                            </div>
-                            {pkg.transport && (
-                              <div className="marketplace-detail-row">
-                                <span className="marketplace-detail-label">Transport:</span>
-                                <code>{pkg.transport.type}</code>
-                              </div>
-                            )}
-                            {pkg.environmentVariables && pkg.environmentVariables.length > 0 && (
-                              <div className="marketplace-detail-envvars">
-                                <h5>Environment Variables</h5>
-                                {pkg.environmentVariables.map((env, j) => (
-                                  <div key={j} className="marketplace-envvar">
-                                    <div className="marketplace-envvar-header">
-                                      <code className="marketplace-envvar-name">{env.name}</code>
-                                      {env.isRequired && <span className="marketplace-tag required">Required</span>}
-                                      {env.isSecret && <span className="marketplace-tag secret">Secret</span>}
-                                    </div>
-                                    {env.description && <p className="marketplace-envvar-desc">{env.description}</p>}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Config snippet */}
-                    <div className="marketplace-detail-section">
-                      <h4>⚙️ Configuration Snippet</h4>
-                      <p className="marketplace-config-hint">Add to your MCP client config (e.g. Claude Desktop, Cursor):</p>
-                      <pre className="marketplace-config-code">
-{(() => {
-  const srv = selectedServer.server;
-  if (srv.remotes && srv.remotes.length > 0) {
-    const remote = srv.remotes[0];
-    return JSON.stringify({
-      mcpServers: {
-        [srv.name.split('/').pop() || srv.name]: {
-          url: remote.url,
-        }
-      }
-    }, null, 2);
-  } else if (srv.packages && srv.packages.length > 0) {
-    const pkg = srv.packages[0];
-    const envVars: Record<string, string> = {};
-    pkg.environmentVariables?.forEach(ev => {
-      envVars[ev.name] = `<${ev.description || 'your-value'}>`;
-    });
-    if (pkg.registryType === 'npm') {
-      return JSON.stringify({
-        mcpServers: {
-          [srv.name.split('/').pop() || srv.name]: {
-            command: 'npx',
-            args: ['-y', pkg.identifier],
-            ...(Object.keys(envVars).length > 0 ? { env: envVars } : {}),
-          }
-        }
-      }, null, 2);
-    } else if (pkg.registryType === 'pip' || pkg.registryType === 'pypi') {
-      return JSON.stringify({
-        mcpServers: {
-          [srv.name.split('/').pop() || srv.name]: {
-            command: 'uvx',
-            args: [pkg.identifier],
-            ...(Object.keys(envVars).length > 0 ? { env: envVars } : {}),
-          }
-        }
-      }, null, 2);
-    }
-    return JSON.stringify({ registryType: pkg.registryType, identifier: pkg.identifier }, null, 2);
-  }
-  return '// No connection info available';
-})()}
-                      </pre>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
         <div className="chat-container" ref={chatContainerRef}>
@@ -877,10 +548,10 @@ function App() {
             <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
             <h2>Welcome to AZ-Avatar</h2>
             <p className="tagline">
-              Talk to your AZ-Avatar and make things done.
+              Talk to your agentic avatar and make things done.
             </p>
             <span className="welcome-credit">
-              Developed by Aleix Puig — AI Enterprise Architecture
+              Developed by Aleix Puig and Claude — AI Enterprise Architecture
             </span>
           </div>
         ) : (
@@ -888,7 +559,7 @@ function App() {
             {messages.map((message, index) => (
               <div key={index} className={`message ${message.role}`}>
                 <span className="message-role">
-                  {message.role === 'user' ? 'You' : 'Enterprise'}
+                  {message.role === 'user' ? 'You' : 'AZ-Avatar'}
                 </span>
                 <div className="message-content">
                   {message.images && message.images.length > 0 && (
@@ -912,7 +583,7 @@ function App() {
             ))}
             {streamingContent && (
               <div className="message assistant">
-                <span className="message-role">Enterprise</span>
+                <span className="message-role">AZ-Avatar</span>
                 <div className="message-content">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {streamingContent}
