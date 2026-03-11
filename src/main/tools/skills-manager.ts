@@ -82,32 +82,56 @@ export class SkillsManager {
 
   // ─── Discovery ──────────────────────────────────────────────────────────
 
+  /**
+   * Recursively find all SKILL.md files under a directory.
+   * Supports organized subdirectories like personal/, external/, enterprise/.
+   */
+  private findSkillFiles(dir: string): { skillMdPath: string; dirPath: string }[] {
+    const results: { skillMdPath: string; dirPath: string }[] = [];
+    if (!fs.existsSync(dir)) return results;
+
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+
+      const entryPath = path.join(dir, entry.name);
+      const skillMdPath = path.join(entryPath, 'SKILL.md');
+
+      if (fs.existsSync(skillMdPath)) {
+        // This directory IS a skill (contains SKILL.md)
+        results.push({ skillMdPath, dirPath: entryPath });
+      } else {
+        // This directory might be an organizational folder (personal/, external/, etc.)
+        // Recurse one more level
+        results.push(...this.findSkillFiles(entryPath));
+      }
+    }
+    return results;
+  }
+
   discoverSkills(): SkillDefinition[] {
     this.skillCache.clear();
     const skills: SkillDefinition[] = [];
 
-    // Scan local skills directory
-    if (fs.existsSync(this.localSkillsDir)) {
-      const entries = fs.readdirSync(this.localSkillsDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (entry.isDirectory()) {
-          const skillMdPath = path.join(this.localSkillsDir, entry.name, 'SKILL.md');
-          if (fs.existsSync(skillMdPath)) {
-            const content = fs.readFileSync(skillMdPath, 'utf-8');
-            const parsed = this.parseSkillMd(content);
-            if (parsed) {
-              const skill: SkillDefinition = {
-                frontmatter: parsed.frontmatter,
-                body: parsed.body,
-                filePath: skillMdPath,
-                dirPath: path.join(this.localSkillsDir, entry.name),
-                source: 'local',
-              };
-              skills.push(skill);
-              this.skillCache.set(parsed.frontmatter.name, skill);
-            }
-          }
+    // Recursively scan local skills directory (supports subdirectories)
+    const skillFiles = this.findSkillFiles(this.localSkillsDir);
+    for (const { skillMdPath, dirPath } of skillFiles) {
+      try {
+        const content = fs.readFileSync(skillMdPath, 'utf-8');
+        const parsed = this.parseSkillMd(content);
+        if (parsed) {
+          const skill: SkillDefinition = {
+            frontmatter: parsed.frontmatter,
+            body: parsed.body,
+            filePath: skillMdPath,
+            dirPath,
+            source: 'local',
+          };
+          skills.push(skill);
+          this.skillCache.set(parsed.frontmatter.name, skill);
         }
+      } catch {
+        // Skip unreadable files
       }
     }
 
