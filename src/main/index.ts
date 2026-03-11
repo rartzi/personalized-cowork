@@ -466,8 +466,49 @@ async function chatStreamWithTools(
     const skillsManager = localMcpServer.getSkillsManager();
     const skillsCatalogXml = skillsManager.getCatalogXml();
     const skillsBlock = skillsCatalogXml
-      ? `\n\nYou have access to a skills system. Skills are reusable instruction sets that guide your behavior for specific tasks. Here is the catalog of available skills:\n\n${skillsCatalogXml}\n\nTo use a skill, call the skill_activate tool with the skill name. This will return full instructions to follow. You can also help users create new skills through conversation (interview them, then use skill_create).`
-      : '';
+      ? `\n\nYou have access to a skills system. Skills are reusable instruction sets that guide your behavior for specific tasks. Here is the catalog of available skills:\n\n${skillsCatalogXml}\n\n<skill_usage_instructions>
+To use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.
+Enterprise skills take precedence over local skills with the same name.
+</skill_usage_instructions>
+
+<skill_creation_instructions>
+When a user wants to create a new skill, follow this conversational workflow:
+1. INTERVIEW: Ask the user what the skill should do, when it should trigger, what the expected output looks like, and any guidelines or constraints. Ask follow-up questions to clarify scope. Be thorough but concise — 2-4 questions usually suffice.
+2. DRAFT: Based on the interview, compose a complete SKILL.md with YAML frontmatter (name, description, version, author, tags) and a Markdown body with sections like Instructions, Examples, and Guidelines.
+3. EDITOR REVIEW: Use set_editor_content to show the draft SKILL.md in the editor so the user can review and edit it. Tell the user to review it and let you know when ready.
+4. SAVE: When the user confirms (or after they edit in the editor), use get_editor_content to read the final version, then use skill_create to save it. If they edited in the editor, use that content.
+5. CONFIRM: Tell the user the skill is saved and immediately available. Offer to test it.
+
+SKILL.md format:
+\`\`\`
+---
+name: my-skill-name
+version: "1.0"
+description: Short description of what this skill does
+author: User
+tags: [tag1, tag2]
+---
+
+# Skill Title
+
+## Instructions
+Step-by-step instructions...
+
+## Examples
+- Example usage...
+
+## Guidelines
+- Guideline 1...
+\`\`\`
+</skill_creation_instructions>`
+      : `\n\n<skill_creation_instructions>
+You have access to a skills system. No skills are currently installed. When a user wants to create a new skill, follow this conversational workflow:
+1. INTERVIEW: Ask the user what the skill should do, when it should trigger, what the expected output looks like, and any guidelines or constraints.
+2. DRAFT: Compose a complete SKILL.md with YAML frontmatter (name, description, version, author, tags) and Markdown body (Instructions, Examples, Guidelines).
+3. EDITOR REVIEW: Use set_editor_content to show the draft SKILL.md in the editor so the user can review and edit it.
+4. SAVE: When the user confirms, use get_editor_content to read the final version, then use skill_create to save it.
+5. CONFIRM: Tell the user the skill is saved and available.
+</skill_creation_instructions>`;
 
     const systemMessage = {
       role: 'system' as const,

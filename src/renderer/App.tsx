@@ -474,6 +474,13 @@ function App() {
     }
   };
 
+  const startNewSkillCreation = () => {
+    setShowSkills(false);
+    setInput('I want to create a new skill');
+    // Focus the textarea so user can customize the message or just hit Enter
+    setTimeout(() => textareaRef.current?.focus(), 100);
+  };
+
   return (
     <div className="app">
       <header className="header">
@@ -642,6 +649,11 @@ function App() {
                 <h2>⚡ Skills</h2>
               </div>
               <div className="skills-header-right">
+                {skillView === 'list' && (
+                  <button className="skills-new-btn" onClick={startNewSkillCreation} title="Create new skill">
+                    ➕ New
+                  </button>
+                )}
                 <button className="skills-folder-btn" onClick={openSkillsDir} title="Open skills folder">
                   📂
                 </button>
@@ -664,9 +676,14 @@ function App() {
                       <span className="skills-empty-icon">📦</span>
                       <h3>No skills yet</h3>
                       <p>Create skills by chatting with me, or add SKILL.md files to the skills folder.</p>
-                      <button className="skills-open-folder-btn" onClick={openSkillsDir}>
-                        Open Skills Folder
-                      </button>
+                      <div className="skills-empty-actions">
+                        <button className="skills-create-btn" onClick={startNewSkillCreation}>
+                          ➕ Create a Skill
+                        </button>
+                        <button className="skills-open-folder-btn" onClick={openSkillsDir}>
+                          Open Skills Folder
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="skills-list">
