@@ -10,6 +10,14 @@ interface ImageAttachment {
   name?: string;
 }
 
+
+interface FileAttachment {
+  id: string;
+  path: string;
+  name: string;
+}
+
+
 interface Message {
   role: 'user' | 'assistant';
   content: string;
@@ -112,6 +120,8 @@ function App() {
 
   // Image attachments state
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<FileAttachment[]>([]);
+
 
   // Fullscreen state (for header padding adjustment)
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -274,30 +284,48 @@ function App() {
 
 
 
-  // Image handling helpers
-  const addImageFromFile = useCallback((file: File) => {
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const attachment: ImageAttachment = {
-        id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        dataUrl,
-        mimeType: file.type,
-        name: file.name,
+  // File handling helpers
+  const addFile = useCallback((file: File) => {
+    if (file.type.startsWith('image/')) {
+      // Images: embed as base64 for vision
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const attachment: ImageAttachment = {
+          id: `img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          dataUrl,
+          mimeType: file.type,
+          name: file.name,
+        };
+        setPendingImages(prev => [...prev, attachment]);
       };
-      setPendingImages(prev => [...prev, attachment]);
-    };
-    reader.readAsDataURL(file);
+      reader.readAsDataURL(file);
+    } else {
+      // Non-image files: attach as file path reference
+      // Electron's File objects have a .path property with the full filesystem path
+      const filePath = (file as any).path as string;
+      if (filePath) {
+        const attachment: FileAttachment = {
+          id: `file-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          path: filePath,
+          name: file.name,
+        };
+        setPendingFiles(prev => [...prev, attachment]);
+      }
+    }
   }, []);
 
   const addImageFromClipboard = useCallback((item: DataTransferItem) => {
     const file = item.getAsFile();
-    if (file) addImageFromFile(file);
-  }, [addImageFromFile]);
+    if (file) addFile(file);
+  }, [addFile]);
 
   const removePendingImage = useCallback((id: string) => {
     setPendingImages(prev => prev.filter(img => img.id !== id));
+  }, []);
+
+  const removePendingFile = useCallback((id: string) => {
+    setPendingFiles(prev => prev.filter(f => f.id !== id));
   }, []);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
@@ -317,11 +345,9 @@ function App() {
     const files = e.dataTransfer?.files;
     if (!files) return;
     for (let i = 0; i < files.length; i++) {
-      if (files[i].type.startsWith('image/')) {
-        addImageFromFile(files[i]);
-      }
+      addFile(files[i]);
     }
-  }, [addImageFromFile]);
+  }, [addFile]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -329,11 +355,21 @@ function App() {
   }, []);
 
   const handleSubmit = useCallback(async () => {
-    if ((!input.trim() && pendingImages.length === 0) || isLoading) return;
+    if ((!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0) || isLoading) return;
+
+    // Build message content: prepend attached file paths so the LLM knows about them
+    let messageContent = input.trim();
+    if (pendingFiles.length > 0) {
+      const filePaths = pendingFiles.map(f => f.path).join('\n');
+      const filePrefix = pendingFiles.length === 1
+        ? `[Attached file: ${filePaths}]\n\n`
+        : `[Attached files:\n${filePaths}]\n\n`;
+      messageContent = filePrefix + messageContent;
+    }
 
     const userMessage: Message = {
       role: 'user',
-      content: input.trim(),
+      content: messageContent,
       images: pendingImages.length > 0 ? [...pendingImages] : undefined,
     };
     const newMessages = [...messages, userMessage];
@@ -341,6 +377,7 @@ function App() {
     setMessages(newMessages);
     setInput('');
     setPendingImages([]);
+    setPendingFiles([]);
     setError(null);
     setIsLoading(true);
     streamingContentRef.current = '';
@@ -369,12 +406,13 @@ function App() {
 
     // Use streaming
     window.api.chatStream(messagesToSend);
-  }, [input, isLoading, messages, pendingImages]);
+  }, [input, isLoading, messages, pendingImages, pendingFiles]);
 
   const handleNewChat = useCallback(() => {
     setMessages([]);
     setInput('');
     setPendingImages([]);
+    setPendingFiles([]);
     setError(null);
     setStreamingContent('');
     streamingContentRef.current = '';
@@ -904,11 +942,28 @@ function App() {
             ))}
           </div>
         )}
+        {pendingFiles.length > 0 && (
+          <div className="pending-files">
+            {pendingFiles.map(file => (
+              <div key={file.id} className="pending-file-chip">
+                <span className="pending-file-icon">📄</span>
+                <span className="pending-file-name" title={file.path}>{file.name}</span>
+                <button
+                  className="pending-file-remove"
+                  onClick={() => removePendingFile(file.id)}
+                  title="Remove file"
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="input-row">
           <button
             className="attach-button"
             onClick={() => fileInputRef.current?.click()}
-            title="Attach image"
+            title="Attach file"
             disabled={isLoading}
           >
             📎
@@ -916,14 +971,14 @@ function App() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="*/*"
             multiple
             style={{ display: 'none' }}
             onChange={(e) => {
               const files = e.target.files;
               if (files) {
                 for (let i = 0; i < files.length; i++) {
-                  addImageFromFile(files[i]);
+                  addFile(files[i]);
                 }
               }
               e.target.value = '';
@@ -935,7 +990,7 @@ function App() {
             onChange={handleInputChange}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            placeholder="Ask anything... (paste or drop images here)"
+            placeholder="Ask anything... (paste images or drop files here)"
             disabled={isLoading}
             rows={1}
           />
@@ -944,7 +999,7 @@ function App() {
               ■ Stop
             </button>
           ) : (
-            <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0}>
+            <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0}>
               Send
             </button>
           )}
