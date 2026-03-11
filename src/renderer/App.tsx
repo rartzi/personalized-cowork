@@ -137,9 +137,20 @@ function App() {
     localStorage.setItem('showToolExecutions', JSON.stringify(showToolExecutions));
   }, [showToolExecutions]);
 
-  // Auto-scroll to bottom when messages change
-  useEffect(() => {
+  // Track whether user is near the bottom of the chat
+  const isNearBottomRef = useRef(true);
+
+  const handleChatScroll = useCallback(() => {
     if (chatContainerRef.current) {
+      const { scrollTop, scrollHeight, clientHeight } = chatContainerRef.current;
+      // Consider "near bottom" if within 150px of the bottom
+      isNearBottomRef.current = scrollHeight - scrollTop - clientHeight < 150;
+    }
+  }, []);
+
+  // Auto-scroll to bottom only if user is already near the bottom
+  useEffect(() => {
+    if (chatContainerRef.current && isNearBottomRef.current) {
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
     }
   }, [messages, streamingContent]);
@@ -332,6 +343,9 @@ function App() {
         return msg;
       });
     }
+
+    // Reset scroll-to-bottom tracking since user just sent a message
+    isNearBottomRef.current = true;
 
     // Use streaming
     window.api.chatStream(messagesToSend);
@@ -542,7 +556,7 @@ function App() {
 
 
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
-        <div className="chat-container" ref={chatContainerRef}>
+        <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
             <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
