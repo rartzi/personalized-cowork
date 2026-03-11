@@ -366,21 +366,41 @@ function emergencyTrimConversation(messages: any[]): any[] {
     if (msg.role === 'tool' && typeof msg.content === 'string' && msg.content.length > 5000) {
       return { ...msg, content: msg.content.substring(0, 5000) + '\n... [aggressively truncated]' };
     }
-    // Also truncate oversized tool_calls arguments in assistant messages
+    // Fix oversized or invalid tool_calls arguments in assistant messages.
+    // CRITICAL: arguments MUST be valid JSON — the API gateway rejects requests
+    // where tool_calls[].function.arguments is not valid JSON.
+    // We cannot just truncate (that breaks JSON), so we replace with a valid placeholder.
     if (msg.role === 'assistant' && msg.tool_calls) {
-      const trimmedToolCalls = msg.tool_calls.map((tc: any) => {
-        if (tc.function?.arguments && tc.function.arguments.length > 2000) {
-          return {
-            ...tc,
-            function: {
-              ...tc.function,
-              arguments: tc.function.arguments.substring(0, 2000),
-            },
-          };
+      const fixedToolCalls = msg.tool_calls.map((tc: any) => {
+        if (tc.function?.arguments) {
+          // First check if arguments is valid JSON
+          try {
+            JSON.parse(tc.function.arguments);
+            // Valid JSON — check if it's too large
+            if (tc.function.arguments.length > 2000) {
+              return {
+                ...tc,
+                function: {
+                  ...tc.function,
+                  arguments: '{"_truncated": true}',
+                },
+              };
+            }
+            return tc;
+          } catch {
+            // Invalid JSON — replace with valid placeholder
+            return {
+              ...tc,
+              function: {
+                ...tc.function,
+                arguments: '{"_invalid_json": true}',
+              },
+            };
+          }
         }
         return tc;
       });
-      return { ...msg, tool_calls: trimmedToolCalls };
+      return { ...msg, tool_calls: fixedToolCalls };
     }
     return msg;
   });
@@ -579,6 +599,37 @@ If you intend to call multiple tools and there are no dependencies between the c
       // Sanitize all messages to prevent broken JSON serialization
       trimmedMessages = trimmedMessages.map(sanitizeMessage);
 
+      // CRITICAL: Ensure all tool_calls arguments are valid JSON strings.
+      // The API gateway REQUIRES arguments to be valid JSON.
+      // LLM streaming can produce broken JSON (truncated, malformed, etc.)
+      // and our trimming code must never break it further.
+      trimmedMessages = trimmedMessages.map(msg => {
+        if (msg.role === 'assistant' && msg.tool_calls) {
+          let needsFix = false;
+          const fixedToolCalls = msg.tool_calls.map((tc: any) => {
+            if (tc.function?.arguments) {
+              try {
+                JSON.parse(tc.function.arguments);
+                return tc; // Valid JSON, keep as-is
+              } catch {
+                needsFix = true;
+                console.warn(`Fixing invalid JSON in tool_calls arguments for ${tc.function?.name || 'unknown'} (${tc.function.arguments.length} chars)`);
+                return {
+                  ...tc,
+                  function: {
+                    ...tc.function,
+                    arguments: '{}',
+                  },
+                };
+              }
+            }
+            return tc;
+          });
+          return needsFix ? { ...msg, tool_calls: fixedToolCalls } : msg;
+        }
+        return msg;
+      });
+
       // Validate JSON before sending — catch serialization issues early
       const jsonError = validateMessagesJSON(trimmedMessages);
       if (jsonError) {
@@ -622,6 +673,20 @@ If you intend to call multiple tools and there are no dependencies between the c
       } catch (apiError) {
         const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
         console.error(`API call failed (iteration ${iteration}): ${apiErrMsg}`);
+
+        // Dump the payload to a file for debugging
+        try {
+          const dumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-${Date.now()}.json`);
+          const fullPayload = {
+            model: AZ_AI_MODEL,
+            messages: trimmedMessages,
+            tools: toolDefinitions,
+          };
+          fs.writeFileSync(dumpPath, JSON.stringify(fullPayload, null, 2));
+          console.log(`DEBUG: Payload dumped to ${dumpPath}`);
+        } catch (dumpErr) {
+          console.error('Failed to dump payload:', dumpErr);
+        }
 
         // Check if it's a JSON/size/request error that might be recoverable
         const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
