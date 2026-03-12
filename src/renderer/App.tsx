@@ -267,11 +267,25 @@ function EditorWindow() {
     // Listen for set content commands (LLM tool calls)
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
       setTabs(prev => {
+        const currentActiveId = activeTabIdRef.current || prev[0]?.id;
+        const isUntitled = !data.title || data.title === 'Untitled';
+        
+        if (isUntitled && currentActiveId) {
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content } : t);
+        }
+        
         const existing = prev.find(t => t.title === data.title);
         if (existing) {
+          setActiveTabId(existing.id);
           return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
         }
-        const newTab = createTab(data.title, data.content);
+        
+        const activeTab = prev.find(t => t.id === currentActiveId);
+        if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title } : t);
+        }
+        
+        const newTab = createTab(data.title || 'Untitled', data.content);
         setActiveTabId(newTab.id);
         return [...prev, newTab];
       });
@@ -522,14 +536,32 @@ function App() {
   useEffect(() => {
     // Listen for set content commands from main process
     // Routes by title: finds existing tab with same title, or creates a new one
+    // If title is empty/Untitled, updates the currently active tab
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
       setEditorTabs(prev => {
+        const currentActiveId = activeTabIdRef.current || prev[0]?.id;
+        const isUntitled = !data.title || data.title === 'Untitled';
+        
+        // If title is "Untitled" or empty, update the active tab in-place
+        if (isUntitled && currentActiveId) {
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content } : t);
+        }
+        
+        // Look for existing tab with the same title
         const existing = prev.find(t => t.title === data.title);
         if (existing) {
           // Update existing tab and activate it
           setActiveTabId(existing.id);
           return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
         }
+        
+        // No match — check if the active tab is untitled, and if so, update it with the new title + content
+        const activeTab = prev.find(t => t.id === currentActiveId);
+        if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
+          // Reuse the empty untitled active tab
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title } : t);
+        }
+        
         // Create new tab
         const newTab = createTab(data.title || 'Untitled', data.content);
         setActiveTabId(newTab.id);
