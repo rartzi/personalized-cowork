@@ -808,7 +808,7 @@ export class LocalMcpServer {
       // Text-to-speech tool
       {
         name: 'speak',
-        description: 'Speak text aloud using text-to-speech. Use this to narrate or present information verbally. Speaks asynchronously (does not block). Use for demos, presentations, or when the user asks you to speak.',
+        description: 'Speak text aloud using text-to-speech. Use this to narrate or present information verbally. BLOCKS until speech finishes, so call once per response with a concise summary. Use for demos, presentations, or when the user asks you to speak.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -2515,14 +2515,19 @@ export class LocalMcpServer {
     // Sanitize text for shell: escape single quotes
     const sanitizedText = text.replace(/'/g, "'\\''" );
 
-    // Fire and forget: don't block the agent while speaking
+    // Wait for speech to complete before returning (prevents overlapping speech)
     const cmd = `say -v "${selectedVoice}" -r ${selectedRate} '${sanitizedText}'`;
-    execAsync(cmd).catch((err) => {
-      console.error(`[Speak] Error: ${err.message}`);
-    });
+    try {
+      await execAsync(cmd);
+    } catch (err: any) {
+      // say returns error when killed (by next speak call), that's OK
+      if (!err.killed && err.code !== null) {
+        console.error(`[Speak] Error: ${err.message}`);
+      }
+    }
 
     return {
-      text: `Speaking: "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"`,
+      text: `Spoke: "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"`,
     };
   }
 
