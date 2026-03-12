@@ -993,7 +993,7 @@ function App() {
             onClick={() => setVoiceMode(v => !v)}
             title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
           >
-            {voiceMode ? '🔊' : '🔇'}
+            {voiceMode ? '🔊 Voice ON' : '🔇 Voice'}
           </button>
 
         </div>
