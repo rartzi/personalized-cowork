@@ -988,6 +988,14 @@ function App() {
           >
             {showToolExecutions ? '👁️' : '👁️‍🗨️'} Show tool calls
           </button>
+          <button
+            className={`tools-button voice-mode-button${voiceMode ? ' active' : ''}`}
+            onClick={() => setVoiceMode(v => !v)}
+            title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
+          >
+            {voiceMode ? '🔊' : '🔇'}
+          </button>
+
         </div>
         <div className="header-info">
           {config && (
@@ -1008,13 +1016,6 @@ function App() {
             title="View Skills"
           >
             ⚡ Skills
-          </button>
-          <button
-            className={`tools-button voice-mode-button${voiceMode ? ' active' : ''}`}
-            onClick={() => setVoiceMode(v => !v)}
-            title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
-          >
-            {voiceMode ? '🔊' : '🔇'}
           </button>
 
           {availableTools.length > 0 && (
