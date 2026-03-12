@@ -2497,16 +2497,25 @@ export class LocalMcpServer {
   }
 
   /**
-   * Speak text aloud using macOS `say` command (text-to-speech)
+  /**
+   * Speak text aloud using macOS say command (text-to-speech).
+   * Kills any currently speaking process first to prevent overlapping speech.
    */
   private async speak(text: string, voice?: string, rate?: number): Promise<any> {
     const selectedVoice = voice || 'Daniel';
     const selectedRate = rate || 175;
 
-    // Sanitize text for shell: escape single quotes
-    const sanitizedText = text.replace(/'/g, "'\\''");
+    // Kill any currently speaking process first to prevent overlapping speech
+    try {
+      await execAsync('killall say 2>/dev/null || true');
+    } catch {
+      // Ignore if no say process running
+    }
 
-    // Fire and forget — don't block the agent while speaking
+    // Sanitize text for shell: escape single quotes
+    const sanitizedText = text.replace(/'/g, "'\\''" );
+
+    // Fire and forget: don't block the agent while speaking
     const cmd = `say -v "${selectedVoice}" -r ${selectedRate} '${sanitizedText}'`;
     execAsync(cmd).catch((err) => {
       console.error(`[Speak] Error: ${err.message}`);
