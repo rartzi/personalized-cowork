@@ -11,6 +11,7 @@ import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 dotenv.config();
 
 let mainWindow: BrowserWindow | null = null;
+let editorWindow: BrowserWindow | null = null;
 
 // Gateway configuration - TrueFoundry only
 const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
@@ -1387,6 +1388,145 @@ function setupIpcHandlers() {
       const { shell } = require('electron');
       await shell.openPath(dir);
       return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  // Pop-out editor window
+  ipcMain.handle('editor-pop-out', async (_event, data: { content: string; title: string }) => {
+    try {
+      if (editorWindow && !editorWindow.isDestroyed()) {
+        editorWindow.focus();
+        return { success: true };
+      }
+
+      const mainBounds = mainWindow?.getBounds();
+      editorWindow = new BrowserWindow({
+        width: 800,
+        height: 700,
+        x: mainBounds ? mainBounds.x + mainBounds.width + 10 : undefined,
+        y: mainBounds ? mainBounds.y : undefined,
+        title: data.title || 'Editor',
+        webPreferences: {
+          preload: path.join(__dirname, 'preload.js'),
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+        // On macOS, use the same vibrancy/transparency if desired
+        titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+        backgroundColor: '#0d1117',
+      });
+
+      // Load the same renderer but with a query param to indicate editor-only mode
+      if (process.env.NODE_ENV === 'development') {
+        editorWindow.loadURL('http://localhost:5173?mode=editor');
+      } else {
+        editorWindow.loadFile(path.join(__dirname, '../renderer/index.html'), {
+          query: { mode: 'editor' },
+        });
+      }
+
+      // Once loaded, send the editor content
+      editorWindow.webContents.once('did-finish-load', () => {
+        editorWindow?.webContents.send('editor-set-content', {
+          content: data.content,
+          title: data.title || 'Untitled',
+        });
+      });
+
+      // Register this editor window with the local MCP server
+      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      localMcpServer.setEditorWindow(editorWindow);
+
+      // Sync content back to main window before the editor window closes
+      editorWindow.on('close', (event) => {
+        if (editorWindow && !editorWindow.isDestroyed()) {
+          // Prevent the default close so we can grab content first
+          event.preventDefault();
+          
+          editorWindow.webContents.executeJavaScript(`
+            (() => {
+              const textarea = document.querySelector('.editor-window-textarea');
+              const titleInput = document.querySelector('.editor-title-input');
+              return {
+                content: textarea ? textarea.value : '',
+                title: titleInput ? titleInput.value : 'Untitled'
+              };
+            })()
+          `).then((data) => {
+            if (data && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('editor-external-content-updated', {
+                content: data.content,
+                title: data.title,
+              });
+            }
+          }).catch(() => {
+            // Ignore errors
+          }).finally(() => {
+            // Now actually close by removing this listener and destroying
+            if (editorWindow && !editorWindow.isDestroyed()) {
+              editorWindow.removeAllListeners('close');
+              editorWindow.close();
+            }
+          });
+        }
+      });
+
+      editorWindow.on('closed', () => {
+        // Unregister from local MCP server
+        const localMcpServer = toolDiscovery.getLocalMcpServer();
+        localMcpServer.setEditorWindow(null);
+        editorWindow = null;
+        // Notify the main window that the editor has been popped back in
+        mainWindow?.webContents.send('editor-popped-in');
+      });
+
+      return { success: true };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('editor-pop-in', async () => {
+    try {
+      // Get current content from editor window before closing it
+      let content = '';
+      let title = 'Untitled';
+
+      if (editorWindow && !editorWindow.isDestroyed()) {
+        // Request content from editor window
+        const contentPromise = new Promise<{ content: string; title: string }>((resolve) => {
+          const timeout = setTimeout(() => {
+            resolve({ content: '', title: 'Untitled' });
+          }, 3000);
+
+          ipcMain.once('editor-content-response', (_event, data: { content: string; title: string }) => {
+            clearTimeout(timeout);
+            resolve(data);
+          });
+
+          editorWindow?.webContents.send('editor-get-content');
+        });
+
+        const data = await contentPromise;
+        content = data.content;
+        title = data.title;
+
+        // Unregister before closing
+        const localMcpServer = toolDiscovery.getLocalMcpServer();
+        localMcpServer.setEditorWindow(null);
+
+        // Close the editor window (remove listener first to prevent double-notification)
+        editorWindow.removeAllListeners('closed');
+        editorWindow.removeAllListeners('close');
+        editorWindow.close();
+        editorWindow = null;
+      }
+
+      return { success: true, content, title };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       return { success: false, error: msg };

@@ -118,6 +118,27 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('skills-open-dir');
   },
 
+  // Editor pop-out / pop-in
+  editorPopOut: (data: { content: string; title: string }): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('editor-pop-out', data);
+  },
+
+  editorPopIn: (): Promise<{ success: boolean; content?: string; title?: string; error?: string }> => {
+    return ipcRenderer.invoke('editor-pop-in');
+  },
+
+  onEditorPoppedIn: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('editor-popped-in', handler);
+    return () => ipcRenderer.removeListener('editor-popped-in', handler);
+  },
+
+  onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
+    ipcRenderer.on('editor-external-content-updated', handler);
+    return () => ipcRenderer.removeListener('editor-external-content-updated', handler);
+  },
+
   // Fullscreen change notification
   onFullscreenChange: (callback: (isFullscreen: boolean) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, isFullscreen: boolean) => callback(isFullscreen);

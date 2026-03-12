@@ -24,6 +24,7 @@ const execAsync = promisify(exec);
 export class LocalMcpServer {
   private sessionId: string;
   private mainWindow: BrowserWindow | null = null;
+  private editorWindow: BrowserWindow | null = null;
   private outlookTools: OutlookTools;
   private skillsManager: SkillsManager;
 
@@ -42,6 +43,22 @@ export class LocalMcpServer {
 
     // Pass the main window to Outlook tools for SSO auth popup
     this.outlookTools.setMainWindow(window);
+  }
+
+  setEditorWindow(window: BrowserWindow | null) {
+    this.editorWindow = window;
+  }
+
+  /**
+   * Get the window that currently holds the editor.
+   * If a pop-out editor window exists and is not destroyed, use it.
+   * Otherwise, fall back to the main window.
+   */
+  private getEditorTarget(): BrowserWindow | null {
+    if (this.editorWindow && !this.editorWindow.isDestroyed()) {
+      return this.editorWindow;
+    }
+    return this.mainWindow;
   }
 
   /**
@@ -964,22 +981,26 @@ export class LocalMcpServer {
   }
 
   private async setEditorContent(content: string, title?: string): Promise<string> {
-    if (!this.mainWindow) {
-      throw new Error('Main window not available');
+    const target = this.getEditorTarget();
+    if (!target) {
+      throw new Error('No editor window available');
     }
-    this.mainWindow.webContents.send('editor-set-content', {
+    target.webContents.send('editor-set-content', {
       content,
       title: title || 'Untitled',
     });
+    // Also notify main window to update its state if editor is popped out
+    if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {
+      this.mainWindow.webContents.send('editor-external-content-updated', { content, title: title || 'Untitled' });
+    }
     return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}`;
   }
 
   private async getEditorContent(): Promise<any> {
-    if (!this.mainWindow) {
-      throw new Error('Main window not available');
+    const target = this.getEditorTarget();
+    if (!target) {
+      throw new Error('No editor window available');
     }
-
-    const window = this.mainWindow;
 
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -1004,24 +1025,24 @@ export class LocalMcpServer {
         resolve(response);
       });
 
-      window.webContents.send('editor-get-content');
+      target.webContents.send('editor-get-content');
     });
   }
 
   private async appendEditorContent(content: string): Promise<string> {
-    if (!this.mainWindow) {
-      throw new Error('Main window not available');
+    const target = this.getEditorTarget();
+    if (!target) {
+      throw new Error('No editor window available');
     }
-    this.mainWindow.webContents.send('editor-append-content', { content });
+    target.webContents.send('editor-append-content', { content });
     return `Appended ${content.length} characters to editor`;
   }
 
   private async saveEditorToFile(filePath: string): Promise<string> {
-    if (!this.mainWindow) {
-      throw new Error('Main window not available');
+    const target = this.getEditorTarget();
+    if (!target) {
+      throw new Error('No editor window available');
     }
-
-    const window = this.mainWindow;
 
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -1043,7 +1064,7 @@ export class LocalMcpServer {
         }
       });
 
-      window.webContents.send('editor-get-content');
+      target.webContents.send('editor-get-content');
     });
   }
 

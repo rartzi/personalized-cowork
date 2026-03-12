@@ -1306,6 +1306,62 @@ body {
   font-style: italic;
 }
 
+/* Editor pop-out button */
+.editor-pop-out {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 1.1em;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+  line-height: 1;
+}
+
+.editor-pop-out:hover {
+  color: var(--text-primary);
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+/* Pop-out editor window styles */
+.editor-window {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+}
+
+.editor-window-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  padding-top: 38px; /* Extra top padding for macOS traffic lights */
+  border-bottom: 1px solid var(--border);
+  background-color: var(--bg-secondary);
+  -webkit-app-region: drag;
+}
+
+.editor-window-header .editor-title-input {
+  -webkit-app-region: no-drag;
+}
+
+.editor-window-header .editor-tabs {
+  -webkit-app-region: no-drag;
+}
+
+.editor-window-textarea {
+  flex: 1;
+  resize: none;
+}
+
+.editor-window-preview {
+  flex: 1;
+  overflow-y: auto;
+}
+
 /* ========== Skills Modal ========== */
 .skills-button {
   background-color: rgba(240, 171, 0, 0.15);
@@ -1666,4 +1722,3 @@ body {
 .skill-edit-textarea:focus {
   border-color: var(--az-gold);
 }
-

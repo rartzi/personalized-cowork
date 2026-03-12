@@ -84,11 +84,102 @@ declare global {
       clearConversation: () => Promise<{ success: boolean; error?: string }>;
       onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
       getFilePath: (file: File) => string;
+      editorPopOut: (data: { content: string; title: string }) => Promise<{ success: boolean; error?: string }>;
+      editorPopIn: () => Promise<{ success: boolean; content?: string; title?: string; error?: string }>;
+      onEditorPoppedIn: (callback: () => void) => () => void;
+      onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => () => void;
     };
   }
 }
 
+function EditorWindow() {
+  const [content, setContent] = useState('');
+  const [title, setTitle] = useState('Untitled');
+  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
+  const contentRef = useRef('');
+  const titleRef = useRef('Untitled');
+
+  useEffect(() => {
+    contentRef.current = content;
+    titleRef.current = title;
+  }, [content, title]);
+
+  useEffect(() => {
+    const unsubscribeSet = window.api.onEditorSetContent((data) => {
+      setContent(data.content);
+      setTitle(data.title);
+    });
+
+    const unsubscribeGet = window.api.onEditorGetContent(() => {
+      window.api.sendEditorContent(contentRef.current, titleRef.current);
+    });
+
+    const unsubscribeAppend = window.api.onEditorAppendContent((data) => {
+      setContent(prev => prev + data.content);
+    });
+
+    return () => {
+      unsubscribeSet();
+      unsubscribeGet();
+      unsubscribeAppend();
+    };
+  }, []);
+
+  return (
+    <div className="editor-window">
+      <div className="editor-window-header">
+        <input
+          type="text"
+          className="editor-title-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Document title..."
+        />
+        <div className="editor-tabs">
+          <button
+            className={`editor-tab ${tab === 'edit' ? 'active' : ''}`}
+            onClick={() => setTab('edit')}
+          >
+            Edit
+          </button>
+          <button
+            className={`editor-tab ${tab === 'preview' ? 'active' : ''}`}
+            onClick={() => setTab('preview')}
+          >
+            Preview
+          </button>
+        </div>
+      </div>
+      {tab === 'edit' ? (
+        <textarea
+          className="editor-textarea editor-window-textarea"
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder="Start typing or ask the assistant to create content here..."
+        />
+      ) : (
+        <div className="editor-preview editor-window-preview">
+          {content ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {content}
+            </ReactMarkdown>
+          ) : (
+            <p className="editor-preview-empty">Nothing to preview</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
+  // Check if this is a pop-out editor window
+  const isEditorMode = new URLSearchParams(window.location.search).get('mode') === 'editor';
+
+  if (isEditorMode) {
+    return <EditorWindow />;
+  }
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -109,6 +200,7 @@ function App() {
   const [editorContent, setEditorContent] = useState('');
   const [editorTitle, setEditorTitle] = useState('Untitled');
   const [editorTab, setEditorTab] = useState<'edit' | 'preview'>('edit');
+  const [editorPoppedOut, setEditorPoppedOut] = useState(false);
 
   // Skills modal state
   const [showSkills, setShowSkills] = useState(false);
@@ -269,10 +361,24 @@ function App() {
       setEditorVisible(true);
     });
 
+    // Listen for editor window being closed (popped back in)
+    const unsubscribePoppedIn = window.api.onEditorPoppedIn(() => {
+      setEditorPoppedOut(false);
+      setEditorVisible(true); // Restore inline editor when external window closes
+    });
+
+    // Keep main window state in sync when LLM updates content in popped-out editor
+    const unsubscribeExternalUpdate = window.api.onEditorExternalContentUpdated((data) => {
+      setEditorContent(data.content);
+      setEditorTitle(data.title);
+    });
+
     return () => {
       unsubscribeSet();
       unsubscribeGet();
       unsubscribeAppend();
+      unsubscribePoppedIn();
+      unsubscribeExternalUpdate();
     };
   }, []); // Empty deps - mount once
 
@@ -815,7 +921,6 @@ function App() {
         </div>
       )}
 
-
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (
@@ -925,6 +1030,22 @@ function App() {
                   Preview
                 </button>
               </div>
+              <button
+                className="editor-pop-out"
+                onClick={async () => {
+                  const result = await window.api.editorPopOut({
+                    content: editorContent,
+                    title: editorTitle,
+                  });
+                  if (result.success) {
+                    setEditorPoppedOut(true);
+                    setEditorVisible(false);
+                  }
+                }}
+                title="Pop out to separate window"
+              >
+                ⧉
+              </button>
               <button
                 className="editor-close"
                 onClick={() => setEditorVisible(false)}
