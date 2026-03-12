@@ -58,8 +58,8 @@ contextBridge.exposeInMainWorld('api', {
   },
 
     // Editor operations
-  onEditorSetContent: (callback: (data: { content: string; title: string }) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
+  onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string; tabIndex?: number }) => callback(data);
     ipcRenderer.on('editor-set-content', handler);
     return () => ipcRenderer.removeListener('editor-set-content', handler);
   },
@@ -76,8 +76,8 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('editor-append-content', handler);
   },
 
-  sendEditorContent: (content: string, title: string) => {
-    ipcRenderer.send('editor-content-response', { content, title });
+  sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => {
+    ipcRenderer.send('editor-content-response', { content, title, tabs, activeTabIndex });
   },
 
   // Conversation persistence (short-term memory)

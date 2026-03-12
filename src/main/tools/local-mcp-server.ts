@@ -165,13 +165,17 @@ export class LocalMcpServer {
               type: 'string',
               description: 'Title for the editor document (optional)',
             },
+            tabIndex: {
+              type: 'number',
+              description: 'Target a specific tab by index (0-based). If provided, updates that tab instead of creating a new one. Use get_editor_content to see available tabs and their indices.',
+            },
           },
           required: ['content'],
         },
       },
       {
         name: 'get_editor_content',
-        description: 'Get the current content and title from the artifact editor.',
+        description: 'Get the current content and title from the artifact editor. Returns active tab content plus a list of all tabs with their indices.',
         inputSchema: {
           type: 'object',
           properties: {},
@@ -823,7 +827,7 @@ export class LocalMcpServer {
       case 'get_file_info':
         return this.getFileInfo(args.path as string);
       case 'set_editor_content':
-        return this.setEditorContent(args.content as string, args.title as string | undefined);
+        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined);
       case 'get_editor_content':
         return this.getEditorContent();
       case 'append_editor_content':
@@ -980,7 +984,7 @@ export class LocalMcpServer {
     }
   }
 
-  private async setEditorContent(content: string, title?: string): Promise<string> {
+  private async setEditorContent(content: string, title?: string, tabIndex?: number): Promise<string> {
     const target = this.getEditorTarget();
     if (!target) {
       throw new Error('No editor window available');
@@ -988,12 +992,14 @@ export class LocalMcpServer {
     target.webContents.send('editor-set-content', {
       content,
       title: title || 'Untitled',
+      tabIndex: tabIndex !== undefined ? tabIndex : undefined,
     });
     // Also notify main window to update its state if editor is popped out
     if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {
       this.mainWindow.webContents.send('editor-external-content-updated', { content, title: title || 'Untitled' });
     }
-    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}`;
+    const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
+    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
   }
 
   private async getEditorContent(): Promise<any> {
@@ -1008,7 +1014,7 @@ export class LocalMcpServer {
         reject(new Error('Timeout waiting for editor content'));
       }, 5000);
 
-      ipcMain.once('editor-content-response', (_event, data: { content: string; title: string }) => {
+      ipcMain.once('editor-content-response', (_event, data: { content: string; title: string; tabs?: { index: number; title: string; contentLength: number }[]; activeTabIndex?: number }) => {
         clearTimeout(timeout);
         const maxContentLength = 3000;
         let content = data.content;
@@ -1016,12 +1022,16 @@ export class LocalMcpServer {
         if (truncated) {
           content = content.substring(0, maxContentLength);
         }
-        const response = {
+        const response: any = {
           title: data.title,
           contentLength: data.content.length,
           content: content,
-          truncated: truncated
+          truncated: truncated,
         };
+        if (data.tabs) {
+          response.tabs = data.tabs;
+          response.activeTabIndex = data.activeTabIndex;
+        }
         resolve(response);
       });
 
