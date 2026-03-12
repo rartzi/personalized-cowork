@@ -404,8 +404,13 @@ function App() {
 
   // Artifact editor state (multi-tab)
   const [editorVisible, setEditorVisible] = useState(false);
-  const [editorTabs, setEditorTabs] = useState<EditorTab[]>(() => [createTab()]);
-  const [activeTabId, setActiveTabId] = useState(() => '');
+  const [editorTabs, setEditorTabs] = useState<EditorTab[]>(() => {
+    const initial = createTab();
+    // Store initial ID so activeTabId can reference it
+    (window as any).__initialEditorTabId = initial.id;
+    return [initial];
+  });
+  const [activeTabId, setActiveTabId] = useState(() => (window as any).__initialEditorTabId || '');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
 
   // Skills modal state
@@ -432,6 +437,7 @@ function App() {
   const streamingContentRef = useRef('');
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
+  const pendingActiveTabIdRef = useRef<string | null>(null);
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -545,6 +551,15 @@ function App() {
   useEffect(() => {
     editorTabsRef.current = editorTabs;
     activeTabIdRef.current = activeTabId || (editorTabs[0]?.id ?? '');
+    // Check for pending active tab activation (set by IPC callbacks)
+    if (pendingActiveTabIdRef.current) {
+      const pendingId = pendingActiveTabIdRef.current;
+      pendingActiveTabIdRef.current = null;
+      // Only activate if the tab exists in current tabs
+      if (editorTabs.some(t => t.id === pendingId) && pendingId !== activeTabId) {
+        setActiveTabId(pendingId);
+      }
+    }
   }, [editorTabs, activeTabId]);
 
   // Handle editor IPC events (mount once)
@@ -559,7 +574,7 @@ function App() {
         // If tabIndex is specified, directly update that tab
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
           const targetTab = prev[data.tabIndex];
-          setActiveTabId(targetTab.id);
+          pendingActiveTabIdRef.current = targetTab.id;
           return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title } : t);
         }
         
@@ -574,11 +589,11 @@ function App() {
         const existing = prev.find(t => t.title === data.title);
         if (existing) {
           // Update existing tab and activate it
-          setActiveTabId(existing.id);
+          pendingActiveTabIdRef.current = existing.id;
           return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
         }
         
-        // No match — check if the active tab is untitled, and if so, update it with the new title + content
+        // No match — check if the active tab is untitled AND empty, reuse it
         const activeTab = prev.find(t => t.id === currentActiveId);
         if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
           // Reuse the empty untitled active tab
@@ -587,7 +602,7 @@ function App() {
         
         // Create new tab
         const newTab = createTab(data.title || 'Untitled', data.content);
-        setActiveTabId(newTab.id);
+        pendingActiveTabIdRef.current = newTab.id;
         return [...prev, newTab];
       });
       setEditorVisible(true);
