@@ -285,6 +285,21 @@ function truncateToolResult(result: string): string {
  * This is critical because tool results and LLM-generated arguments
  * can contain characters that break the API gateway's JSON parser.
  */
+/**
+ * Sanitize a tool name to match the API constraint: [a-zA-Z0-9_-]+
+ * The LLM streaming can sometimes produce corrupted tool names
+ * (e.g. 'git_diff" />' instead of 'git_diff') due to XML/streaming artifacts.
+ * This strips any invalid characters and returns only the valid portion.
+ */
+function sanitizeToolName(name: string): string {
+  if (typeof name !== 'string') return 'unknown';
+  // Extract only valid characters matching the API pattern [a-zA-Z0-9_-]+
+  const cleaned = name.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleaned) return 'unknown';
+  return cleaned;
+}
+
+
 function sanitizeString(str: string): string {
   if (typeof str !== 'string') return String(str);
   // Replace null bytes and other control characters that break JSON
@@ -371,13 +386,16 @@ function emergencyTrimConversation(messages: any[]): any[] {
     if (msg.role === 'tool' && typeof msg.content === 'string' && msg.content.length > 5000) {
       return { ...msg, content: msg.content.substring(0, 5000) + '\n... [aggressively truncated]' };
     }
-    // Fix oversized or invalid tool_calls arguments in assistant messages.
-    // CRITICAL: arguments MUST be valid JSON — the API gateway rejects requests
-    // where tool_calls[].function.arguments is not valid JSON.
-    // We cannot just truncate (that breaks JSON), so we replace with a valid placeholder.
+    // Fix oversized or invalid tool_calls in assistant messages.
+    // CRITICAL: Both name and arguments must be valid:
+    //   - name must match [a-zA-Z0-9_-]+
+    //   - arguments MUST be valid JSON
     if (msg.role === 'assistant' && msg.tool_calls) {
       const fixedToolCalls = msg.tool_calls.map((tc: any) => {
         if (tc.function) {
+          // Sanitize tool name
+          const safeName = sanitizeToolName(tc.function.name || '');
+
           const args = tc.function.arguments;
           // Empty string or missing arguments — replace with valid empty JSON object
           if (!args || args.trim() === '') {
@@ -385,6 +403,7 @@ function emergencyTrimConversation(messages: any[]): any[] {
               ...tc,
               function: {
                 ...tc.function,
+                name: safeName,
                 arguments: '{}',
               },
             };
@@ -398,17 +417,25 @@ function emergencyTrimConversation(messages: any[]): any[] {
                 ...tc,
                 function: {
                   ...tc.function,
+                  name: safeName,
                   arguments: '{"_truncated": true}',
                 },
               };
             }
-            return tc;
+            return {
+              ...tc,
+              function: {
+                ...tc.function,
+                name: safeName,
+              },
+            };
           } catch {
             // Invalid JSON — replace with valid placeholder
             return {
               ...tc,
               function: {
                 ...tc.function,
+                name: safeName,
                 arguments: '{"_invalid_json": true}',
               },
             };
@@ -634,42 +661,52 @@ If you intend to call multiple tools and there are no dependencies between the c
       // Sanitize all messages to prevent broken JSON serialization
       trimmedMessages = trimmedMessages.map(sanitizeMessage);
 
-      // CRITICAL: Ensure all tool_calls arguments are valid JSON strings.
-      // The API gateway REQUIRES arguments to be valid JSON.
-      // LLM streaming can produce broken JSON (truncated, malformed, etc.)
-      // and our trimming code must never break it further.
+      // CRITICAL: Ensure all tool_calls have valid names and valid JSON arguments.
+      // The API gateway REQUIRES:
+      //   - function.name matches [a-zA-Z0-9_-]+
+      //   - function.arguments is valid JSON
+      // LLM streaming can produce broken values (truncated, malformed, XML artifacts).
       trimmedMessages = trimmedMessages.map(msg => {
         if (msg.role === 'assistant' && msg.tool_calls) {
           let needsFix = false;
           const fixedToolCalls = msg.tool_calls.map((tc: any) => {
             if (tc.function) {
-              const args = tc.function.arguments;
-              // Empty string or missing — must be valid JSON
+              let fixedTc = tc;
+
+              // Sanitize tool name — must match [a-zA-Z0-9_-]+
+              const name = tc.function.name || '';
+              const safeName = sanitizeToolName(name);
+              if (safeName !== name) {
+                needsFix = true;
+                console.warn(`Fixing invalid tool name: "${name}" → "${safeName}"`);
+                fixedTc = {
+                  ...fixedTc,
+                  function: { ...fixedTc.function, name: safeName },
+                };
+              }
+
+              // Fix arguments — must be valid JSON
+              const args = fixedTc.function.arguments;
               if (!args || args.trim() === '') {
                 needsFix = true;
-                console.warn(`Fixing empty arguments for ${tc.function?.name || 'unknown'}`);
-                return {
-                  ...tc,
-                  function: {
-                    ...tc.function,
-                    arguments: '{}',
-                  },
+                console.warn(`Fixing empty arguments for ${safeName}`);
+                fixedTc = {
+                  ...fixedTc,
+                  function: { ...fixedTc.function, arguments: '{}' },
                 };
+              } else {
+                try {
+                  JSON.parse(args);
+                } catch {
+                  needsFix = true;
+                  console.warn(`Fixing invalid JSON in tool_calls arguments for ${safeName} (${args.length} chars)`);
+                  fixedTc = {
+                    ...fixedTc,
+                    function: { ...fixedTc.function, arguments: '{}' },
+                  };
+                }
               }
-              try {
-                JSON.parse(args);
-                return tc; // Valid JSON, keep as-is
-              } catch {
-                needsFix = true;
-                console.warn(`Fixing invalid JSON in tool_calls arguments for ${tc.function?.name || 'unknown'} (${args.length} chars)`);
-                return {
-                  ...tc,
-                  function: {
-                    ...tc.function,
-                    arguments: '{}',
-                  },
-                };
-              }
+              return fixedTc;
             }
             return tc;
           });
@@ -880,8 +917,8 @@ If you intend to call multiple tools and there are no dependencies between the c
             }
 
             if (toolCall.function?.name) {
-              accumulated.name = toolCall.function.name;
-              console.log(`  Tool name set: ${toolCall.function.name}`);
+              accumulated.name = sanitizeToolName(toolCall.function.name);
+              console.log(`  Tool name set: ${accumulated.name}${accumulated.name !== toolCall.function.name ? ` (sanitized from: ${toolCall.function.name})` : ''}`);
             }
             if (toolCall.function?.arguments) {
               accumulated.arguments += toolCall.function.arguments;
