@@ -1009,6 +1009,14 @@ function App() {
           >
             ⚡ Skills
           </button>
+          <button
+            className={`tools-button voice-mode-button${voiceMode ? ' active' : ''}`}
+            onClick={() => setVoiceMode(v => !v)}
+            title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
+          >
+            {voiceMode ? '🔊' : '🔇'}
+          </button>
+
           {availableTools.length > 0 && (
             <button
               className="tools-button"
@@ -1424,14 +1432,6 @@ function App() {
             disabled={isLoading}
           >
             📎
-          </button>
-          <button
-            className={`voice-mode-button${voiceMode ? ' active' : ''}`}
-            onClick={() => setVoiceMode(v => !v)}
-            title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
-            disabled={isLoading}
-          >
-            {voiceMode ? '🔊' : '🔇'}
           </button>
           <input
             ref={fileInputRef}

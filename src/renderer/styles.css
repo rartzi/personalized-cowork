@@ -348,39 +348,15 @@ body {
   cursor: not-allowed;
 }
 
-.voice-mode-button {
-  padding: 10px 12px;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 18px;
-  cursor: pointer;
-  transition: all 0.2s;
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.voice-mode-button:hover:not(:disabled) {
-  border-color: var(--az-purple);
-  color: var(--az-magenta);
-  background-color: rgba(131, 0, 81, 0.1);
-}
-
+/* Voice mode button in header — inherits .tools-button base */
 .voice-mode-button.active {
-  border-color: var(--az-gold);
-  color: var(--az-gold);
-  background-color: rgba(255, 209, 0, 0.1);
+  border-color: var(--az-gold) !important;
+  color: var(--az-gold) !important;
+  background-color: rgba(255, 209, 0, 0.15) !important;
 }
 
-.voice-mode-button.active:hover:not(:disabled) {
-  border-color: var(--az-gold);
-  background-color: rgba(255, 209, 0, 0.2);
-}
-
-.voice-mode-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.voice-mode-button.active:hover {
+  background-color: rgba(255, 209, 0, 0.25) !important;
 }
 
 .input-area textarea {
