@@ -805,6 +805,30 @@ export class LocalMcpServer {
         },
       },
 
+      // Text-to-speech tool
+      {
+        name: 'speak',
+        description: 'Speak text aloud using text-to-speech. Use this to narrate or present information verbally. Speaks asynchronously (does not block). Use for demos, presentations, or when the user asks you to speak.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            text: {
+              type: 'string',
+              description: 'Text to speak aloud',
+            },
+            voice: {
+              type: 'string',
+              description: 'Voice name (default: Daniel). Options: Daniel (British), Samantha (American), etc.',
+            },
+            rate: {
+              type: 'number',
+              description: 'Speech rate in words per minute (default: 175)',
+            },
+          },
+          required: ['text'],
+        },
+      },
+
       ...this.outlookTools.getToolDefinitions(),
     ];
   }
@@ -875,6 +899,8 @@ export class LocalMcpServer {
       // Screenshot
       case 'take_screenshot':
         return this.takeScreenshot();
+      case 'speak':
+        return this.speak(args.text as string, args.voice as string | undefined, args.rate as number | undefined);
 
       // Skills operations
       case 'skill_list':
@@ -2470,7 +2496,25 @@ export class LocalMcpServer {
     }
   }
 
+  /**
+   * Speak text aloud using macOS `say` command (text-to-speech)
+   */
+  private async speak(text: string, voice?: string, rate?: number): Promise<any> {
+    const selectedVoice = voice || 'Daniel';
+    const selectedRate = rate || 175;
 
+    // Sanitize text for shell: escape single quotes
+    const sanitizedText = text.replace(/'/g, "'\\''");
 
+    // Fire and forget — don't block the agent while speaking
+    const cmd = `say -v "${selectedVoice}" -r ${selectedRate} '${sanitizedText}'`;
+    execAsync(cmd).catch((err) => {
+      console.error(`[Speak] Error: ${err.message}`);
+    });
+
+    return {
+      text: `Speaking: "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"`,
+    };
+  }
 
 }

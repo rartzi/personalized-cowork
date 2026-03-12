@@ -28,8 +28,8 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // Streaming chat
-  chatStream: (messages: ChatMessage[]) => {
-    ipcRenderer.send('chat-stream', messages);
+  chatStream: (messages: ChatMessage[], options?: { voiceMode?: boolean }) => {
+    ipcRenderer.send('chat-stream', messages, options);
   },
 
   // Abort current streaming generation

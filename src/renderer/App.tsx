@@ -85,7 +85,7 @@ declare global {
   interface Window {
     api: {
       chat: (messages: Message[]) => Promise<{ success: boolean; content?: string; error?: string }>;
-      chatStream: (messages: Message[]) => void;
+      chatStream: (messages: Message[], options?: { voiceMode?: boolean }) => void;
       abortStream: () => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
@@ -396,6 +396,7 @@ function App() {
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
   const [showToolsModal, setShowToolsModal] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
   const [showToolExecutions, setShowToolExecutions] = useState(() => {
     // Load preference from localStorage, default to false
     const saved = localStorage.getItem('showToolExecutions');
@@ -802,8 +803,8 @@ function App() {
     isNearBottomRef.current = true;
 
     // Use streaming
-    window.api.chatStream(messagesToSend);
-  }, [input, isLoading, messages, pendingImages, pendingFiles]);
+    window.api.chatStream(messagesToSend, voiceMode ? { voiceMode: true } : undefined);
+  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode]);
 
   const handleNewChat = useCallback(() => {
     setMessages([]);
@@ -1423,6 +1424,14 @@ function App() {
             disabled={isLoading}
           >
             📎
+          </button>
+          <button
+            className={`voice-mode-button${voiceMode ? ' active' : ''}`}
+            onClick={() => setVoiceMode(v => !v)}
+            title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
+            disabled={isLoading}
+          >
+            {voiceMode ? '🔊' : '🔇'}
           </button>
           <input
             ref={fileInputRef}

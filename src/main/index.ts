@@ -541,7 +541,8 @@ async function chatStreamWithTools(
   onToolResult: (result: ToolResultBlock) => void,
   onError: (error: string) => void,
   onDone: () => void,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  options?: { voiceMode?: boolean }
 ): Promise<void> {
   try {
     // Discover available tools
@@ -622,7 +623,9 @@ When making function calls using tools that accept array or object parameters en
 
 Answer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.
 
-If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${skillsBlock}${memoryBlock}`,
+If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${options?.voiceMode ? `\n\n<voice_mode>
+Voice mode is ON. After each of your text responses, use the "speak" tool to read your response aloud. Summarize or simplify long responses for speech — keep spoken output concise and conversational (1-3 sentences for simple answers, a short paragraph for complex ones). Do NOT speak tool results, code blocks, or file contents — only speak your natural language responses. For greetings or short replies, speak the full text.
+</voice_mode>` : ''}${skillsBlock}${memoryBlock}`,
     };
 
     // Initialize conversation history for the agentic loop
@@ -1229,7 +1232,7 @@ function setupIpcHandlers() {
   });
 
   // Handle streaming chat messages with tool support
-  ipcMain.on('chat-stream', async (event, messages: ChatMessage[]) => {
+  ipcMain.on('chat-stream', async (event, messages: ChatMessage[], options?: { voiceMode?: boolean }) => {
     // Create a new AbortController for this stream session
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;
@@ -1247,7 +1250,8 @@ function setupIpcHandlers() {
         currentAbortController = null;
         event.sender.send('chat-stream-chunk', { type: 'done' });
       },
-      signal
+      signal,
+      options
     );
   });
 
