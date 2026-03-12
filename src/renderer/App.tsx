@@ -995,6 +995,13 @@ function App() {
           >
             {voiceMode ? '🔊 Voice ON' : '🔇 Voice'}
           </button>
+          <button
+            className="tools-button hello-button"
+            onClick={() => alert('Hello from the Agentic Enterprise! 👋🤖')}
+            title="Say hello!"
+          >
+            👋 Hello!
+          </button>
 
         </div>
         <div className="header-info">
