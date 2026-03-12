@@ -119,7 +119,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // Editor pop-out / pop-in
-  editorPopOut: (data: { content: string; title: string }): Promise<{ success: boolean; error?: string }> => {
+  editorPopOut: (data: { tabs: any[]; activeTabId: string }): Promise<{ success: boolean; error?: string }> => {
     return ipcRenderer.invoke('editor-pop-out', data);
   },
 
@@ -127,8 +127,8 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('editor-pop-in');
   },
 
-  onEditorPoppedIn: (callback: () => void) => {
-    const handler = () => callback();
+  onEditorPoppedIn: (callback: (data?: { tabs: any[]; activeTabId: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data?: { tabs: any[]; activeTabId: string }) => callback(data);
     ipcRenderer.on('editor-popped-in', handler);
     return () => ipcRenderer.removeListener('editor-popped-in', handler);
   },
@@ -137,6 +137,13 @@ contextBridge.exposeInMainWorld('api', {
     const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string }) => callback(data);
     ipcRenderer.on('editor-external-content-updated', handler);
     return () => ipcRenderer.removeListener('editor-external-content-updated', handler);
+  },
+
+  // Editor tabs sync (for pop-out window to receive all tabs on load)
+  onEditorTabsSync: (callback: (data: { tabs: any[]; activeTabId: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { tabs: any[]; activeTabId: string }) => callback(data);
+    ipcRenderer.on('editor-tabs-sync', handler);
+    return () => ipcRenderer.removeListener('editor-tabs-sync', handler);
   },
 
   // Fullscreen change notification

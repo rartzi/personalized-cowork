@@ -1307,6 +1307,130 @@ body {
 }
 
 /* Editor pop-out button */
+/* ─── Editor Tab Bar (multi-tab support) ─── */
+.editor-toolbar {
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-tertiary);
+  border-bottom: 1px solid var(--border);
+}
+
+.editor-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 4px 8px 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-app-region: drag;
+}
+
+.editor-tab-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-tab-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 180px;
+  transition: all 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.editor-tab-item:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+
+.editor-tab-item.active {
+  color: var(--text-primary);
+  background-color: var(--bg-primary);
+  border-bottom-color: var(--az-purple);
+}
+
+.editor-tab-item.dragging {
+  opacity: 0.5;
+}
+
+.editor-tab-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-tab-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 14px;
+  line-height: 1;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+  transition: all 0.15s;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.editor-tab-item:hover .editor-tab-close,
+.editor-tab-item.active .editor-tab-close {
+  opacity: 0.7;
+}
+
+.editor-tab-close:hover {
+  opacity: 1 !important;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.editor-tab-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  font-size: 16px;
+  line-height: 1;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s;
+  margin-left: 2px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.editor-tab-new:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+
+.editor-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 4px 8px;
+  align-self: flex-end;
+}
+
+
 .editor-pop-out {
   background: none;
   border: none;
@@ -1333,33 +1457,18 @@ body {
   color: var(--text-primary);
 }
 
-.editor-window-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  padding-top: 38px; /* Extra top padding for macOS traffic lights */
-  border-bottom: 1px solid var(--border);
+.editor-window .editor-tab-bar {
+  padding-top: 34px; /* Extra top padding for macOS traffic lights */
+}
+
+.editor-window .editor-header {
   background-color: var(--bg-secondary);
-  -webkit-app-region: drag;
+  border-bottom: 1px solid var(--border);
 }
 
-.editor-window-header .editor-title-input {
-  -webkit-app-region: no-drag;
-}
-
-.editor-window-header .editor-tabs {
-  -webkit-app-region: no-drag;
-}
-
-.editor-window-textarea {
-  flex: 1;
-  resize: none;
-}
-
-.editor-window-preview {
-  flex: 1;
-  overflow-y: auto;
+.editor-window .editor-tab-bar {
+  background-color: var(--bg-secondary);
+  border-bottom: 1px solid var(--border);
 }
 
 /* ========== Skills Modal ========== */

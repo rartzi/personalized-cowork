@@ -3,6 +3,22 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import azLogo from './assets/az-icon.png';
 
+// ─── Editor Tab Types ────────────────────────────────────────────────
+interface EditorTab {
+  id: string;
+  title: string;
+  content: string;
+  viewMode: 'edit' | 'preview';
+}
+
+function generateTabId(): string {
+  return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function createTab(title = 'Untitled', content = ''): EditorTab {
+  return { id: generateTabId(), title, content, viewMode: 'edit' };
+}
+
 interface ImageAttachment {
   id: string;
   dataUrl: string; // base64 data URI (e.g. data:image/png;base64,...)
@@ -84,89 +100,251 @@ declare global {
       clearConversation: () => Promise<{ success: boolean; error?: string }>;
       onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
       getFilePath: (file: File) => string;
-      editorPopOut: (data: { content: string; title: string }) => Promise<{ success: boolean; error?: string }>;
+      editorPopOut: (data: { tabs: EditorTab[]; activeTabId: string }) => Promise<{ success: boolean; error?: string }>;
       editorPopIn: () => Promise<{ success: boolean; content?: string; title?: string; error?: string }>;
-      onEditorPoppedIn: (callback: () => void) => () => void;
+      onEditorPoppedIn: (callback: (data?: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
       onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => () => void;
+      onEditorTabsSync: (callback: (data: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
     };
   }
 }
 
+// ─── Tab Bar Component (shared between inline & pop-out) ─────────────
+function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorder, onNewTab }: {
+  tabs: EditorTab[];
+  activeTabId: string;
+  onSelectTab: (id: string) => void;
+  onCloseTab: (id: string) => void;
+  onReorder: (fromIndex: number, toIndex: number) => void;
+  onNewTab: () => void;
+}) {
+  const dragIndexRef = useRef<number | null>(null);
+
+  const handleDragStart = (e: React.DragEvent, index: number) => {
+    dragIndexRef.current = index;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(index));
+    (e.currentTarget as HTMLElement).classList.add('dragging');
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  };
+
+  const handleDrop = (e: React.DragEvent, toIndex: number) => {
+    e.preventDefault();
+    const fromIndex = dragIndexRef.current;
+    if (fromIndex !== null && fromIndex !== toIndex) {
+      onReorder(fromIndex, toIndex);
+    }
+    dragIndexRef.current = null;
+  };
+
+  const handleDragEnd = (e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove('dragging');
+    dragIndexRef.current = null;
+  };
+
+  return (
+    <div className="editor-tab-bar">
+      {tabs.map((tab, index) => (
+        <div
+          key={tab.id}
+          className={`editor-tab-item ${tab.id === activeTabId ? 'active' : ''}`}
+          draggable
+          onDragStart={(e) => handleDragStart(e, index)}
+          onDragOver={handleDragOver}
+          onDrop={(e) => handleDrop(e, index)}
+          onDragEnd={handleDragEnd}
+          onClick={() => onSelectTab(tab.id)}
+          title={tab.title || 'Untitled'}
+        >
+          <span className="editor-tab-title">{tab.title || 'Untitled'}</span>
+          <button
+            className="editor-tab-close"
+            onClick={(e) => { e.stopPropagation(); onCloseTab(tab.id); }}
+            title="Close tab"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button className="editor-tab-new" onClick={onNewTab} title="New tab">
+        +
+      </button>
+    </div>
+  );
+}
+
+// ─── Editor Content Pane (shared between inline & pop-out) ───────────
+function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }: {
+  tab: EditorTab;
+  onContentChange: (content: string) => void;
+  onTitleChange: (title: string) => void;
+  onViewModeChange: (mode: 'edit' | 'preview') => void;
+}) {
+  return (
+    <>
+      <div className="editor-header">
+        <input
+          type="text"
+          className="editor-title-input"
+          value={tab.title}
+          onChange={(e) => onTitleChange(e.target.value)}
+          placeholder="Document title..."
+        />
+        <div className="editor-tabs">
+          <button
+            className={`editor-tab ${tab.viewMode === 'edit' ? 'active' : ''}`}
+            onClick={() => onViewModeChange('edit')}
+          >
+            Edit
+          </button>
+          <button
+            className={`editor-tab ${tab.viewMode === 'preview' ? 'active' : ''}`}
+            onClick={() => onViewModeChange('preview')}
+          >
+            Preview
+          </button>
+        </div>
+      </div>
+      {tab.viewMode === 'edit' ? (
+        <textarea
+          className="editor-textarea"
+          value={tab.content}
+          onChange={(e) => onContentChange(e.target.value)}
+          placeholder="Start typing or ask the assistant to create content here..."
+        />
+      ) : (
+        <div className="editor-preview">
+          {tab.content ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {tab.content}
+            </ReactMarkdown>
+          ) : (
+            <p className="editor-preview-empty">Nothing to preview</p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+// ─── Pop-out Editor Window ──────────────────────────────────────────
 function EditorWindow() {
-  const [content, setContent] = useState('');
-  const [title, setTitle] = useState('Untitled');
-  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
-  const contentRef = useRef('');
-  const titleRef = useRef('Untitled');
+  const [tabs, setTabs] = useState<EditorTab[]>([createTab()]);
+  const [activeTabId, setActiveTabId] = useState(tabs[0].id);
+  const tabsRef = useRef(tabs);
+  const activeTabIdRef = useRef(activeTabId);
 
   useEffect(() => {
-    contentRef.current = content;
-    titleRef.current = title;
-  }, [content, title]);
+    tabsRef.current = tabs;
+    activeTabIdRef.current = activeTabId;
+    // Expose for main process to read before window close
+    (window as any).__editorGetTabs = () => ({
+      tabs: tabsRef.current,
+      activeTabId: activeTabIdRef.current,
+    });
+  }, [tabs, activeTabId]);
+
+  const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
+
+  // Helper to update a specific tab
+  const updateTab = useCallback((tabId: string, updates: Partial<EditorTab>) => {
+    setTabs(prev => prev.map(t => t.id === tabId ? { ...t, ...updates } : t));
+  }, []);
 
   useEffect(() => {
+    // Listen for initial tabs sync (sent when pop-out window loads)
+    const unsubscribeTabsSync = window.api.onEditorTabsSync((data) => {
+      if (data.tabs.length > 0) {
+        setTabs(data.tabs);
+        setActiveTabId(data.activeTabId);
+      }
+    });
+
+    // Listen for set content commands (LLM tool calls)
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      setContent(data.content);
-      setTitle(data.title);
+      setTabs(prev => {
+        const existing = prev.find(t => t.title === data.title);
+        if (existing) {
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
+        }
+        const newTab = createTab(data.title, data.content);
+        setActiveTabId(newTab.id);
+        return [...prev, newTab];
+      });
     });
 
+    // Listen for get content requests
     const unsubscribeGet = window.api.onEditorGetContent(() => {
-      window.api.sendEditorContent(contentRef.current, titleRef.current);
+      const tab = tabsRef.current.find(t => t.id === activeTabIdRef.current) || tabsRef.current[0];
+      if (tab) {
+        window.api.sendEditorContent(tab.content, tab.title);
+      } else {
+        window.api.sendEditorContent('', 'Untitled');
+      }
     });
 
+    // Listen for append content commands
     const unsubscribeAppend = window.api.onEditorAppendContent((data) => {
-      setContent(prev => prev + data.content);
+      setTabs(prev => prev.map(t =>
+        t.id === activeTabIdRef.current ? { ...t, content: t.content + data.content } : t
+      ));
     });
 
     return () => {
+      unsubscribeTabsSync();
       unsubscribeSet();
       unsubscribeGet();
       unsubscribeAppend();
     };
   }, []);
 
+  const handleCloseTab = useCallback((tabId: string) => {
+    setTabs(prev => {
+      if (prev.length <= 1) return prev; // Don't close the last tab
+      const newTabs = prev.filter(t => t.id !== tabId);
+      if (activeTabIdRef.current === tabId) {
+        setActiveTabId(newTabs[newTabs.length - 1].id);
+      }
+      return newTabs;
+    });
+  }, []);
+
+  const handleReorder = useCallback((fromIndex: number, toIndex: number) => {
+    setTabs(prev => {
+      const newTabs = [...prev];
+      const [moved] = newTabs.splice(fromIndex, 1);
+      newTabs.splice(toIndex, 0, moved);
+      return newTabs;
+    });
+  }, []);
+
+  const handleNewTab = useCallback(() => {
+    const newTab = createTab();
+    setTabs(prev => [...prev, newTab]);
+    setActiveTabId(newTab.id);
+  }, []);
+
   return (
     <div className="editor-window">
-      <div className="editor-window-header">
-        <input
-          type="text"
-          className="editor-title-input"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Document title..."
+      <TabBar
+        tabs={tabs}
+        activeTabId={activeTabId}
+        onSelectTab={setActiveTabId}
+        onCloseTab={handleCloseTab}
+        onReorder={handleReorder}
+        onNewTab={handleNewTab}
+      />
+      {activeTab && (
+        <EditorContent
+          tab={activeTab}
+          onContentChange={(content) => updateTab(activeTab.id, { content })}
+          onTitleChange={(title) => updateTab(activeTab.id, { title })}
+          onViewModeChange={(viewMode) => updateTab(activeTab.id, { viewMode })}
         />
-        <div className="editor-tabs">
-          <button
-            className={`editor-tab ${tab === 'edit' ? 'active' : ''}`}
-            onClick={() => setTab('edit')}
-          >
-            Edit
-          </button>
-          <button
-            className={`editor-tab ${tab === 'preview' ? 'active' : ''}`}
-            onClick={() => setTab('preview')}
-          >
-            Preview
-          </button>
-        </div>
-      </div>
-      {tab === 'edit' ? (
-        <textarea
-          className="editor-textarea editor-window-textarea"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          placeholder="Start typing or ask the assistant to create content here..."
-        />
-      ) : (
-        <div className="editor-preview editor-window-preview">
-          {content ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {content}
-            </ReactMarkdown>
-          ) : (
-            <p className="editor-preview-empty">Nothing to preview</p>
-          )}
-        </div>
       )}
     </div>
   );
@@ -195,11 +373,10 @@ function App() {
     return saved ? JSON.parse(saved) : false;
   });
 
-  // Artifact editor state
+  // Artifact editor state (multi-tab)
   const [editorVisible, setEditorVisible] = useState(false);
-  const [editorContent, setEditorContent] = useState('');
-  const [editorTitle, setEditorTitle] = useState('Untitled');
-  const [editorTab, setEditorTab] = useState<'edit' | 'preview'>('edit');
+  const [editorTabs, setEditorTabs] = useState<EditorTab[]>(() => [createTab()]);
+  const [activeTabId, setActiveTabId] = useState(() => '');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
 
   // Skills modal state
@@ -224,8 +401,8 @@ function App() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamingContentRef = useRef('');
-  const editorContentRef = useRef('');
-  const editorTitleRef = useRef('Untitled');
+  const editorTabsRef = useRef<EditorTab[]>([]);
+  const activeTabIdRef = useRef('');
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -337,40 +514,72 @@ function App() {
 
   // Keep refs in sync with state
   useEffect(() => {
-    editorContentRef.current = editorContent;
-    editorTitleRef.current = editorTitle;
-  }, [editorContent, editorTitle]);
+    editorTabsRef.current = editorTabs;
+    activeTabIdRef.current = activeTabId || (editorTabs[0]?.id ?? '');
+  }, [editorTabs, activeTabId]);
 
   // Handle editor IPC events (mount once)
   useEffect(() => {
     // Listen for set content commands from main process
+    // Routes by title: finds existing tab with same title, or creates a new one
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      setEditorContent(data.content);
-      setEditorTitle(data.title);
+      setEditorTabs(prev => {
+        const existing = prev.find(t => t.title === data.title);
+        if (existing) {
+          // Update existing tab and activate it
+          setActiveTabId(existing.id);
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
+        }
+        // Create new tab
+        const newTab = createTab(data.title || 'Untitled', data.content);
+        setActiveTabId(newTab.id);
+        return [...prev, newTab];
+      });
       setEditorVisible(true);
     });
 
-    // Listen for get content requests - use refs to avoid stale closure
+    // Listen for get content requests - returns the active tab's content
     const unsubscribeGet = window.api.onEditorGetContent(() => {
-      window.api.sendEditorContent(editorContentRef.current, editorTitleRef.current);
+      const tabs = editorTabsRef.current;
+      const aId = activeTabIdRef.current;
+      const tab = tabs.find(t => t.id === aId) || tabs[0];
+      if (tab) {
+        window.api.sendEditorContent(tab.content, tab.title);
+      } else {
+        window.api.sendEditorContent('', 'Untitled');
+      }
     });
 
-    // Listen for append content commands
+    // Listen for append content commands - appends to the active tab
     const unsubscribeAppend = window.api.onEditorAppendContent((data) => {
-      setEditorContent(prev => prev + data.content);
+      setEditorTabs(prev => prev.map(t =>
+        t.id === activeTabIdRef.current ? { ...t, content: t.content + data.content } : t
+      ));
       setEditorVisible(true);
     });
 
     // Listen for editor window being closed (popped back in)
-    const unsubscribePoppedIn = window.api.onEditorPoppedIn(() => {
+    const unsubscribePoppedIn = window.api.onEditorPoppedIn((data) => {
       setEditorPoppedOut(false);
+      if (data && data.tabs && data.tabs.length > 0) {
+        setEditorTabs(data.tabs);
+        setActiveTabId(data.activeTabId);
+      }
       setEditorVisible(true); // Restore inline editor when external window closes
     });
 
     // Keep main window state in sync when LLM updates content in popped-out editor
     const unsubscribeExternalUpdate = window.api.onEditorExternalContentUpdated((data) => {
-      setEditorContent(data.content);
-      setEditorTitle(data.title);
+      // When popped out, the LLM still sends set_editor_content through main window too
+      // This keeps our tab state synced
+      setEditorTabs(prev => {
+        const existing = prev.find(t => t.title === data.title);
+        if (existing) {
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title } : t);
+        }
+        const newTab = createTab(data.title || 'Untitled', data.content);
+        return [...prev, newTab];
+      });
     });
 
     return () => {
@@ -643,6 +852,45 @@ function App() {
     // Focus the textarea so user can customize the message or just hit Enter
     setTimeout(() => textareaRef.current?.focus(), 100);
   };
+
+  // ─── Editor tab helpers ────────────────────────────────────────────
+
+  // Ensure activeTabId is always valid
+  const resolvedActiveTabId = activeTabId && editorTabs.some(t => t.id === activeTabId)
+    ? activeTabId
+    : editorTabs[0]?.id ?? '';
+
+  const activeTab = editorTabs.find(t => t.id === resolvedActiveTabId) || editorTabs[0];
+
+  const updateEditorTab = useCallback((tabId: string, updates: Partial<EditorTab>) => {
+    setEditorTabs(prev => prev.map(t => t.id === tabId ? { ...t, ...updates } : t));
+  }, []);
+
+  const handleEditorCloseTab = useCallback((tabId: string) => {
+    setEditorTabs(prev => {
+      if (prev.length <= 1) return prev;
+      const newTabs = prev.filter(t => t.id !== tabId);
+      if (resolvedActiveTabId === tabId) {
+        setActiveTabId(newTabs[newTabs.length - 1].id);
+      }
+      return newTabs;
+    });
+  }, [resolvedActiveTabId]);
+
+  const handleEditorReorder = useCallback((fromIndex: number, toIndex: number) => {
+    setEditorTabs(prev => {
+      const newTabs = [...prev];
+      const [moved] = newTabs.splice(fromIndex, 1);
+      newTabs.splice(toIndex, 0, moved);
+      return newTabs;
+    });
+  }, []);
+
+  const handleEditorNewTab = useCallback(() => {
+    const newTab = createTab();
+    setEditorTabs(prev => [...prev, newTab]);
+    setActiveTabId(newTab.id);
+  }, []);
 
   return (
     <div className="app">
@@ -1008,69 +1256,48 @@ function App() {
 
         {editorVisible && (
           <div className="artifact-editor">
-            <div className="editor-header">
-              <input
-                type="text"
-                className="editor-title-input"
-                value={editorTitle}
-                onChange={(e) => setEditorTitle(e.target.value)}
-                placeholder="Document title..."
+            <div className="editor-toolbar">
+              <TabBar
+                tabs={editorTabs}
+                activeTabId={resolvedActiveTabId}
+                onSelectTab={setActiveTabId}
+                onCloseTab={handleEditorCloseTab}
+                onReorder={handleEditorReorder}
+                onNewTab={handleEditorNewTab}
               />
-              <div className="editor-tabs">
+              <div className="editor-toolbar-actions">
                 <button
-                  className={`editor-tab ${editorTab === 'edit' ? 'active' : ''}`}
-                  onClick={() => setEditorTab('edit')}
+                  className="editor-pop-out"
+                  onClick={async () => {
+                    const result = await window.api.editorPopOut({
+                      tabs: editorTabs,
+                      activeTabId: resolvedActiveTabId,
+                    });
+                    if (result.success) {
+                      setEditorPoppedOut(true);
+                      setEditorVisible(false);
+                    }
+                  }}
+                  title="Pop out to separate window"
                 >
-                  Edit
+                  ⧉
                 </button>
                 <button
-                  className={`editor-tab ${editorTab === 'preview' ? 'active' : ''}`}
-                  onClick={() => setEditorTab('preview')}
+                  className="editor-close"
+                  onClick={() => setEditorVisible(false)}
+                  title="Close editor"
                 >
-                  Preview
+                  ✕
                 </button>
               </div>
-              <button
-                className="editor-pop-out"
-                onClick={async () => {
-                  const result = await window.api.editorPopOut({
-                    content: editorContent,
-                    title: editorTitle,
-                  });
-                  if (result.success) {
-                    setEditorPoppedOut(true);
-                    setEditorVisible(false);
-                  }
-                }}
-                title="Pop out to separate window"
-              >
-                ⧉
-              </button>
-              <button
-                className="editor-close"
-                onClick={() => setEditorVisible(false)}
-                title="Close editor"
-              >
-                ✕
-              </button>
             </div>
-            {editorTab === 'edit' ? (
-              <textarea
-                className="editor-textarea"
-                value={editorContent}
-                onChange={(e) => setEditorContent(e.target.value)}
-                placeholder="Start typing or ask the assistant to create content here..."
+            {activeTab && (
+              <EditorContent
+                tab={activeTab}
+                onContentChange={(content) => updateEditorTab(activeTab.id, { content })}
+                onTitleChange={(title) => updateEditorTab(activeTab.id, { title })}
+                onViewModeChange={(viewMode) => updateEditorTab(activeTab.id, { viewMode })}
               />
-            ) : (
-              <div className="editor-preview">
-                {editorContent ? (
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {editorContent}
-                  </ReactMarkdown>
-                ) : (
-                  <p className="editor-preview-empty">Nothing to preview</p>
-                )}
-              </div>
             )}
           </div>
         )}

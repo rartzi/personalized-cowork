@@ -1394,8 +1394,8 @@ function setupIpcHandlers() {
     }
   });
 
-  // Pop-out editor window
-  ipcMain.handle('editor-pop-out', async (_event, data: { content: string; title: string }) => {
+// Pop-out editor window (multi-tab)
+  ipcMain.handle('editor-pop-out', async (_event, data: { tabs: any[]; activeTabId: string }) => {
     try {
       if (editorWindow && !editorWindow.isDestroyed()) {
         editorWindow.focus();
@@ -1408,13 +1408,12 @@ function setupIpcHandlers() {
         height: 700,
         x: mainBounds ? mainBounds.x + mainBounds.width + 10 : undefined,
         y: mainBounds ? mainBounds.y : undefined,
-        title: data.title || 'Editor',
+        title: 'Editor',
         webPreferences: {
           preload: path.join(__dirname, 'preload.js'),
           contextIsolation: true,
           nodeIntegration: false,
         },
-        // On macOS, use the same vibrancy/transparency if desired
         titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
         backgroundColor: '#0d1117',
       });
@@ -1428,11 +1427,11 @@ function setupIpcHandlers() {
         });
       }
 
-      // Once loaded, send the editor content
+      // Once loaded, send all tabs to the editor window
       editorWindow.webContents.once('did-finish-load', () => {
-        editorWindow?.webContents.send('editor-set-content', {
-          content: data.content,
-          title: data.title || 'Untitled',
+        editorWindow?.webContents.send('editor-tabs-sync', {
+          tabs: data.tabs || [],
+          activeTabId: data.activeTabId || '',
         });
       });
 
@@ -1440,32 +1439,38 @@ function setupIpcHandlers() {
       const localMcpServer = toolDiscovery.getLocalMcpServer();
       localMcpServer.setEditorWindow(editorWindow);
 
-      // Sync content back to main window before the editor window closes
+      // Sync tabs back to main window before the editor window closes
       editorWindow.on('close', (event) => {
         if (editorWindow && !editorWindow.isDestroyed()) {
-          // Prevent the default close so we can grab content first
           event.preventDefault();
           
           editorWindow.webContents.executeJavaScript(`
             (() => {
-              const textarea = document.querySelector('.editor-window-textarea');
+              if (window.__editorGetTabs) {
+                return window.__editorGetTabs();
+              }
+              const textarea = document.querySelector('.editor-textarea');
               const titleInput = document.querySelector('.editor-title-input');
               return {
-                content: textarea ? textarea.value : '',
-                title: titleInput ? titleInput.value : 'Untitled'
+                tabs: [{
+                  id: 'fallback',
+                  title: titleInput ? titleInput.value : 'Untitled',
+                  content: textarea ? textarea.value : '',
+                  viewMode: 'edit'
+                }],
+                activeTabId: 'fallback'
               };
             })()
-          `).then((data) => {
-            if (data && mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('editor-external-content-updated', {
-                content: data.content,
-                title: data.title,
+          `).then((tabData: any) => {
+            if (tabData && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('editor-popped-in', {
+                tabs: tabData.tabs,
+                activeTabId: tabData.activeTabId,
               });
             }
           }).catch(() => {
-            // Ignore errors
+            mainWindow?.webContents.send('editor-popped-in');
           }).finally(() => {
-            // Now actually close by removing this listener and destroying
             if (editorWindow && !editorWindow.isDestroyed()) {
               editorWindow.removeAllListeners('close');
               editorWindow.close();
@@ -1475,12 +1480,9 @@ function setupIpcHandlers() {
       });
 
       editorWindow.on('closed', () => {
-        // Unregister from local MCP server
         const localMcpServer = toolDiscovery.getLocalMcpServer();
         localMcpServer.setEditorWindow(null);
         editorWindow = null;
-        // Notify the main window that the editor has been popped back in
-        mainWindow?.webContents.send('editor-popped-in');
       });
 
       return { success: true };
