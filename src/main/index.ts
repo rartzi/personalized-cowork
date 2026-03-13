@@ -505,13 +505,13 @@ async function chatStream(
   abortSignal?: AbortSignal
 ): Promise<void> {
   try {
+    // Load user settings (first — these define who the user is)
+    const settings = loadSettings();
+    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
+
     // Load persistent memory for context
     const memory = loadMemory();
     const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions:\n\n${memory}` : '';
-
-    // Load user settings
-    const settings = loadSettings();
-    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
 
     // Add system message to disable built-in tool use
     const messagesWithSystem = [
@@ -585,12 +585,13 @@ async function chatStreamWithTools(
 
     // Build system message informing the LLM about available tools
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
-    const memory = loadMemory();
-    const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions. Use this to maintain continuity:\n\n${memory}` : '';
 
-    // Load user settings
+    // Load user settings (first — these define who the user is)
     const settings = loadSettings();
     const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
+
+    const memory = loadMemory();
+    const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions. Use this to maintain continuity:\n\n${memory}` : '';
 
     // Inject skills catalog into the system prompt
     const localMcpServer = toolDiscovery.getLocalMcpServer();
