@@ -807,6 +807,11 @@ function App() {
   }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode]);
 
   const handleNewChat = useCallback(() => {
+    const confirmed = window.confirm(
+      '⚠️ Start a new chat?\n\nThis will erase your entire conversation history. This action cannot be undone.'
+    );
+    if (!confirmed) return;
+
     setMessages([]);
     setInput('');
     setPendingImages([]);
