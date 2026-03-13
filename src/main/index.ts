@@ -569,11 +569,13 @@ async function chatStreamWithTools(
     console.log('Tools:', tools.map(t => t.name).join(', '));
 
     // === Build system message in strict loading order ===
-    // 1. Settings (who the user is)
-    // 2. System prompt (base instructions from file)
-    // 3. Long-term memory (persistent knowledge)
-    // 4. Short-term memory (current session context)
-    // 5. Dynamic context (tools, skills, voice mode)
+    // 1. Settings (who the user is) — ~/.az-avatar/settings.json
+    // 2. Hardcoded system prompt (core rules, not user-editable)
+    // 3. User system prompt (custom instructions) — ~/.az-avatar/system-prompt.md
+    // 4. Long-term memory (persistent knowledge) — ~/.az-avatar/long-term-memory.md
+    // 5. Short-term memory (current session context) — ~/.az-avatar/short-term-memory.md
+    // 6. Dynamic context (tools, skills, voice mode)
+    // 7. Conversation history — ~/.az-avatar/conversation-history.json (as message array)
 
     // 1. Load user settings
     const settings = loadSettings();
@@ -652,28 +654,50 @@ You have access to a skills system. No skills are currently installed. When a us
 Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE per response — at the very END, after all text and tool calls are done. 2) The speak tool BLOCKS until speech finishes, so never call it multiple times. 3) Summarize your entire response into a concise spoken version (2-4 sentences max). 4) Write your full detailed text response first (so the audience can read), then call speak once with a brief narration. 5) Do NOT speak tool results, code blocks, or file contents.
 </voice_mode>` : '';
 
+    // Hardcoded core system prompt (not user-editable)
+    const hardcodedSystemPrompt = `You are AZ Avatar, an AI assistant running as a local Electron app.
+
+At startup, you load context from files in ~/.az-avatar/ in this strict order:
+1. settings.json — user identity and preferences (not editable by you)
+2. This hardcoded system prompt — core operational rules (not editable by the user)
+3. system-prompt.md — user-editable instructions and personality customisation
+4. long-term-memory.md — persistent knowledge you maintain across sessions
+5. short-term-memory.md — current session/task context you maintain
+6. Dynamic context — discovered tools, skills catalog, voice mode
+7. conversation-history.json — previous messages in the current conversation (as the message array)
+
+Core rules:
+- Always read and respect settings.json and system-prompt.md content.
+- Use long-term-memory.md to store important facts, decisions, and knowledge that should persist across sessions. Update it proactively when you learn something important.
+- Use short-term-memory.md to track current tasks, in-progress work, and session context. Clear or update it as tasks complete.
+- Never fabricate tool results or parameter values.
+- When multiple independent tool calls are needed, execute them in parallel.
+- If a user provides a specific value for a parameter, use it exactly as given.`;
+
     // Assemble system message in order
     const systemMessage = {
       role: 'system' as const,
       content: [
-        // 1. Settings
+        // 1. User settings
         settingsBlock,
-        // 2. System prompt (from file or fallback)
-        systemPromptFromFile || 'You are a helpful AI assistant.',
-        // 3. Long-term memory
+        // 2. Hardcoded system prompt (core rules)
+        hardcodedSystemPrompt,
+        // 3. User system prompt (from file)
+        systemPromptFromFile ? `\n<user_system_prompt>\n${systemPromptFromFile}\n</user_system_prompt>` : '',
+        // 4. Long-term memory
         longTermMemoryBlock,
-        // 4. Short-term memory
+        // 5. Short-term memory
         shortTermMemoryBlock,
-        // 5. Tools
+        // 6a. Tools
         tools.length > 0 ? `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).` : '',
-        // 6. Voice mode
+        // 6b. Voice mode
         voiceBlock,
-        // 7. Skills
+        // 6c. Skills
         skillsBlock,
       ].filter(Boolean).join('\n'),
     };
 
-    // Initialize conversation history for the agentic loop
+    // 7. Initialize conversation with system message + conversation history (from conversation-history.json)
     const conversationMessages: any[] = [
       systemMessage,
       ...messages.map(toOpenAIMessage)
