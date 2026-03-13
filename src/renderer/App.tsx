@@ -1272,7 +1272,7 @@ function App() {
             {messages.map((message, index) => (
               <div key={index} className={`message ${message.role}`}>
                 <span className="message-role">
-                  {message.role === 'user' ? 'You' : 'AZ-Avatar'}
+                  {message.role === 'user' ? 'You' : 'George'}
                 </span>
                 <div className="message-content">
                   {message.images && message.images.length > 0 && (
@@ -1296,7 +1296,7 @@ function App() {
             ))}
             {streamingContent && (
               <div className="message assistant">
-                <span className="message-role">AZ-Avatar</span>
+                <span className="message-role">George</span>
                 <div className="message-content">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {streamingContent}
