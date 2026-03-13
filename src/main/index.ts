@@ -478,58 +478,6 @@ async function chat(messages: ChatMessage[]): Promise<{ success: boolean; conten
   }
 }
 
-// Streaming chat function using TrueFoundry gateway
-async function chatStream(
-  messages: ChatMessage[],
-  onText: (text: string) => void,
-  onError: (error: string) => void,
-  onDone: () => void,
-  abortSignal?: AbortSignal
-): Promise<void> {
-  try {
-    // Load user settings (first — these define who the user is)
-    const settings = loadSettings();
-    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
-
-    // Add system message to disable built-in tool use
-    const messagesWithSystem = [
-      {
-        role: 'system' as const,
-        content: `You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.${settingsBlock}`,
-      },
-      ...messages.filter(m => m.role !== 'system').map(toOpenAIMessage),
-    ];
-
-    const stream = await openai.chat.completions.create({
-      model: AZ_AI_MODEL,
-      messages: messagesWithSystem,
-      max_tokens: 4096,
-      stream: true,
-    });
-
-    for await (const chunk of stream) {
-      if (abortSignal?.aborted) {
-        console.log('Chat stream aborted by user');
-        stream.controller.abort();
-        break;
-      }
-      const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        onText(content);
-      }
-    }
-    onDone();
-  } catch (error) {
-    if (abortSignal?.aborted) {
-      console.log('Chat stream aborted (caught)');
-      onDone();
-      return;
-    }
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    onError(message);
-  }
-}
-
 /**
  * Unified streaming chat function with tool support.
  *
@@ -554,8 +502,7 @@ async function chatStreamWithTools(
     const tools = await toolDiscovery.discoverTools();
 
     if (tools.length === 0) {
-      console.log('No tools discovered, falling back to standard chat');
-      return chatStream(messages, onText, onError, onDone, abortSignal);
+      console.log('WARNING: No tools discovered — proceeding without tools');
     }
 
     console.log(`\n=== Starting agentic chat with ${tools.length} MCP tools ===`);
@@ -760,8 +707,7 @@ Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE
         response = await openai.chat.completions.create({
           model: AZ_AI_MODEL,
           messages: trimmedMessages,
-          tools: toolDefinitions,
-          tool_choice: 'auto',
+          ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
           max_tokens: 4096,
           stream: true,
         });
@@ -844,8 +790,7 @@ Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE
             response = await openai.chat.completions.create({
               model: AZ_AI_MODEL,
               messages: trimmedMessages,
-              tools: toolDefinitions,
-              tool_choice: 'auto',
+              ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
               max_tokens: 4096,
               stream: true,
             });
