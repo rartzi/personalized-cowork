@@ -62,6 +62,29 @@ function loadMemory(): string {
 }
 
 /**
+ * Load user settings from ~/.az-avatar/settings.json
+ * This file contains user preferences, identity, and configuration
+ * that should be available to the AI at the start of every conversation.
+ */
+function loadSettings(): string {
+  try {
+    const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
+    if (fs.existsSync(settingsPath)) {
+      const raw = fs.readFileSync(settingsPath, 'utf-8').trim();
+      if (raw.length > 0) {
+        const settings = JSON.parse(raw);
+        const formatted = JSON.stringify(settings, null, 2);
+        console.log('Loaded settings from', settingsPath);
+        return formatted;
+      }
+    }
+  } catch (error) {
+    console.warn('Could not load settings file:', error);
+  }
+  return '';
+}
+
+/**
  * Execute a tool - either locally or via MCP gateway
  * Local tools (filesystem, CLI) are executed via local MCP server in-process
  * Remote MCP tools are executed via the TrueFoundry gateway
@@ -486,11 +509,15 @@ async function chatStream(
     const memory = loadMemory();
     const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions:\n\n${memory}` : '';
 
+    // Load user settings
+    const settings = loadSettings();
+    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
+
     // Add system message to disable built-in tool use
     const messagesWithSystem = [
       {
         role: 'system' as const,
-        content: `You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.${memoryBlock}`,
+        content: `You are a helpful AI assistant. Do not use any built-in tools, fetch capabilities, or web search. Only provide direct text responses based on your training data.${settingsBlock}${memoryBlock}`,
       },
       ...messages.filter(m => m.role !== 'system').map(toOpenAIMessage),
     ];
@@ -561,6 +588,10 @@ async function chatStreamWithTools(
     const memory = loadMemory();
     const memoryBlock = memory ? `\n\nHere is your persistent memory from previous sessions. Use this to maintain continuity:\n\n${memory}` : '';
 
+    // Load user settings
+    const settings = loadSettings();
+    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
+
     // Inject skills catalog into the system prompt
     const localMcpServer = toolDiscovery.getLocalMcpServer();
     const skillsManager = localMcpServer.getSkillsManager();
@@ -625,7 +656,7 @@ Answer the user's request using the relevant tool(s), if they are available. Che
 
 If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${options?.voiceMode ? `\n\n<voice_mode>
 Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE per response — at the very END, after all text and tool calls are done. 2) The speak tool BLOCKS until speech finishes, so never call it multiple times. 3) Summarize your entire response into a concise spoken version (2-4 sentences max). 4) Write your full detailed text response first (so the audience can read), then call speak once with a brief narration. 5) Do NOT speak tool results, code blocks, or file contents.
-</voice_mode>` : ''}${skillsBlock}${memoryBlock}`,
+</voice_mode>` : ''}${skillsBlock}${settingsBlock}${memoryBlock}`,
     };
 
     // Initialize conversation history for the agentic loop
