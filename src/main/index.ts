@@ -67,6 +67,66 @@ function loadSettings(): string {
 }
 
 /**
+ * Load system prompt from ~/.az-avatar/system-prompt.md
+ * This file contains the base personality and instructions for the AI.
+ */
+function loadSystemPrompt(): string {
+  try {
+    const promptPath = path.join(os.homedir(), '.az-avatar', 'system-prompt.md');
+    if (fs.existsSync(promptPath)) {
+      const content = fs.readFileSync(promptPath, 'utf-8').trim();
+      if (content.length > 0) {
+        console.log('Loaded system prompt from', promptPath);
+        return content;
+      }
+    }
+  } catch (error) {
+    console.warn('Could not load system prompt file:', error);
+  }
+  return '';
+}
+
+/**
+ * Load long-term memory from ~/.az-avatar/long-term-memory.md
+ * Persistent knowledge that carries across all conversations.
+ */
+function loadLongTermMemory(): string {
+  try {
+    const memoryPath = path.join(os.homedir(), '.az-avatar', 'long-term-memory.md');
+    if (fs.existsSync(memoryPath)) {
+      const content = fs.readFileSync(memoryPath, 'utf-8').trim();
+      if (content.length > 0) {
+        console.log('Loaded long-term memory from', memoryPath);
+        return content;
+      }
+    }
+  } catch (error) {
+    console.warn('Could not load long-term memory file:', error);
+  }
+  return '';
+}
+
+/**
+ * Load short-term memory from ~/.az-avatar/short-term-memory.md
+ * Current session/task context that may change frequently.
+ */
+function loadShortTermMemory(): string {
+  try {
+    const memoryPath = path.join(os.homedir(), '.az-avatar', 'short-term-memory.md');
+    if (fs.existsSync(memoryPath)) {
+      const content = fs.readFileSync(memoryPath, 'utf-8').trim();
+      if (content.length > 0) {
+        console.log('Loaded short-term memory from', memoryPath);
+        return content;
+      }
+    }
+  } catch (error) {
+    console.warn('Could not load short-term memory file:', error);
+  }
+  return '';
+}
+
+/**
  * Execute a tool - either locally or via MCP gateway
  * Local tools (filesystem, CLI) are executed via local MCP server in-process
  * Remote MCP tools are executed via the TrueFoundry gateway
@@ -508,12 +568,36 @@ async function chatStreamWithTools(
     console.log(`\n=== Starting agentic chat with ${tools.length} MCP tools ===`);
     console.log('Tools:', tools.map(t => t.name).join(', '));
 
-    // Build system message informing the LLM about available tools
-    const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
+    // === Build system message in strict loading order ===
+    // 1. Settings (who the user is)
+    // 2. System prompt (base instructions from file)
+    // 3. Long-term memory (persistent knowledge)
+    // 4. Short-term memory (current session context)
+    // 5. Dynamic context (tools, skills, voice mode)
 
-    // Load user settings (first — these define who the user is)
+    // 1. Load user settings
     const settings = loadSettings();
-    const settingsBlock = settings ? `\n\nUser settings (from ~/.az-avatar/settings.json) — use these to personalize your responses:\n\n${settings}` : '';
+    const settingsBlock = settings
+      ? `\n<user_settings>\n${settings}\n</user_settings>`
+      : '';
+
+    // 2. Load system prompt from file
+    const systemPromptFromFile = loadSystemPrompt();
+
+    // 3. Load long-term memory
+    const longTermMemory = loadLongTermMemory();
+    const longTermMemoryBlock = longTermMemory
+      ? `\n<long_term_memory>\n${longTermMemory}\n</long_term_memory>`
+      : '';
+
+    // 4. Load short-term memory
+    const shortTermMemory = loadShortTermMemory();
+    const shortTermMemoryBlock = shortTermMemory
+      ? `\n<short_term_memory>\n${shortTermMemory}\n</short_term_memory>`
+      : '';
+
+    // 5. Build dynamic context (tools, skills, voice mode)
+    const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
 
     // Inject skills catalog into the system prompt
     const localMcpServer = toolDiscovery.getLocalMcpServer();
@@ -564,22 +648,29 @@ You have access to a skills system. No skills are currently installed. When a us
 5. CONFIRM: Tell the user the skill is saved and available.
 </skill_creation_instructions>`;
 
+    const voiceBlock = options?.voiceMode ? `\n\n<voice_mode>
+Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE per response — at the very END, after all text and tool calls are done. 2) The speak tool BLOCKS until speech finishes, so never call it multiple times. 3) Summarize your entire response into a concise spoken version (2-4 sentences max). 4) Write your full detailed text response first (so the audience can read), then call speak once with a brief narration. 5) Do NOT speak tool results, code blocks, or file contents.
+</voice_mode>` : '';
+
+    // Assemble system message in order
     const systemMessage = {
       role: 'system' as const,
-      content: `You are a helpful AI assistant with access to the following tools:
-
-${toolsList}
-
-You can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.
-
-When making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:
-{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}
-
-Answer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.
-
-If you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).${options?.voiceMode ? `\n\n<voice_mode>
-Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE per response — at the very END, after all text and tool calls are done. 2) The speak tool BLOCKS until speech finishes, so never call it multiple times. 3) Summarize your entire response into a concise spoken version (2-4 sentences max). 4) Write your full detailed text response first (so the audience can read), then call speak once with a brief narration. 5) Do NOT speak tool results, code blocks, or file contents.
-</voice_mode>` : ''}${skillsBlock}${settingsBlock}`,
+      content: [
+        // 1. Settings
+        settingsBlock,
+        // 2. System prompt (from file or fallback)
+        systemPromptFromFile || 'You are a helpful AI assistant.',
+        // 3. Long-term memory
+        longTermMemoryBlock,
+        // 4. Short-term memory
+        shortTermMemoryBlock,
+        // 5. Tools
+        tools.length > 0 ? `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).` : '',
+        // 6. Voice mode
+        voiceBlock,
+        // 7. Skills
+        skillsBlock,
+      ].filter(Boolean).join('\n'),
     };
 
     // Initialize conversation history for the agentic loop
