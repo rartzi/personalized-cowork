@@ -120,6 +120,10 @@ declare global {
       onEditorPoppedIn: (callback: (data?: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
       onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => () => void;
       onEditorTabsSync: (callback: (data: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
+      // Setup / first-run
+      getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string }>;
+      openSettingsFile: () => Promise<boolean>;
+      reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
     };
   }
 }
@@ -407,6 +411,11 @@ function App() {
   const [conversationList, setConversationList] = useState<ConversationMeta[]>([]);
   const [showConversationList, setShowConversationList] = useState(false);
 
+  // Setup / first-run state
+  const [needsSetup, setNeedsSetup] = useState<boolean | null>(null); // null = loading
+  const [settingsPath, setSettingsPath] = useState('');
+  const [setupReloading, setSetupReloading] = useState(false);
+
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
@@ -464,6 +473,19 @@ function App() {
 
   // Load config and discover tools on mount
   useEffect(() => {
+    // Check if first-run setup is needed
+    window.api.getSetupStatus().then(status => {
+      setNeedsSetup(status.needsSetup);
+      setSettingsPath(status.settingsPath);
+    }).catch(() => {
+      setNeedsSetup(false); // If the IPC fails, proceed normally
+    });
+  }, []);
+
+  useEffect(() => {
+    // Don't load config/tools/conversations if setup is needed
+    if (needsSetup !== false) return;
+
     window.api.getConfig().then(setConfig);
     window.api.discoverTools().then(tools => {
       setAvailableTools(tools);
@@ -485,7 +507,7 @@ function App() {
     }).catch(err => {
       console.error('Failed to restore conversation:', err);
     });
-  }, []);
+  }, [needsSetup]);
 
   // Save tool execution visibility preference
   useEffect(() => {
@@ -1061,6 +1083,90 @@ function App() {
     setEditorTabs(prev => [...prev, newTab]);
     setActiveTabId(newTab.id);
   }, []);
+
+  // ─── Setup screen ─────────────────────────────────────────────────
+  if (needsSetup === null) {
+    // Still checking setup status — show a minimal loading state
+    return (
+      <div className="app">
+        <div className="welcome" style={{ marginTop: '25vh' }}>
+          <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
+          <p className="tagline">Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (needsSetup) {
+    return (
+      <div className="app">
+        <div className="welcome" style={{ marginTop: '15vh' }}>
+          <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
+          <h2>Welcome to AZ-Avatar</h2>
+          <p className="tagline" style={{ maxWidth: 480, lineHeight: 1.6 }}>
+            Before you start, you need to configure your settings file with your
+            AI Gateway credentials.
+          </p>
+
+          <div style={{
+            background: 'var(--bg-secondary, #1e1e2e)',
+            border: '1px solid var(--border, #333)',
+            borderRadius: 8,
+            padding: '16px 20px',
+            maxWidth: 520,
+            margin: '16px auto',
+            textAlign: 'left',
+            fontSize: 13,
+            lineHeight: 1.7,
+          }}>
+            <p style={{ margin: '0 0 8px' }}><strong>Steps:</strong></p>
+            <ol style={{ margin: 0, paddingLeft: 20 }}>
+              <li>Click <strong>"Open settings.json"</strong> below</li>
+              <li>Fill in your <code>name</code>, <code>id</code>, and <strong>AI Gateway</strong> fields</li>
+              <li>Save the file, then click <strong>"I'm done — reload"</strong></li>
+            </ol>
+            <p style={{ margin: '12px 0 0', color: '#888', fontSize: 12 }}>
+              Path: <code style={{ fontSize: 11 }}>{settingsPath}</code>
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
+            <button
+              className="start-here-btn"
+              style={{ background: '#4a6fa5' }}
+              onClick={() => window.api.openSettingsFile()}
+            >
+              📝 Open settings.json
+            </button>
+            <button
+              className="start-here-btn"
+              disabled={setupReloading}
+              onClick={async () => {
+                setSetupReloading(true);
+                try {
+                  const result = await window.api.reloadSettings();
+                  if (result.success && !result.needsSetup) {
+                    setNeedsSetup(false);
+                  } else {
+                    setSetupReloading(false);
+                    // Still needs setup — keep showing the screen
+                  }
+                } catch {
+                  setSetupReloading(false);
+                }
+              }}
+            >
+              {setupReloading ? '⏳ Reloading…' : '✅ I\'m done — reload'}
+            </button>
+          </div>
+
+          <span className="welcome-credit">
+            Developed by Aleix Puig and Claude — AI Enterprise Architecture
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

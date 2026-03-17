@@ -178,4 +178,17 @@ contextBridge.exposeInMainWorld('api', {
     return webUtils.getPathForFile(file);
   },
 
+  // Setup / first-run
+  getSetupStatus: (): Promise<{ needsSetup: boolean; settingsPath: string }> => {
+    return ipcRenderer.invoke('get-setup-status');
+  },
+
+  openSettingsFile: (): Promise<boolean> => {
+    return ipcRenderer.invoke('open-settings-file');
+  },
+
+  reloadSettings: (): Promise<{ success: boolean; needsSetup: boolean }> => {
+    return ipcRenderer.invoke('reload-settings');
+  },
+
 });

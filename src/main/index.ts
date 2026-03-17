@@ -15,46 +15,108 @@ import * as log from 'electron-log';
 let mainWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
 
-// Load AI Gateway configuration from ~/.az-avatar/settings.json
-const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
-let TRUEFOUNDRY_GATEWAY: string;
-let TRUEFOUNDRY_API_KEY: string;
-let AZ_AVATAR_AI_MODEL: string;
+// --- Settings & first-run setup ---
+const AZ_AVATAR_DIR = path.join(os.homedir(), '.az-avatar');
+const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
 
-try {
-  const settingsRaw = fs.readFileSync(settingsPath, 'utf-8');
-  const settingsJson = JSON.parse(settingsRaw);
-  const aiGateway = settingsJson['AI Gateway'];
-  if (!aiGateway) {
-    throw new Error('Missing "AI Gateway" section in settings.json');
-  }
-  TRUEFOUNDRY_GATEWAY = aiGateway['AI Gateway URL'];
-  TRUEFOUNDRY_API_KEY = aiGateway['AI Gateway Key'];
-  AZ_AVATAR_AI_MODEL = aiGateway['AI Model'] || 'gpt-4o';
+// Default template for first-run settings
+const SETTINGS_TEMPLATE = {
+  user: { name: 'Your Name', id: 'your-id' },
+  avatar: { name: 'George' },
+  role: 'Your Role',
+  organisation: 'Your Organisation',
+  'AI Gateway': {
+    'AI Gateway URL': 'https://your-ai-gateway-url',
+    'AI Gateway Key': 'your-api-key-here',
+    'AI Model': 'anthropic/claude-sonnet-4-20250514',
+  },
+};
 
-  if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
-    throw new Error('Missing "AI Gateway URL" or "AI Gateway Key" in settings.json');
+let needsSetup = false;
+let TRUEFOUNDRY_GATEWAY = '';
+let TRUEFOUNDRY_API_KEY = '';
+let AZ_AVATAR_AI_MODEL = 'gpt-4o';
+let openai: OpenAI | null = null;
+let toolDiscovery: ToolDiscoveryService | null = null;
+
+/**
+ * Ensure ~/.az-avatar/ directory exists and try to load settings.
+ * If settings are missing or incomplete, creates a template and sets needsSetup=true.
+ * Returns true if settings loaded successfully, false if setup is needed.
+ */
+function initializeSettings(): boolean {
+  // Ensure ~/.az-avatar/ directory exists
+  if (!fs.existsSync(AZ_AVATAR_DIR)) {
+    fs.mkdirSync(AZ_AVATAR_DIR, { recursive: true });
+    console.log('Created', AZ_AVATAR_DIR);
   }
-} catch (error) {
-  console.error(`Error: Could not load AI Gateway config from ${settingsPath}`);
-  console.error(error instanceof Error ? error.message : error);
-  console.error('Please ensure ~/.az-avatar/settings.json has an "AI Gateway" section with "AI Gateway URL" and "AI Gateway Key"');
-  process.exit(1);
+
+  // If settings.json doesn't exist, create template
+  if (!fs.existsSync(SETTINGS_PATH)) {
+    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(SETTINGS_TEMPLATE, null, 2), 'utf-8');
+    console.log('Created template settings.json at', SETTINGS_PATH);
+    needsSetup = true;
+    return false;
+  }
+
+  // Try to load and validate settings
+  try {
+    const settingsRaw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
+    const settingsJson = JSON.parse(settingsRaw);
+    const aiGateway = settingsJson['AI Gateway'];
+
+    if (!aiGateway) {
+      console.warn('Missing "AI Gateway" section in settings.json');
+      needsSetup = true;
+      return false;
+    }
+
+    const gatewayUrl = aiGateway['AI Gateway URL'];
+    const gatewayKey = aiGateway['AI Gateway Key'];
+
+    if (!gatewayUrl || !gatewayKey ||
+        gatewayUrl === 'https://your-ai-gateway-url' ||
+        gatewayKey === 'your-api-key-here') {
+      console.warn('Settings contain placeholder values — setup needed');
+      needsSetup = true;
+      return false;
+    }
+
+    // Settings are valid — initialize everything
+    TRUEFOUNDRY_GATEWAY = gatewayUrl;
+    TRUEFOUNDRY_API_KEY = gatewayKey;
+    AZ_AVATAR_AI_MODEL = aiGateway['AI Model'] || 'gpt-4o';
+
+    openai = new OpenAI({
+      apiKey: TRUEFOUNDRY_API_KEY,
+      baseURL: TRUEFOUNDRY_GATEWAY,
+      timeout: 5 * 60 * 1000,
+      defaultHeaders: {
+        'X-TFY-METADATA': '{}',
+        'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
+      },
+    });
+
+    toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY, TRUEFOUNDRY_API_KEY);
+    needsSetup = false;
+    console.log('Settings loaded successfully from', SETTINGS_PATH);
+    return true;
+
+  } catch (error) {
+    console.error('Error loading settings:', error instanceof Error ? error.message : error);
+    needsSetup = true;
+    return false;
+  }
 }
 
-// Initialize OpenAI client for TrueFoundry gateway
-const openai = new OpenAI({
-  apiKey: TRUEFOUNDRY_API_KEY,
-  baseURL: TRUEFOUNDRY_GATEWAY,
-  timeout: 5 * 60 * 1000, // 5 minutes — large tool call arguments (e.g. set_editor_content) need time to stream
-  defaultHeaders: {
-    'X-TFY-METADATA': '{}',
-    'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
-  },
-});
+// Run initialization immediately
+initializeSettings();
 
-// Initialize tool discovery service (values guaranteed to exist by check above)
-const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY, TRUEFOUNDRY_API_KEY);
+// Helper to get toolDiscovery safely — throws if not initialized
+function getToolDiscovery(): ToolDiscoveryService {
+  if (!toolDiscovery) throw new Error('AI Gateway not configured. Please complete setup first.');
+  return toolDiscovery;
+}
 
 // Abort controller for stopping generation mid-stream
 let currentAbortController: AbortController | null = null;
@@ -152,7 +214,7 @@ async function executeTool(toolName: string, toolArgs: Record<string, unknown>):
 
   try {
     // Get local MCP server from discovery service
-    const localMcpServer = toolDiscovery.getLocalMcpServer();
+    const localMcpServer = getToolDiscovery().getLocalMcpServer();
     const localTools = await localMcpServer.listTools();
     const isLocalTool = localTools.some(t => t.name === toolName);
 
@@ -179,7 +241,7 @@ async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown
   const mcpEndpoint = `${TRUEFOUNDRY_GATEWAY}/mcp/fetch/server`;
 
   // Get the MCP session ID from the discovery service
-  const sessionId = toolDiscovery.getSessionId();
+  const sessionId = getToolDiscovery().getSessionId();
   if (!sessionId) {
     throw new Error('No MCP session ID available. Tool discovery may have failed.');
   }
@@ -536,6 +598,7 @@ function emergencyTrimConversation(messages: any[]): any[] {
 
 // Chat function using TrueFoundry gateway
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
+  if (!openai) return { success: false, error: 'AI Gateway not configured. Please complete setup first.' };
   try {
     const response = await openai.chat.completions.create({
       model: AZ_AVATAR_AI_MODEL,
@@ -573,9 +636,14 @@ async function chatStreamWithTools(
   abortSignal?: AbortSignal,
   options?: { voiceMode?: boolean }
 ): Promise<void> {
+  if (!openai || !toolDiscovery) {
+    onError('AI Gateway not configured. Please complete setup first.');
+    onDone();
+    return;
+  }
   try {
     // Discover available tools
-    const tools = await toolDiscovery.discoverTools();
+    const tools = await getToolDiscovery().discoverTools();
 
     if (tools.length === 0) {
       console.log('WARNING: No tools discovered — proceeding without tools');
@@ -618,7 +686,7 @@ async function chatStreamWithTools(
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
 
     // Inject skills catalog into the system prompt
-    const localMcpServer = toolDiscovery.getLocalMcpServer();
+    const localMcpServer = getToolDiscovery().getLocalMcpServer();
     const skillsManager = localMcpServer.getSkillsManager();
     const skillsCatalogXml = skillsManager.getCatalogXml();
     const skillsBlock = skillsCatalogXml
@@ -1314,7 +1382,9 @@ function createWindow() {
   });
 
   // Set main window reference for local MCP server (editor operations)
-  toolDiscovery.setMainWindow(mainWindow);
+  if (toolDiscovery) {
+    toolDiscovery.setMainWindow(mainWindow);
+  }
 }
 
 function setupIpcHandlers() {
@@ -1356,15 +1426,34 @@ function setupIpcHandlers() {
     }
   });
 
+  // --- Setup / first-run IPC ---
+  ipcMain.handle('get-setup-status', () => {
+    return { needsSetup, settingsPath: SETTINGS_PATH };
+  });
+
+  ipcMain.handle('open-settings-file', async () => {
+    const { shell } = require('electron');
+    await shell.openPath(SETTINGS_PATH);
+    return true;
+  });
+
+  ipcMain.handle('reload-settings', () => {
+    const ok = initializeSettings();
+    if (ok && toolDiscovery && mainWindow) {
+      toolDiscovery.setMainWindow(mainWindow);
+    }
+    return { success: ok, needsSetup };
+  });
+
   // Discover available tools
   ipcMain.handle('discover-tools', async () => {
-    return toolDiscovery.discoverTools();
+    return getToolDiscovery().discoverTools();
   });
 
   // Refresh tool cache
   ipcMain.handle('refresh-tools', async () => {
-    toolDiscovery.clearCache();
-    return toolDiscovery.discoverTools();
+    getToolDiscovery().clearCache();
+    return getToolDiscovery().discoverTools();
   });
 
   // === Multi-conversation persistence ===
@@ -1642,7 +1731,7 @@ function setupIpcHandlers() {
   // Skills IPC handlers
   ipcMain.handle('skills-list', async () => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const catalog = skillsManager.getCatalog();
       const activeSkills = skillsManager.getActiveSkills();
@@ -1661,7 +1750,7 @@ function setupIpcHandlers() {
 
   ipcMain.handle('skills-get', async (_event, name: string) => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const skill = skillsManager.getSkill(name);
       if (!skill) {
@@ -1676,7 +1765,7 @@ function setupIpcHandlers() {
 
   ipcMain.handle('skills-get-raw', async (_event, name: string) => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const raw = skillsManager.getRawSkillContent(name);
       if (raw === null) {
@@ -1691,7 +1780,7 @@ function setupIpcHandlers() {
 
   ipcMain.handle('skills-save-raw', async (_event, name: string, content: string) => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const filePath = skillsManager.saveRawSkillContent(name, content);
       return { success: true, filePath };
@@ -1703,7 +1792,7 @@ function setupIpcHandlers() {
 
   ipcMain.handle('skills-delete', async (_event, name: string) => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const deleted = skillsManager.deleteSkill(name);
       if (!deleted) {
@@ -1718,7 +1807,7 @@ function setupIpcHandlers() {
 
   ipcMain.handle('skills-open-dir', async () => {
     try {
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const skillsManager = localMcpServer.getSkillsManager();
       const dir = skillsManager.getSkillsDir();
       const { shell } = require('electron');
@@ -1772,7 +1861,7 @@ function setupIpcHandlers() {
       });
 
       // Register this editor window with the local MCP server
-      const localMcpServer = toolDiscovery.getLocalMcpServer();
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
       localMcpServer.setEditorWindow(editorWindow);
 
       // Sync tabs back to main window before the editor window closes
@@ -1816,7 +1905,7 @@ function setupIpcHandlers() {
       });
 
       editorWindow.on('closed', () => {
-        const localMcpServer = toolDiscovery.getLocalMcpServer();
+        const localMcpServer = getToolDiscovery().getLocalMcpServer();
         localMcpServer.setEditorWindow(null);
         editorWindow = null;
       });
@@ -1854,7 +1943,7 @@ function setupIpcHandlers() {
         title = data.title;
 
         // Unregister before closing
-        const localMcpServer = toolDiscovery.getLocalMcpServer();
+        const localMcpServer = getToolDiscovery().getLocalMcpServer();
         localMcpServer.setEditorWindow(null);
 
         // Close the editor window (remove listener first to prevent double-notification)
