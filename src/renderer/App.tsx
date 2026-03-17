@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import azLogo from './assets/az-icon.png';
 
+declare const __APP_VERSION__: string;
+
 // ─── Editor Tab Types ────────────────────────────────────────────────
 interface EditorTab {
   id: string;
@@ -1124,6 +1126,7 @@ function App() {
               🔧 {availableTools.length} tools
             </button>
           )}
+          <span className="version-label" title="AZ-Avatar version">v{__APP_VERSION__}</span>
         </div>
       </header>
 
