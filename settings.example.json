@@ -1,0 +1,16 @@
+{
+  "user": {
+    "name": "Your Name",
+    "id": "your-id"
+  },
+  "avatar": {
+    "name": "George"
+  },
+  "role": "Your Role",
+  "organisation": "Your Organisation",
+  "AI Gateway": {
+    "AI Gateway URL": "https://your-ai-gateway-url",
+    "AI Gateway Key": "your-api-key-here",
+    "AI Model": "anthropic/claude-sonnet-4-20250514"
+  }
+}

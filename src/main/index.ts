@@ -1,4 +1,7 @@
-import dotenv from 'dotenv';
+// Disable SSL verification for corporate proxy (must be before any imports that make network calls)
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+
+
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import path from 'path';
 import fs from 'fs';
@@ -9,29 +12,33 @@ import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 
-// Load environment variables from .env file
-// In packaged app, Finder doesn't set CWD to the app directory,
-// so we also check ~/.az-avatar/.env for the config
-const userEnvPath = path.join(os.homedir(), '.az-avatar', '.env');
-if (fs.existsSync(userEnvPath)) {
-  dotenv.config({ path: userEnvPath });
-}
-// Also try CWD/.env (works in dev mode)
-dotenv.config();
-
 let mainWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
 
-// Gateway configuration - TrueFoundry only
-const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
-const AZ_AVATAR_AI_MODEL = process.env.AZ_AVATAR_AI_MODEL || 'gpt-4o';
-const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_GATEWAY_KEY || process.env.AI_GATEWAY_SECRET;
+// Load AI Gateway configuration from ~/.az-avatar/settings.json
+const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
+let TRUEFOUNDRY_GATEWAY: string;
+let TRUEFOUNDRY_API_KEY: string;
+let AZ_AVATAR_AI_MODEL: string;
 
-// Check env vars but don't quit yet (app not ready)
-if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
-  console.error('Error: AZ_AI_GATEWAY and AZ_AI_GATEWAY_KEY must be set in .env file');
-  console.error('Please create a .env file based on .env.example');
-  // Exit without calling app.quit() since app isn't ready yet
+try {
+  const settingsRaw = fs.readFileSync(settingsPath, 'utf-8');
+  const settingsJson = JSON.parse(settingsRaw);
+  const aiGateway = settingsJson['AI Gateway'];
+  if (!aiGateway) {
+    throw new Error('Missing "AI Gateway" section in settings.json');
+  }
+  TRUEFOUNDRY_GATEWAY = aiGateway['AI Gateway URL'];
+  TRUEFOUNDRY_API_KEY = aiGateway['AI Gateway Key'];
+  AZ_AVATAR_AI_MODEL = aiGateway['AI Model'] || 'gpt-4o';
+
+  if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
+    throw new Error('Missing "AI Gateway URL" or "AI Gateway Key" in settings.json');
+  }
+} catch (error) {
+  console.error(`Error: Could not load AI Gateway config from ${settingsPath}`);
+  console.error(error instanceof Error ? error.message : error);
+  console.error('Please ensure ~/.az-avatar/settings.json has an "AI Gateway" section with "AI Gateway URL" and "AI Gateway Key"');
   process.exit(1);
 }
 
@@ -47,7 +54,7 @@ const openai = new OpenAI({
 });
 
 // Initialize tool discovery service (values guaranteed to exist by check above)
-const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY!, TRUEFOUNDRY_API_KEY!);
+const toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY, TRUEFOUNDRY_API_KEY);
 
 // Abort controller for stopping generation mid-stream
 let currentAbortController: AbortController | null = null;

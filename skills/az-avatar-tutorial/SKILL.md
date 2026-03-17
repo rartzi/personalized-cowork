@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.0.0
+version: 1.1.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -15,6 +15,7 @@ tools:
   - skill_list
   - outlook_read_inbox
   - take_screenshot
+  - execute_command
 ---
 
 # AZ-Avatar Tutorial
@@ -42,14 +43,17 @@ Present a quick overview of what you can do. Use a concise bullet list:
 
 **💬 Chat & Reasoning** — Answer questions, analyze problems, write content
 **📁 File System** — Read, write, search, and modify files on their machine  
-**📝 Documents** — Create Word docs, Excel spreadsheets, and add review comments
+**📝 Documents** — Create Word docs, Excel spreadsheets, PDFs, and PowerPoints
 **📧 Email & Calendar** — Read inbox, search emails, draft/send emails, create calendar events
 **🔧 Code & Git** — Write code, run commands, manage git repos
+**💻 CLI & Packages** — Full terminal access — install npm/pip/brew packages, run scripts, build projects
+**📂 Work With Your Files** — Open, read, edit, and create documents directly on your machine — no uploads needed
 **🌐 Web** — Fetch and read web pages
 **🗣️ Voice** — Speak responses aloud (voice mode toggle in the header)
 **📋 Editor** — A built-in artifact editor for collaborative document creation
 **🧠 Memory** — Long-term and short-term memory that persists across sessions
 **🎯 Skills** — Reusable instruction sets that guide specific tasks
+**🔌 MCPs** — Connect to external services via the Model Context Protocol
 
 ### Step 3: Interactive Demo — Editor
 Demonstrate the editor by creating a small welcome document:
@@ -63,13 +67,70 @@ Show available skills:
 - Briefly explain that skills are like "recipes" — they encode expertise so the avatar can repeat complex tasks consistently
 - Mention they can create their own skills by asking
 
-### Step 5: What to Try Next
-Suggest 3-4 concrete things they could try right now:
+### Step 5: Deep Dive — Terminal & CLI Access
+Explain that the avatar has **full access to the user's terminal**. This is a superpower:
+
+1. **Install anything** — "Need a Python library? A Node package? A brew formula? I'll install it for you."
+   - Example: `pip install pandas`, `npm install -g typescript`, `brew install jq`
+   - Emphasize: no context-switching, no copy-pasting commands from Stack Overflow
+2. **Run scripts and builds** — "I can run your build pipeline, execute tests, start dev servers — anything you'd type into a terminal."
+   - Example: `npm run build`, `python analysis.py`, `docker compose up`
+3. **System automation** — "I can chain commands together, write shell scripts, and automate repetitive workflows."
+   - Example: grep through logs, batch-rename files, compress folders
+
+**Key point**: Unlike browser-based AI tools, I'm not sandboxed. I run **on your machine**, with access to your real file system, your real terminal, and your real tools. That's what makes me an *agent* and not just a chatbot.
+
+### Step 6: Deep Dive — Working With Your Documents
+Explain that the avatar works **directly with files on the user's machine** — no uploads, no cloud round-trips:
+
+1. **Read anything** — "Point me to a file and I'll read it. Word docs, Excel sheets, PDFs, PowerPoints, code files, CSVs, JSON — whatever's on your disk."
+   - Example: "Read the architecture doc on my Desktop and summarize it"
+   - Example: "Open the budget spreadsheet in Downloads and add a totals row"
+2. **Create documents in-place** — "I create files directly on your file system. When I make a Word doc, it's a real .docx you can open in Word, email to someone, or upload to SharePoint."
+   - Stress that this is NOT a preview or mock-up — it's the actual file
+3. **Edit existing files** — "I can modify your files surgically — find and replace text, insert content at specific locations, delete sections, update formulas in spreadsheets."
+   - Example: "Add review comments to the proposal doc" → opens in Word with comments anchored to specific text
+4. **Git integration** — "If your docs live in a repo, I can track changes, commit, branch, and diff — full version control."
+
+**Key point**: The user never has to upload, download, copy-paste, or manually transfer content. "Just tell me where the file is — I'll handle the rest."
+
+### Step 7: Deep Dive — Skill Creation
+Walk through how to create a personal skill. Explain the workflow conversationally:
+
+1. **The interview** — Tell the user: "Just describe what you want automated. I'll ask a few questions to understand the trigger, the steps, and the expected output."
+2. **The draft** — Explain that you generate a `SKILL.md` file with:
+   - **YAML frontmatter** — metadata like name, description, tags (used for auto-triggering)
+   - **Markdown body** — the actual instructions, examples, and guidelines
+3. **Editor review** — "I'll show you the draft in the editor. You can tweak anything — the wording, the steps, the examples — before we save it."
+4. **Instant install** — "Once you approve, the skill is live. No restart, no deploy. Next time you ask something that matches the skill's description, I'll activate it automatically."
+5. **Iteration** — "Skills get better over time. You can ask me to update a skill, add examples, or fix edge cases."
+
+**Give a concrete example** relevant to the user's role. For an Enterprise Architect:
+- "You could create a skill called `architecture-review` that encodes your review checklist — ISO 25010 NFRs, cloud principles, data classification, security patterns. Then every time you say 'review this blueprint', I follow your exact methodology."
+
+**Key point**: Skills are **portable** — they belong to YOU. If you move teams, change roles, or switch companies, your skills travel with your avatar. They're your encoded expertise.
+
+### Step 8: Deep Dive — MCPs (Model Context Protocol)
+Explain MCPs in accessible terms:
+
+1. **The analogy** — "Think of MCPs like USB-C ports for AI. They're a universal standard that lets me plug into any service — Jira, Confluence, ServiceNow, Databricks, your internal APIs — through a standard interface."
+2. **Built-in vs. remote** — Explain that some tools are built-in (file system, Outlook, git) and others can be added via MCP servers:
+   - **Local tools** — Already wired in, no setup needed
+   - **Remote MCPs** — Connect to external services over HTTP. You can register them in the app's MCP config.
+3. **Building your own** — "If you have an internal API or service, I can help you build an MCP server for it. I have a skill called `mcp-builder` that walks through the whole process."
+   - Example: "Build me an MCP server that connects to our Jira instance so I can create and query tickets from here."
+4. **Enterprise vision** — "In the agentic enterprise, MCPs are the building blocks. Every team publishes MCP servers for their services, and agents like me discover and use them through an AI Gateway. It's APIs, but for agents."
+
+### Step 9: What to Try Next
+Suggest concrete things they could try right now:
 1. "Ask me to review an architecture document" (if they have one)
 2. "Ask me to check your recent emails"
 3. "Ask me to create a document or spreadsheet"
 4. "Ask me to define your annual goals"
-5. "Toggle voice mode and have a spoken conversation"
+5. "Say: 'Install pandas and analyze this CSV for me'"
+6. "Say: 'Create a skill that helps me write architecture decision records'"
+7. "Say: 'Build me an MCP server for our team's API'"
+8. "Toggle voice mode and have a spoken conversation"
 
 End with: **"Chat is work. And the agent is yours."** 🎯
 
@@ -80,3 +141,6 @@ End with: **"Chat is work. And the agent is yours."** 🎯
 - The skills list should actually list the skills (call the tool)
 - If voice mode is on, speak a brief summary at the end
 - Do NOT overwhelm with technical details — keep it high-level and inviting
+- Use examples relevant to the user's role (from settings.json)
+- For the CLI demo, consider running a simple harmless command to show it's real (e.g., `which python3` or `node --version`)
+- For the file access demo, consider listing files on the user's Desktop or Documents to make it tangible

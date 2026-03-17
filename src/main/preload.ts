@@ -80,17 +80,37 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('editor-content-response', { content, title, tabs, activeTabIndex });
   },
 
-  // Conversation persistence (short-term memory)
-  saveConversation: (data: { messages: ChatMessage[]; timestamp: string }): Promise<{ success: boolean; error?: string }> => {
+  // Conversation persistence (multi-conversation)
+  saveConversation: (data: { id: string; messages: ChatMessage[]; timestamp: string }): Promise<{ success: boolean; error?: string }> => {
     return ipcRenderer.invoke('save-conversation', data);
   },
 
-  loadConversation: (): Promise<{ success: boolean; data?: { messages: ChatMessage[]; timestamp: string } | null; error?: string }> => {
-    return ipcRenderer.invoke('load-conversation');
+  loadConversation: (id?: string): Promise<{ success: boolean; data?: { messages: ChatMessage[]; timestamp: string } | null; activeId?: string; index?: any; error?: string }> => {
+    return ipcRenderer.invoke('load-conversation', id);
   },
 
-  clearConversation: (): Promise<{ success: boolean; error?: string }> => {
-    return ipcRenderer.invoke('clear-conversation');
+  clearConversation: (id?: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('clear-conversation', id);
+  },
+
+  listConversations: (): Promise<{ success: boolean; data?: any; error?: string }> => {
+    return ipcRenderer.invoke('list-conversations');
+  },
+
+  createConversation: (title?: string): Promise<{ success: boolean; data?: any; error?: string }> => {
+    return ipcRenderer.invoke('create-conversation', title);
+  },
+
+  switchConversation: (id: string): Promise<{ success: boolean; data?: any; error?: string }> => {
+    return ipcRenderer.invoke('switch-conversation', id);
+  },
+
+  renameConversation: (id: string, newTitle: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('rename-conversation', id, newTitle);
+  },
+
+  deleteConversation: (id: string): Promise<{ success: boolean; data?: any; error?: string }> => {
+    return ipcRenderer.invoke('delete-conversation', id);
   },
 
   // Skills

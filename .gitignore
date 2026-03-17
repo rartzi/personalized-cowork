@@ -6,6 +6,7 @@ dist/
 release/
 
 # Environment files
+# Environment / secrets (legacy)
 .env
 .env.local
 
