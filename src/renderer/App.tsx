@@ -390,6 +390,7 @@ function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [streamingContent, setStreamingContent] = useState('');
@@ -750,6 +751,13 @@ function App() {
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+  }, []);
+
+  const handleCopyMessage = useCallback((content: string, index: number) => {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopiedMessageIndex(index);
+      setTimeout(() => setCopiedMessageIndex(null), 2000);
+    });
   }, []);
 
   const handleSubmit = useCallback(async () => {
@@ -1276,9 +1284,18 @@ function App() {
           <>
             {messages.map((message, index) => (
               <div key={index} className={`message ${message.role}`}>
-                <span className="message-role">
-                  {message.role === 'user' ? 'You' : 'George'}
-                </span>
+                <div className="message-header-row">
+                  <span className="message-role">
+                    {message.role === 'user' ? 'You' : 'George'}
+                  </span>
+                  <button
+                    className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}
+                    onClick={() => handleCopyMessage(message.content, index)}
+                    title={copiedMessageIndex === index ? 'Copied!' : 'Copy message'}
+                  >
+                    {copiedMessageIndex === index ? '✓' : '📋'}
+                  </button>
+                </div>
                 <div className="message-content">
                   {message.images && message.images.length > 0 && (
                     <div className="message-images">
