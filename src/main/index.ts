@@ -62,6 +62,57 @@ let AZ_AVATAR_AI_MODEL = 'gpt-4o';
 let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
 
+/** Default content for files created on first run */
+const DEFAULT_FILES: Record<string, string> = {
+  'system-prompt.md': `# User System Prompt
+
+This file is user-editable. Add your custom instructions, personality preferences, and guidelines here.
+The hardcoded system prompt (in source code) handles core rules and the loading sequence.
+
+## Identity
+
+You are AZ Avatar, an AI assistant at AstraZeneca.
+
+## Behaviour
+
+- Be direct, concise, and professional
+- Use tools proactively when they would help accomplish a task
+- When making multiple independent tool calls, batch them in a single response
+- Never guess required parameter values — ask if missing
+- Use the exact values the user provides (especially quoted strings)
+`,
+  'long-term-memory.md': `# Long-term Memory
+
+This file stores important facts, decisions, and knowledge that persist across sessions.
+The AI updates this proactively when it learns something important.
+`,
+  'short-term-memory.md': `# Short-Term Memory — Current Session
+
+This file tracks current tasks, in-progress work, and session context.
+It gets updated as tasks progress and cleared when they complete.
+`,
+};
+
+/**
+ * Create default files in ~/.az-avatar/ if they don't exist.
+ * Called on every startup to ensure the directory is properly populated.
+ */
+function initializeDefaultFiles(): void {
+  for (const [filename, content] of Object.entries(DEFAULT_FILES)) {
+    const filePath = path.join(AZ_AVATAR_DIR, filename);
+    if (!fs.existsSync(filePath)) {
+      fs.writeFileSync(filePath, content, 'utf-8');
+      console.log('Created default', filePath);
+    }
+  }
+  // Ensure conversations directory exists
+  const conversationsDir = path.join(AZ_AVATAR_DIR, 'conversations');
+  if (!fs.existsSync(conversationsDir)) {
+    fs.mkdirSync(conversationsDir, { recursive: true });
+    console.log('Created', conversationsDir);
+  }
+}
+
 /**
  * Ensure ~/.az-avatar/ directory exists and try to load settings.
  * If settings are missing or incomplete, creates a template and sets needsSetup=true.
@@ -73,6 +124,9 @@ function initializeSettings(): boolean {
     fs.mkdirSync(AZ_AVATAR_DIR, { recursive: true });
     console.log('Created', AZ_AVATAR_DIR);
   }
+
+  // Create default files if they don't exist
+  initializeDefaultFiles();
 
   // If settings.json doesn't exist, create from template
   if (!fs.existsSync(SETTINGS_PATH)) {
