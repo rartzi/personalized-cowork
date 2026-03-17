@@ -27,11 +27,16 @@ export class LocalMcpServer {
   private editorWindow: BrowserWindow | null = null;
   private outlookTools: OutlookTools;
   private skillsManager: SkillsManager;
+  private _voiceMode: boolean = false;
 
   constructor() {
     this.sessionId = `local-${Date.now()}`;
     this.outlookTools = new OutlookTools();
     this.skillsManager = new SkillsManager();
+  }
+
+  setVoiceMode(enabled: boolean) {
+    this._voiceMode = enabled;
   }
 
   getSkillsManager(): SkillsManager {
@@ -72,7 +77,7 @@ export class LocalMcpServer {
    * List available tools (MCP protocol: tools/list)
    */
   async listTools(): Promise<any[]> {
-    return [
+    let allTools: any[] = [
       {
         name: 'read_file',
         description: 'Read contents of a local file. Returns the file content as text.',
@@ -831,6 +836,13 @@ export class LocalMcpServer {
 
       ...this.outlookTools.getToolDefinitions(),
     ];
+
+    // Hardcoded: hide speak tool when voice mode is off
+    if (!this._voiceMode) {
+      allTools = allTools.filter(t => t.name !== 'speak');
+    }
+
+    return allTools;
   }
 
   /**
@@ -900,6 +912,9 @@ export class LocalMcpServer {
       case 'take_screenshot':
         return this.takeScreenshot();
       case 'speak':
+        if (!this._voiceMode) {
+          return { content: [{ type: 'text', text: 'Voice mode is off. The speak tool is not available.' }] };
+        }
         return this.speak(args.text as string, args.voice as string | undefined, args.rate as number | undefined);
 
       // Skills operations

@@ -664,6 +664,10 @@ async function chatStreamWithTools(
     return;
   }
   try {
+    // Set voice mode on local MCP server so it can show/hide the speak tool
+    const voiceEnabled = options?.voiceMode ?? false;
+    getToolDiscovery().getLocalMcpServer().setVoiceMode(voiceEnabled);
+
     // Discover available tools
     const tools = await getToolDiscovery().discoverTools();
 
