@@ -1276,6 +1276,25 @@ function App() {
             <p className="tagline">
               Talk to your agentic avatar and make things done.
             </p>
+            <button
+              className="start-here-btn"
+              onClick={() => {
+                const tutorialMessage: Message = {
+                  role: 'user',
+                  content: 'Start the tutorial — show me what you can do!',
+                };
+                setMessages([tutorialMessage]);
+                setError(null);
+                setIsLoading(true);
+                streamingContentRef.current = '';
+                setStreamingContent('');
+                setActiveTools([]);
+                isNearBottomRef.current = true;
+                window.api.chatStream([tutorialMessage], voiceMode ? { voiceMode: true } : undefined);
+              }}
+            >
+              🚀 Start here
+            </button>
             <span className="welcome-credit">
               Developed by Aleix Puig and Claude — AI Enterprise Architecture
             </span>
