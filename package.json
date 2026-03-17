@@ -29,6 +29,8 @@
     "docx": "^9.6.0",
     "dotenv": "^17.3.1",
     "electron": "^40.6.1",
+    "electron-log": "^5.4.3",
+    "electron-updater": "^6.8.3",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.1",
     "openai": "^6.25.0",
@@ -59,10 +61,26 @@
       "dist/**/*",
       "assets/**/*"
     ],
+    "extraResources": [
+      {
+        "from": "skills",
+        "to": "skills",
+        "filter": ["**/*"]
+      }
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "kcvm063_azu",
+      "repo": "az-avatar"
+    },
     "icon": "assets/icon.png",
     "mac": {
       "category": "public.app-category.productivity",
-      "icon": "assets/icon.png"
+      "icon": "assets/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
     },
     "win": {
       "target": [

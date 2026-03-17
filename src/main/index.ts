@@ -6,6 +6,7 @@ import os from 'os';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
+import { initAutoUpdater } from './auto-updater';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -1656,6 +1657,11 @@ function setupIpcHandlers() {
 app.whenReady().then(() => {
   setupIpcHandlers();
   createWindow();
+
+  // Auto-updater: check for updates in packaged builds
+  if (app.isPackaged && mainWindow) {
+    initAutoUpdater(mainWindow);
+  }
 });
 
 app.on('window-all-closed', () => {

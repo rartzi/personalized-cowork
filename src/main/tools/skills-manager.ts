@@ -34,12 +34,22 @@ export interface SkillCatalogEntry {
 
 export class SkillsManager {
   private localSkillsDir: string;
+  private builtinSkillsDir: string;
   private skillCache: Map<string, SkillDefinition> = new Map();
   private activeSkills: Set<string> = new Set();
 
   constructor() {
-    // Skills live in ~/.az-avatar/skills/
+    // Personal skills live in ~/.az-avatar/skills/
     this.localSkillsDir = path.join(app.getPath('home'), '.az-avatar', 'skills');
+    
+    // Built-in skills shipped with the app
+    // In dev: <project>/skills/  |  In production: <app>/Contents/Resources/skills/
+    if (app.isPackaged) {
+      this.builtinSkillsDir = path.join(process.resourcesPath, 'skills');
+    } else {
+      this.builtinSkillsDir = path.join(app.getAppPath(), 'skills');
+    }
+    
     this.ensureSkillsDir();
   }
 
@@ -112,9 +122,32 @@ export class SkillsManager {
     this.skillCache.clear();
     const skills: SkillDefinition[] = [];
 
-    // Recursively scan local skills directory (supports subdirectories)
-    const skillFiles = this.findSkillFiles(this.localSkillsDir);
-    for (const { skillMdPath, dirPath } of skillFiles) {
+    // 1. Scan built-in skills shipped with the app
+    const builtinFiles = this.findSkillFiles(this.builtinSkillsDir);
+    for (const { skillMdPath, dirPath } of builtinFiles) {
+      try {
+        const content = fs.readFileSync(skillMdPath, 'utf-8');
+        const parsed = this.parseSkillMd(content);
+        if (parsed) {
+          const skill: SkillDefinition = {
+            frontmatter: parsed.frontmatter,
+            body: parsed.body,
+            filePath: skillMdPath,
+            dirPath,
+            source: 'local', // built-in skills appear as local
+          };
+          skills.push(skill);
+          this.skillCache.set(parsed.frontmatter.name, skill);
+        }
+      } catch {
+        // Skip unreadable files
+      }
+    }
+
+    // 2. Scan personal skills (~/.az-avatar/skills/)
+    //    Personal skills override built-in skills with the same name
+    const personalFiles = this.findSkillFiles(this.localSkillsDir);
+    for (const { skillMdPath, dirPath } of personalFiles) {
       try {
         const content = fs.readFileSync(skillMdPath, 'utf-8');
         const parsed = this.parseSkillMd(content);
@@ -126,7 +159,13 @@ export class SkillsManager {
             dirPath,
             source: 'local',
           };
-          skills.push(skill);
+          // If a built-in skill has the same name, personal overrides it
+          const existingIndex = skills.findIndex(s => s.frontmatter.name === parsed.frontmatter.name);
+          if (existingIndex >= 0) {
+            skills[existingIndex] = skill;
+          } else {
+            skills.push(skill);
+          }
           this.skillCache.set(parsed.frontmatter.name, skill);
         }
       } catch {
@@ -135,7 +174,6 @@ export class SkillsManager {
     }
 
     // TODO: Phase 3 — discover enterprise skills from AI Gateway
-    // Enterprise skills would override local skills with the same name
 
     return skills;
   }
