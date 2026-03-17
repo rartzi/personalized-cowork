@@ -1467,6 +1467,24 @@ function setupIpcHandlers() {
     return { success: ok, needsSetup };
   });
 
+  // Return avatar/user info from settings.json for UI display
+  ipcMain.handle('get-settings-info', () => {
+    try {
+      if (fs.existsSync(SETTINGS_PATH)) {
+        const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
+        const settings = JSON.parse(raw);
+        return {
+          avatarName: settings?.avatar?.name || 'AZ-Avatar',
+          userName: settings?.user?.name || 'You',
+          aiModel: settings?.['AI Gateway']?.['AI Model'] || '',
+        };
+      }
+    } catch (err) {
+      console.warn('Failed to read settings info:', err);
+    }
+    return { avatarName: 'AZ-Avatar', userName: 'You', aiModel: '' };
+  });
+
   // Discover available tools
   ipcMain.handle('discover-tools', async () => {
     return getToolDiscovery().discoverTools();

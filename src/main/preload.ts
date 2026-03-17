@@ -191,4 +191,8 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('reload-settings');
   },
 
+  getSettingsInfo: (): Promise<{ avatarName: string; userName: string; aiModel: string }> => {
+    return ipcRenderer.invoke('get-settings-info');
+  },
+
 });

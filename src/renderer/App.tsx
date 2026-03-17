@@ -124,6 +124,7 @@ declare global {
       getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string }>;
       openSettingsFile: () => Promise<boolean>;
       reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
+      getSettingsInfo: () => Promise<{ avatarName: string; userName: string; aiModel: string }>;
     };
   }
 }
@@ -414,6 +415,7 @@ function App() {
   // Setup / first-run state
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null); // null = loading
   const [settingsPath, setSettingsPath] = useState('');
+  const [avatarName, setAvatarName] = useState('AZ-Avatar');
   const [setupReloading, setSetupReloading] = useState(false);
 
   const [input, setInput] = useState('');
@@ -480,6 +482,11 @@ function App() {
     }).catch(() => {
       setNeedsSetup(false); // If the IPC fails, proceed normally
     });
+
+    // Load avatar name from settings
+    window.api.getSettingsInfo().then(info => {
+      if (info.avatarName) setAvatarName(info.avatarName);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1146,6 +1153,10 @@ function App() {
                 try {
                   const result = await window.api.reloadSettings();
                   if (result.success && !result.needsSetup) {
+                    // Reload avatar name from updated settings
+                    window.api.getSettingsInfo().then(info => {
+                      if (info.avatarName) setAvatarName(info.avatarName);
+                    }).catch(() => {});
                     setNeedsSetup(false);
                   } else {
                     setSetupReloading(false);
@@ -1570,7 +1581,7 @@ function App() {
               <div key={index} className={`message ${message.role}`}>
                 <div className="message-header-row">
                   <span className="message-role">
-                    {message.role === 'user' ? 'You' : 'George'}
+                    {message.role === 'user' ? 'You' : avatarName}
                   </span>
                   <button
                     className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}
@@ -1602,7 +1613,7 @@ function App() {
             ))}
             {streamingContent && (
               <div className="message assistant">
-                <span className="message-role">George</span>
+                <span className="message-role">{avatarName}</span>
                 <div className="message-content">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {streamingContent}
