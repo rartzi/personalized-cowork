@@ -40,6 +40,14 @@ interface Message {
   images?: ImageAttachment[];
 }
 
+interface ConversationMeta {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+
 interface Config {
   model: string;
   baseUrl: string;
@@ -95,9 +103,14 @@ declare global {
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => void;
-      saveConversation: (data: { messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
-      loadConversation: () => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; error?: string }>;
-      clearConversation: () => Promise<{ success: boolean; error?: string }>;
+      saveConversation: (data: { id: string; messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
+      loadConversation: (id?: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; activeId?: string; index?: any; error?: string }>;
+      clearConversation: (id?: string) => Promise<{ success: boolean; error?: string }>;
+      listConversations: () => Promise<{ success: boolean; data?: { activeId: string; conversations: ConversationMeta[] }; error?: string }>;
+      createConversation: (title?: string) => Promise<{ success: boolean; data?: { id: string; meta: ConversationMeta; index: { activeId: string; conversations: ConversationMeta[] } }; error?: string }>;
+      switchConversation: (id: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string }; error?: string }>;
+      renameConversation: (id: string, newTitle: string) => Promise<{ success: boolean; error?: string }>;
+      deleteConversation: (id: string) => Promise<{ success: boolean; data?: { activeId: string; conversations: ConversationMeta[] }; error?: string }>;
       onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
       getFilePath: (file: File) => string;
       editorPopOut: (data: { tabs: EditorTab[]; activeTabId: string }) => Promise<{ success: boolean; error?: string }>;
@@ -388,6 +401,10 @@ function App() {
   }
 
   const [messages, setMessages] = useState<Message[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string>('');
+  const [conversationList, setConversationList] = useState<ConversationMeta[]>([]);
+  const [showConversationList, setShowConversationList] = useState(false);
+
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
@@ -453,11 +470,15 @@ function App() {
       console.error('Failed to discover tools:', err);
     });
 
-    // Restore conversation from short-term memory
+    // Restore active conversation from multi-conversation store
     window.api.loadConversation().then(result => {
-      if (result.success && result.data && result.data.messages.length > 0) {
-        console.log('Restored conversation from', result.data.timestamp, `(${result.data.messages.length} messages)`);
-        setMessages(result.data.messages);
+      if (result.success) {
+        if (result.activeId) setActiveConversationId(result.activeId);
+        if (result.index?.conversations) setConversationList(result.index.conversations);
+        if (result.data && result.data.messages.length > 0) {
+          console.log('Restored conversation from', result.data.timestamp, `(${result.data.messages.length} messages)`);
+          setMessages(result.data.messages);
+        }
       }
     }).catch(err => {
       console.error('Failed to restore conversation:', err);
@@ -487,17 +508,18 @@ function App() {
     }
   }, [messages, streamingContent]);
 
-  // Auto-save conversation to short-term memory whenever messages change
+  // Auto-save conversation whenever messages change
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length > 0 && activeConversationId) {
       window.api.saveConversation({
+        id: activeConversationId,
         messages,
         timestamp: new Date().toISOString(),
       }).catch(err => {
         console.error('Failed to save conversation:', err);
       });
     }
-  }, [messages]);
+  }, [messages, activeConversationId]);
 
   // Handle streaming responses
   useEffect(() => {
@@ -816,24 +838,78 @@ function App() {
     window.api.chatStream(messagesToSend, voiceMode ? { voiceMode: true } : undefined);
   }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode]);
 
-  const handleNewChat = useCallback(() => {
-    const confirmed = window.confirm(
-      '⚠️ Start a new chat?\n\nThis will erase your entire conversation history. This action cannot be undone.'
-    );
-    if (!confirmed) return;
-
-    setMessages([]);
-    setInput('');
-    setPendingImages([]);
-    setPendingFiles([]);
-    setError(null);
-    setStreamingContent('');
-    streamingContentRef.current = '';
-    setActiveTools([]);
-    window.api.clearConversation().catch(err => {
-      console.error('Failed to clear conversation:', err);
-    });
+  const handleNewChat = useCallback(async () => {
+    // Create a new conversation without confirmation prompt
+    try {
+      const result = await window.api.createConversation();
+      if (result.success && result.data) {
+        setActiveConversationId(result.data.id);
+        setConversationList(result.data.index.conversations);
+        setMessages([]);
+        setInput('');
+        setPendingImages([]);
+        setPendingFiles([]);
+        setError(null);
+        setStreamingContent('');
+        streamingContentRef.current = '';
+        setActiveTools([]);
+      }
+    } catch (err) {
+      console.error('Failed to create new conversation:', err);
+    }
   }, []);
+
+  const handleSwitchConversation = useCallback(async (id: string) => {
+    try {
+      const result = await window.api.switchConversation(id);
+      if (result.success && result.data) {
+        setActiveConversationId(id);
+        setMessages(result.data.messages || []);
+        setShowConversationList(false);
+        setError(null);
+        setStreamingContent('');
+        streamingContentRef.current = '';
+        setActiveTools([]);
+      }
+    } catch (err) {
+      console.error('Failed to switch conversation:', err);
+    }
+  }, []);
+
+  const handleDeleteConversation = useCallback(async (id: string) => {
+    try {
+      const result = await window.api.deleteConversation(id);
+      if (result.success && result.data) {
+        setConversationList(result.data.conversations);
+        if (result.data.activeId !== activeConversationId) {
+          setActiveConversationId(result.data.activeId);
+          // Load the new active conversation
+          const loadResult = await window.api.switchConversation(result.data.activeId);
+          if (loadResult.success && loadResult.data) {
+            setMessages(loadResult.data.messages || []);
+          } else {
+            setMessages([]);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Failed to delete conversation:', err);
+    }
+  }, [activeConversationId]);
+
+  const handleRenameConversation = useCallback(async (id: string) => {
+    const meta = conversationList.find(c => c.id === id);
+    const newTitle = prompt('Rename conversation:', meta?.title || '');
+    if (!newTitle || newTitle === meta?.title) return;
+    try {
+      await window.api.renameConversation(id, newTitle);
+      setConversationList(prev => prev.map(c => c.id === id ? { ...c, title: newTitle } : c));
+    } catch (err) {
+      console.error('Failed to rename conversation:', err);
+    }
+  }, [conversationList]);
+
+
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -995,6 +1071,13 @@ function App() {
             title="Start a new conversation"
           >
             ✨ New Chat
+          </button>
+          <button
+            className={`tools-button ${showConversationList ? 'active' : ''}`}
+            onClick={() => setShowConversationList(!showConversationList)}
+            title="Conversation history"
+          >
+            📋 History
           </button>
           <button
             className={`tools-button ${showToolExecutions ? 'active' : ''}`}
@@ -1308,6 +1391,37 @@ function App() {
           </div>
         </div>
       )}
+
+      {/* Conversation History Sidebar */}
+      {showConversationList && (
+        <div className="conversation-sidebar">
+          <div className="conversation-sidebar-header">
+            <span>Conversations</span>
+            <button onClick={() => setShowConversationList(false)} title="Close">✕</button>
+          </div>
+          <div className="conversation-list">
+            {conversationList.map(conv => (
+              <div
+                key={conv.id}
+                className={`conversation-item${conv.id === activeConversationId ? ' active' : ''}`}
+                onClick={() => handleSwitchConversation(conv.id)}
+              >
+                <div className="conversation-item-title">{conv.title}</div>
+                <div className="conversation-item-date">
+                  {new Date(conv.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                </div>
+                <div className="conversation-item-actions">
+                  <button onClick={(e) => { e.stopPropagation(); handleRenameConversation(conv.id); }} title="Rename">✏️</button>
+                  {conversationList.length > 1 && (
+                    <button onClick={(e) => { e.stopPropagation(); handleDeleteConversation(conv.id); }} title="Delete">🗑️</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
 
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
