@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 import azLogo from './assets/az-icon.png';
 
 declare const __APP_VERSION__: string;
@@ -239,7 +240,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
       ) : (
         <div className="editor-preview">
           {tab.content ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
               {tab.content}
             </ReactMarkdown>
           ) : (
@@ -1605,7 +1606,7 @@ function App() {
                       ))}
                     </div>
                   )}
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
                     {message.content}
                   </ReactMarkdown>
                 </div>
@@ -1615,7 +1616,7 @@ function App() {
               <div className="message assistant">
                 <span className="message-role">{avatarName}</span>
                 <div className="message-content">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
                     {streamingContent}
                   </ReactMarkdown>
                   <span className="streaming-indicator" />

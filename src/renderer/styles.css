@@ -327,6 +327,13 @@ body {
   font-weight: 600;
 }
 
+.message-content svg {
+  max-width: 100%;
+  height: auto;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+
 /* Streaming indicator */
 .streaming-indicator {
   display: inline-block;
