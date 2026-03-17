@@ -424,7 +424,7 @@ function App() {
   const [skillsError, setSkillsError] = useState<string | null>(null);
   const [skillView, setSkillView] = useState<'list' | 'view' | 'edit'>('list');
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ 'personal': true, 'built-in': true, 'enterprise': true });
 
 
   // Image attachments state
