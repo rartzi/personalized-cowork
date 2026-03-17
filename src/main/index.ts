@@ -21,14 +21,14 @@ const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
 
 // Default template for first-run settings
 const SETTINGS_TEMPLATE = {
-  user: { name: 'Your Name', id: 'your-id' },
-  avatar: { name: 'George' },
-  role: 'Your Role',
-  organisation: 'Your Organisation',
+  user: { name: 'Your Name', id: 'Your PRID' },
+  avatar: { name: 'AZ-Avatar name' },
+  role: 'Assistant',
+  organisation: 'AstraZeneca',
   'AI Gateway': {
-    'AI Gateway URL': 'https://your-ai-gateway-url',
-    'AI Gateway Key': 'your-api-key-here',
-    'AI Model': 'anthropic/claude-sonnet-4-20250514',
+    'AI Gateway URL': 'https://v1.ai-gw.astrazeneca.net/api/llm',
+    'AI Gateway Key': '',
+    'AI Model': 'aws-bedrock/us.anthropic.claude-opus-4-6-v1',
   },
 };
 
@@ -74,9 +74,7 @@ function initializeSettings(): boolean {
     const gatewayUrl = aiGateway['AI Gateway URL'];
     const gatewayKey = aiGateway['AI Gateway Key'];
 
-    if (!gatewayUrl || !gatewayKey ||
-        gatewayUrl === 'https://your-ai-gateway-url' ||
-        gatewayKey === 'your-api-key-here') {
+    if (!gatewayUrl || !gatewayKey) {
       console.warn('Settings contain placeholder values — setup needed');
       needsSetup = true;
       return false;
