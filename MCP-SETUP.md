@@ -25,7 +25,7 @@ Contact your TrueFoundry administrator to get an API token with permission to:
 
 Once you have it, update `.env`:
 ```bash
-AZ_AI_KEY=your-new-api-token-with-permissions
+AZ_AI_GATEWAY_KEY=your-new-api-token-with-permissions
 ```
 
 ### Option 2: Manual Tool Configuration (Current Workaround)

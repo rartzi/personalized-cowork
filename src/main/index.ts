@@ -24,12 +24,12 @@ let editorWindow: BrowserWindow | null = null;
 
 // Gateway configuration - TrueFoundry only
 const TRUEFOUNDRY_GATEWAY = process.env.AZ_AI_GATEWAY;
-const AZ_AI_MODEL = process.env.AZ_AI_MODEL || 'gpt-4o';
-const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_KEY || process.env.AI_GATEWAY_SECRET;
+const AZ_AVATAR_AI_MODEL = process.env.AZ_AVATAR_AI_MODEL || 'gpt-4o';
+const TRUEFOUNDRY_API_KEY = process.env.AZ_AI_GATEWAY_KEY || process.env.AI_GATEWAY_SECRET;
 
 // Check env vars but don't quit yet (app not ready)
 if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
-  console.error('Error: AZ_AI_GATEWAY and AZ_AI_KEY must be set in .env file');
+  console.error('Error: AZ_AI_GATEWAY and AZ_AI_GATEWAY_KEY must be set in .env file');
   console.error('Please create a .env file based on .env.example');
   // Exit without calling app.quit() since app isn't ready yet
   process.exit(1);
@@ -531,7 +531,7 @@ function emergencyTrimConversation(messages: any[]): any[] {
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
   try {
     const response = await openai.chat.completions.create({
-      model: AZ_AI_MODEL,
+      model: AZ_AVATAR_AI_MODEL,
       messages: messages,
       max_tokens: 4096,
     });
@@ -830,7 +830,7 @@ Core rules:
       let response;
       try {
         response = await openai.chat.completions.create({
-          model: AZ_AI_MODEL,
+          model: AZ_AVATAR_AI_MODEL,
           messages: trimmedMessages,
           ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
           max_tokens: 4096,
@@ -846,7 +846,7 @@ Core rules:
         const dumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-${Date.now()}.json`);
         try {
           const fullPayload = {
-            model: AZ_AI_MODEL,
+            model: AZ_AVATAR_AI_MODEL,
             messages: trimmedMessages,
             tools: toolDefinitions,
           };
@@ -913,7 +913,7 @@ Core rules:
           console.log(`Retry payload: ~${(retryPayloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
           try {
             response = await openai.chat.completions.create({
-              model: AZ_AI_MODEL,
+              model: AZ_AVATAR_AI_MODEL,
               messages: trimmedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
               max_tokens: 4096,
@@ -926,7 +926,7 @@ Core rules:
             // Dump the retry payload for debugging
             const retryDumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-retry-${Date.now()}.json`);
             try {
-              fs.writeFileSync(retryDumpPath, JSON.stringify({ model: AZ_AI_MODEL, messages: trimmedMessages }, null, 2));
+              fs.writeFileSync(retryDumpPath, JSON.stringify({ model: AZ_AVATAR_AI_MODEL, messages: trimmedMessages }, null, 2));
               console.log(`DEBUG: Retry payload dumped to ${retryDumpPath}`);
             } catch (dumpErr) {
               console.error('Failed to dump retry payload:', dumpErr);
@@ -1867,7 +1867,7 @@ function setupIpcHandlers() {
   // Get configuration info
   ipcMain.handle('get-config', () => {
     return {
-      model: AZ_AI_MODEL,
+      model: AZ_AVATAR_AI_MODEL,
       gatewayUrl: TRUEFOUNDRY_GATEWAY,
       gatewayType: 'truefoundry',
     };
