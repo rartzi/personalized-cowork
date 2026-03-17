@@ -10,6 +10,13 @@ import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 
 // Load environment variables from .env file
+// In packaged app, Finder doesn't set CWD to the app directory,
+// so we also check ~/.az-avatar/.env for the config
+const userEnvPath = path.join(os.homedir(), '.az-avatar', '.env');
+if (fs.existsSync(userEnvPath)) {
+  dotenv.config({ path: userEnvPath });
+}
+// Also try CWD/.env (works in dev mode)
 dotenv.config();
 
 let mainWindow: BrowserWindow | null = null;
@@ -1225,11 +1232,19 @@ Core rules:
       // Also try to read the persisted conversation for context
       let persistedConvo = 'N/A';
       try {
-        const convoPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
-        if (fs.existsSync(convoPath)) {
-          const raw = fs.readFileSync(convoPath, 'utf-8');
-          const msgs = JSON.parse(raw);
-          persistedConvo = `${msgs.length} messages, last role: ${msgs[msgs.length - 1]?.role}`;
+        const debugConvoDir = path.join(os.homedir(), '.az-avatar', 'conversations');
+        const debugIndexPath = path.join(debugConvoDir, '_index.json');
+        if (fs.existsSync(debugIndexPath)) {
+          const idx = JSON.parse(fs.readFileSync(debugIndexPath, 'utf-8'));
+          const activeConvPath = path.join(debugConvoDir, `${idx.activeId}.json`);
+          if (idx.activeId && fs.existsSync(activeConvPath)) {
+            const raw = fs.readFileSync(activeConvPath, 'utf-8');
+            const data = JSON.parse(raw);
+            const msgs = data.messages || [];
+            persistedConvo = `${idx.conversations?.length || 0} conversations, active has ${msgs.length} messages`;
+          } else {
+            persistedConvo = `${idx.conversations?.length || 0} conversations, no active`;
+          }
         }
       } catch {}
       const dumpData = {
@@ -1345,15 +1360,192 @@ function setupIpcHandlers() {
     return toolDiscovery.discoverTools();
   });
 
-  // Conversation persistence (short-term memory)
-  const conversationPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
+  // === Multi-conversation persistence ===
+  // Each conversation is stored as ~/.az-avatar/conversations/<id>.json
+  // A metadata file ~/.az-avatar/conversations/_index.json tracks the list and active conversation.
+  const conversationsDir = path.join(os.homedir(), '.az-avatar', 'conversations');
+  const conversationsIndexPath = path.join(conversationsDir, '_index.json');
 
-  ipcMain.handle('save-conversation', async (_event, data: { messages: any[]; timestamp: string }) => {
-    try {
-      const dir = path.dirname(conversationPath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
+  interface ConversationMeta {
+    id: string;
+    title: string;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface ConversationsIndex {
+    activeId: string;
+    conversations: ConversationMeta[];
+  }
+
+  function ensureConversationsDir(): void {
+    if (!fs.existsSync(conversationsDir)) {
+      fs.mkdirSync(conversationsDir, { recursive: true });
+    }
+  }
+
+  function loadConversationsIndex(): ConversationsIndex {
+    ensureConversationsDir();
+    if (fs.existsSync(conversationsIndexPath)) {
+      try {
+        return JSON.parse(fs.readFileSync(conversationsIndexPath, 'utf-8'));
+      } catch {
+        // Corrupted index — reset
       }
+    }
+    // Default: no conversations yet
+    return { activeId: '', conversations: [] };
+  }
+
+  function saveConversationsIndex(index: ConversationsIndex): void {
+    ensureConversationsDir();
+    fs.writeFileSync(conversationsIndexPath, JSON.stringify(index, null, 2), 'utf-8');
+  }
+
+  function getConversationPath(id: string): string {
+    return path.join(conversationsDir, `${id}.json`);
+  }
+
+  function generateConversationId(): string {
+    return `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  /**
+   * Migrate from old single-file conversation-history.json to multi-conversation format.
+   */
+  function migrateOldConversation(): void {
+    const oldPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
+    if (fs.existsSync(oldPath)) {
+      try {
+        const raw = fs.readFileSync(oldPath, 'utf-8');
+        const data = JSON.parse(raw);
+        if (data.messages && data.messages.length > 0) {
+          const id = generateConversationId();
+          ensureConversationsDir();
+          // Derive a title from the first user message
+          const firstUserMsg = data.messages.find((m: any) => m.role === 'user');
+          const title = firstUserMsg
+            ? String(firstUserMsg.content).substring(0, 60).replace(/\n/g, ' ').trim() || 'Migrated Chat'
+            : 'Migrated Chat';
+          const now = data.timestamp || new Date().toISOString();
+          fs.writeFileSync(getConversationPath(id), JSON.stringify(data, null, 2), 'utf-8');
+          const index: ConversationsIndex = {
+            activeId: id,
+            conversations: [{ id, title, createdAt: now, updatedAt: now }],
+          };
+          saveConversationsIndex(index);
+          console.log(`Migrated old conversation to multi-conversation format (id: ${id})`);
+        }
+        // Remove old file after successful migration
+        fs.unlinkSync(oldPath);
+      } catch (err) {
+        console.warn('Failed to migrate old conversation:', err);
+      }
+    }
+  }
+
+  // Run migration on startup
+  migrateOldConversation();
+
+  // List all conversations
+  ipcMain.handle('list-conversations', async () => {
+    try {
+      const index = loadConversationsIndex();
+      return { success: true, data: index };
+    } catch (error) {
+      console.error('Failed to list conversations:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Create a new conversation and make it active
+  ipcMain.handle('create-conversation', async (_event, title?: string) => {
+    try {
+      const id = generateConversationId();
+      const now = new Date().toISOString();
+      const meta: ConversationMeta = {
+        id,
+        title: title || 'New Chat',
+        createdAt: now,
+        updatedAt: now,
+      };
+      ensureConversationsDir();
+      // Write empty conversation file
+      fs.writeFileSync(getConversationPath(id), JSON.stringify({ messages: [], timestamp: now }, null, 2), 'utf-8');
+      // Update index
+      const index = loadConversationsIndex();
+      index.conversations.unshift(meta);
+      index.activeId = id;
+      saveConversationsIndex(index);
+      return { success: true, data: { id, meta, index } };
+    } catch (error) {
+      console.error('Failed to create conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Switch active conversation
+  ipcMain.handle('switch-conversation', async (_event, id: string) => {
+    try {
+      const index = loadConversationsIndex();
+      const exists = index.conversations.some(c => c.id === id);
+      if (!exists) return { success: false, error: `Conversation ${id} not found` };
+      index.activeId = id;
+      saveConversationsIndex(index);
+      // Load and return the conversation messages
+      const convPath = getConversationPath(id);
+      if (fs.existsSync(convPath)) {
+        const raw = fs.readFileSync(convPath, 'utf-8');
+        const data = JSON.parse(raw);
+        return { success: true, data };
+      }
+      return { success: true, data: { messages: [], timestamp: '' } };
+    } catch (error) {
+      console.error('Failed to switch conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Rename a conversation
+  ipcMain.handle('rename-conversation', async (_event, id: string, newTitle: string) => {
+    try {
+      const index = loadConversationsIndex();
+      const conv = index.conversations.find(c => c.id === id);
+      if (!conv) return { success: false, error: `Conversation ${id} not found` };
+      conv.title = newTitle;
+      conv.updatedAt = new Date().toISOString();
+      saveConversationsIndex(index);
+      return { success: true };
+    } catch (error) {
+      console.error('Failed to rename conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Delete a conversation
+  ipcMain.handle('delete-conversation', async (_event, id: string) => {
+    try {
+      const index = loadConversationsIndex();
+      index.conversations = index.conversations.filter(c => c.id !== id);
+      // Remove file
+      const convPath = getConversationPath(id);
+      if (fs.existsSync(convPath)) fs.unlinkSync(convPath);
+      // If the deleted conversation was active, switch to the most recent one (or empty)
+      if (index.activeId === id) {
+        index.activeId = index.conversations.length > 0 ? index.conversations[0].id : '';
+      }
+      saveConversationsIndex(index);
+      return { success: true, data: index };
+    } catch (error) {
+      console.error('Failed to delete conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Save conversation (by ID)
+  ipcMain.handle('save-conversation', async (_event, data: { id: string; messages: any[]; timestamp: string }) => {
+    try {
+      ensureConversationsDir();
 
       // Limit the number of messages persisted to disk
       let messagesToSave = data.messages;
@@ -1379,7 +1571,22 @@ function setupIpcHandlers() {
       });
 
       const dataToSave = { messages: messagesToSave, timestamp: data.timestamp };
-      fs.writeFileSync(conversationPath, JSON.stringify(dataToSave, null, 2), 'utf-8');
+      fs.writeFileSync(getConversationPath(data.id), JSON.stringify(dataToSave, null, 2), 'utf-8');
+
+      // Update title from first user message if it's still "New Chat"
+      const index = loadConversationsIndex();
+      const conv = index.conversations.find(c => c.id === data.id);
+      if (conv) {
+        conv.updatedAt = data.timestamp;
+        if (conv.title === 'New Chat' && data.messages.length > 0) {
+          const firstUserMsg = data.messages.find((m: any) => m.role === 'user');
+          if (firstUserMsg) {
+            conv.title = String(firstUserMsg.content).substring(0, 60).replace(/\n/g, ' ').trim() || 'New Chat';
+          }
+        }
+        saveConversationsIndex(index);
+      }
+
       return { success: true };
     } catch (error) {
       console.error('Failed to save conversation:', error);
@@ -1387,24 +1594,35 @@ function setupIpcHandlers() {
     }
   });
 
-  ipcMain.handle('load-conversation', async () => {
+  // Load conversation (by ID, or active if no ID given)
+  ipcMain.handle('load-conversation', async (_event, id?: string) => {
     try {
-      if (fs.existsSync(conversationPath)) {
-        const raw = fs.readFileSync(conversationPath, 'utf-8');
+      const index = loadConversationsIndex();
+      const targetId = id || index.activeId;
+      if (!targetId) return { success: true, data: null, index };
+      const convPath = getConversationPath(targetId);
+      if (fs.existsSync(convPath)) {
+        const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        return { success: true, data };
+        return { success: true, data, activeId: targetId, index };
       }
-      return { success: true, data: null };
+      return { success: true, data: null, activeId: targetId, index };
     } catch (error) {
       console.error('Failed to load conversation:', error);
       return { success: false, error: String(error) };
     }
   });
 
-  ipcMain.handle('clear-conversation', async () => {
+  // Clear conversation (delete messages but keep the entry)
+  ipcMain.handle('clear-conversation', async (_event, id?: string) => {
     try {
-      if (fs.existsSync(conversationPath)) {
-        fs.unlinkSync(conversationPath);
+      const index = loadConversationsIndex();
+      const targetId = id || index.activeId;
+      if (targetId) {
+        const convPath = getConversationPath(targetId);
+        if (fs.existsSync(convPath)) {
+          fs.writeFileSync(convPath, JSON.stringify({ messages: [], timestamp: new Date().toISOString() }, null, 2), 'utf-8');
+        }
       }
       return { success: true };
     } catch (error) {
