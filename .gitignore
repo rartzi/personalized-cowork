@@ -25,3 +25,5 @@ npm-debug.log*
 
 # Electron
 *.asar
+assets/icon.iconset/
+release/
