@@ -67,6 +67,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "settings.json",
+        "to": "settings-template.json"
       }
     ],
     "publish": {

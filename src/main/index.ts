@@ -19,18 +19,41 @@ let editorWindow: BrowserWindow | null = null;
 const AZ_AVATAR_DIR = path.join(os.homedir(), '.az-avatar');
 const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
 
-// Default template for first-run settings
-const SETTINGS_TEMPLATE = {
-  user: { name: 'Your Name', id: 'Your PRID' },
-  avatar: { name: 'AZ-Avatar name' },
-  role: 'Assistant',
-  organisation: 'AstraZeneca',
-  'AI Gateway': {
-    'AI Gateway URL': 'https://v1.ai-gw.astrazeneca.net/api/llm',
-    'AI Gateway Key': '',
-    'AI Model': 'aws-bedrock/us.anthropic.claude-opus-4-6-v1',
-  },
-};
+/**
+ * Load the settings template from the bundled resource (settings-template.json).
+ * Falls back to a minimal default if the bundled file is missing.
+ * The source of truth is the repo's settings.json, bundled via extraResources.
+ */
+function loadSettingsTemplate(): Record<string, any> {
+  // In packaged app: process.resourcesPath points to Contents/Resources
+  // In dev: app.getAppPath() points to the project root
+  const candidatePaths = [
+    path.join(process.resourcesPath || '', 'settings-template.json'),
+    path.join(app.getAppPath(), 'settings.json'),
+  ];
+
+  for (const candidate of candidatePaths) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const raw = fs.readFileSync(candidate, 'utf-8');
+        console.log('Loaded settings template from', candidate);
+        return JSON.parse(raw);
+      }
+    } catch (err) {
+      console.warn('Failed to load settings template from', candidate, err);
+    }
+  }
+
+  // Fallback — should never reach here if the build is correct
+  console.warn('Settings template not found in any expected location — using minimal fallback');
+  return {
+    user: { name: 'Your Name', id: 'Your PRID' },
+    avatar: { name: 'AZ-Avatar name' },
+    role: 'Assistant',
+    organisation: 'AstraZeneca',
+    'AI Gateway': { 'AI Gateway URL': '', 'AI Gateway Key': '', 'AI Model': '' },
+  };
+}
 
 let needsSetup = false;
 let TRUEFOUNDRY_GATEWAY = '';
@@ -51,9 +74,10 @@ function initializeSettings(): boolean {
     console.log('Created', AZ_AVATAR_DIR);
   }
 
-  // If settings.json doesn't exist, create template
+  // If settings.json doesn't exist, create from template
   if (!fs.existsSync(SETTINGS_PATH)) {
-    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(SETTINGS_TEMPLATE, null, 2), 'utf-8');
+    const template = loadSettingsTemplate();
+    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(template, null, 2), 'utf-8');
     console.log('Created template settings.json at', SETTINGS_PATH);
     needsSetup = true;
     return false;
