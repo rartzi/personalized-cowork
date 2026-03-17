@@ -1,12 +1,13 @@
 import dotenv from 'dotenv';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import OpenAI from 'openai';
 import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
-import { initAutoUpdater } from './auto-updater';
+import { autoUpdater } from 'electron-updater';
+import * as log from 'electron-log';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -1660,7 +1661,51 @@ app.whenReady().then(() => {
 
   // Auto-updater: check for updates in packaged builds
   if (app.isPackaged && mainWindow) {
-    initAutoUpdater(mainWindow);
+    autoUpdater.logger = log;
+    autoUpdater.autoDownload = false;
+    autoUpdater.allowPrerelease = false;
+
+    autoUpdater.on('update-available', (info) => {
+      log.info(`Auto-updater: update available — v${info.version}`);
+      dialog.showMessageBox(mainWindow!, {
+        type: 'info',
+        title: 'Update Available',
+        message: `A new version (v${info.version}) is available.`,
+        detail: 'Would you like to download and install it now?',
+        buttons: ['Download', 'Later'],
+        defaultId: 0,
+      }).then((result) => {
+        if (result.response === 0) autoUpdater.downloadUpdate();
+      });
+    });
+
+    autoUpdater.on('download-progress', (progress) => {
+      log.info(`Download: ${Math.round(progress.percent)}%`);
+      mainWindow!.setProgressBar(progress.percent / 100);
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+      log.info(`Auto-updater: update downloaded — v${info.version}`);
+      mainWindow!.setProgressBar(-1);
+      dialog.showMessageBox(mainWindow!, {
+        type: 'info',
+        title: 'Update Ready',
+        message: `Version ${info.version} has been downloaded.`,
+        detail: 'The app will restart to apply the update.',
+        buttons: ['Restart Now', 'Later'],
+        defaultId: 0,
+      }).then((result) => {
+        if (result.response === 0) autoUpdater.quitAndInstall();
+      });
+    });
+
+    autoUpdater.on('error', (err) => log.error('Auto-updater error:', err));
+
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch((err) => {
+        log.error('Auto-updater: failed to check:', err);
+      });
+    }, 5000);
   }
 });
 
