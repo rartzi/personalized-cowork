@@ -1814,7 +1814,44 @@ body {
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 0 2px;
+  padding: 6px 8px;
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background 0.15s ease;
+  user-select: none;
+}
+
+.skills-group-title:hover {
+  background: var(--bg-secondary);
+}
+
+.skills-group-chevron {
+  font-size: 10px;
+  transition: transform 0.2s ease;
+  transform: rotate(90deg);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.skills-group-chevron.collapsed {
+  transform: rotate(0deg);
+}
+
+.skills-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: hidden;
+  max-height: 2000px;
+  opacity: 1;
+  transition: max-height 0.3s ease, opacity 0.2s ease, margin 0.2s ease;
+  margin-top: 0;
+}
+
+.skills-group-items.collapsed {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
 }
 
 .skills-group-count {

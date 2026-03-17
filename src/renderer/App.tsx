@@ -424,6 +424,8 @@ function App() {
   const [skillsError, setSkillsError] = useState<string | null>(null);
   const [skillView, setSkillView] = useState<'list' | 'view' | 'edit'>('list');
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+
 
   // Image attachments state
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
@@ -1211,26 +1213,32 @@ function App() {
                         return sourceOrder
                           .filter(src => groups[src] && groups[src].length > 0)
                           .map(src => (
-                            <div key={src} className="skills-group">
-                              <h3 className={`skills-group-title skills-group-${src}`}>
+                            <div key={src} className={`skills-group ${collapsedGroups[src] ? 'collapsed' : ''}`}>
+                              <h3
+                                className={`skills-group-title skills-group-${src}`}
+                                onClick={() => setCollapsedGroups(prev => ({ ...prev, [src]: !prev[src] }))}
+                              >
+                                <span className={`skills-group-chevron ${collapsedGroups[src] ? 'collapsed' : ''}`}>▶</span>
                                 {sourceLabels[src] || src}
                                 <span className="skills-group-count">{groups[src].length}</span>
                               </h3>
-                              {groups[src].map((skill: any) => (
-                                <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
-                                  <div className="skill-card-header">
-                                    <span className="skill-card-name">{skill.name}</span>
-                                  </div>
-                                  <p className="skill-card-desc">{skill.description}</p>
-                                  {skill.tags && skill.tags.length > 0 && (
-                                    <div className="skill-card-tags">
-                                      {skill.tags.map((tag: string) => (
-                                        <span key={tag} className="skill-tag">{tag}</span>
-                                      ))}
+                              <div className={`skills-group-items ${collapsedGroups[src] ? 'collapsed' : ''}`}>
+                                {groups[src].map((skill: any) => (
+                                  <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
+                                    <div className="skill-card-header">
+                                      <span className="skill-card-name">{skill.name}</span>
                                     </div>
-                                  )}
-                                </div>
-                              ))}
+                                    <p className="skill-card-desc">{skill.description}</p>
+                                    {skill.tags && skill.tags.length > 0 && (
+                                      <div className="skill-card-tags">
+                                        {skill.tags.map((tag: string) => (
+                                          <span key={tag} className="skill-tag">{tag}</span>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           ));
                       })()}
