@@ -448,28 +448,97 @@ body {
 
 /* Stop generation button */
 .stop-button {
-  padding: 12px 24px;
-  background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
-  color: white;
-  border: none;
-  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 20px;
+  background: rgba(220, 53, 69, 0.15);
+  color: #ff6b7a;
+  border: 2px solid transparent;
+  border-radius: 10px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
   flex-shrink: 0;
-  animation: stop-pulse 2s ease-in-out infinite;
+  position: relative;
+  overflow: visible;
+}
+
+/* Animated gradient border using a pseudo-element */
+.stop-button::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 12px;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--stop-angle, 0deg),
+    var(--az-magenta),
+    var(--az-gold),
+    var(--az-purple),
+    var(--az-magenta)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: stop-border-spin 1.5s linear infinite;
 }
 
 .stop-button:hover {
-  background: linear-gradient(135deg, #e04050 0%, #dc3545 100%);
+  background: rgba(220, 53, 69, 0.25);
+  color: #ff8a96;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(220, 53, 69, 0.4);
+  box-shadow: 0 4px 16px rgba(212, 15, 125, 0.3);
 }
 
-@keyframes stop-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.3); }
-  50% { box-shadow: 0 0 0 6px rgba(220, 53, 69, 0); }
+/* Spinning ring inside the button */
+.stop-spinner {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.stop-spinner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2.5px solid rgba(255, 255, 255, 0.15);
+  border-top-color: var(--az-magenta);
+  border-right-color: var(--az-gold);
+  border-radius: 50%;
+  animation: stop-spinner-rotate 0.8s linear infinite;
+}
+
+.stop-spinner::after {
+  content: '■';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  color: #ff6b7a;
+}
+
+.stop-label {
+  letter-spacing: 0.3px;
+}
+
+@keyframes stop-border-spin {
+  to { --stop-angle: 360deg; }
+}
+
+@keyframes stop-spinner-rotate {
+  to { transform: rotate(360deg); }
+}
+
+/* Register the custom property for the conic-gradient animation */
+@property --stop-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
 }
 
 /* Pending Image Attachments (before sending) */

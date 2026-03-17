@@ -1502,7 +1502,8 @@ function App() {
           />
           {isLoading ? (
             <button className="stop-button" onClick={() => window.api.abortStream()}>
-              ■ Stop
+              <span className="stop-spinner"></span>
+              <span className="stop-label">Stop</span>
             </button>
           ) : (
             <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0}>
