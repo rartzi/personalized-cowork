@@ -1,6 +1,6 @@
 {
   "name": "az-avatar",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Enterprise AI Assistant - Human interface to the agentic enterprise",
   "main": "dist/main/index.js",
   "scripts": {
