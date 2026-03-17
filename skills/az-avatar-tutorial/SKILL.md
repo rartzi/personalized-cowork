@@ -1,5 +1,5 @@
 ---
-name: tutorial
+name: az-avatar-tutorial
 version: 1.0.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
