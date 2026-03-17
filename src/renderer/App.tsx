@@ -1195,54 +1195,88 @@ function App() {
                     </div>
                   ) : (
                     <div className="skills-list">
-                      {skillsList.map((skill: any) => (
-                        <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
-                          <div className="skill-card-header">
-                            <span className="skill-card-name">{skill.name}</span>
-                            <span className={`skill-card-source skill-source-${skill.source}`}>
-                              {skill.source}
-                            </span>
-                          </div>
-                          <p className="skill-card-desc">{skill.description}</p>
-                          {skill.tags && skill.tags.length > 0 && (
-                            <div className="skill-card-tags">
-                              {skill.tags.map((tag: string) => (
-                                <span key={tag} className="skill-tag">{tag}</span>
+                      {(() => {
+                        const groups: Record<string, any[]> = {};
+                        const sourceOrder = ['personal', 'built-in', 'enterprise'];
+                        const sourceLabels: Record<string, string> = {
+                          'personal': '👤 Personal Skills',
+                          'built-in': '📦 Built-in Skills',
+                          'enterprise': '🏢 Enterprise Skills',
+                        };
+                        for (const skill of skillsList) {
+                          const src = skill.source || 'built-in';
+                          if (!groups[src]) groups[src] = [];
+                          groups[src].push(skill);
+                        }
+                        return sourceOrder
+                          .filter(src => groups[src] && groups[src].length > 0)
+                          .map(src => (
+                            <div key={src} className="skills-group">
+                              <h3 className={`skills-group-title skills-group-${src}`}>
+                                {sourceLabels[src] || src}
+                                <span className="skills-group-count">{groups[src].length}</span>
+                              </h3>
+                              {groups[src].map((skill: any) => (
+                                <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
+                                  <div className="skill-card-header">
+                                    <span className="skill-card-name">{skill.name}</span>
+                                  </div>
+                                  <p className="skill-card-desc">{skill.description}</p>
+                                  {skill.tags && skill.tags.length > 0 && (
+                                    <div className="skill-card-tags">
+                                      {skill.tags.map((tag: string) => (
+                                        <span key={tag} className="skill-tag">{tag}</span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                               ))}
                             </div>
-                          )}
-                        </div>
-                      ))}
+                          ));
+                      })()}
                     </div>
                   )}
                 </>
               )}
 
-              {skillView === 'view' && selectedSkill && (
+              {skillView === 'view' && selectedSkill && (() => {
+                const skillInfo = skillsList.find((s: any) => s.name === selectedSkill);
+                const isPersonal = skillInfo?.source === 'personal';
+                return (
                 <div className="skill-detail">
+                  <div className="skill-detail-header">
+                    <span className={`skill-source-badge skill-source-${skillInfo?.source || 'built-in'}`}>
+                      {skillInfo?.source || 'built-in'}
+                    </span>
+                  </div>
                   <div className="skill-detail-actions">
-                    <button className="skill-action-btn skill-edit-btn" onClick={startEditSkill}>
-                      ✏️ Edit
-                    </button>
-                    {deleteConfirm === selectedSkill ? (
-                      <div className="skill-delete-confirm">
-                        <span>Delete this skill?</span>
-                        <button className="skill-action-btn skill-delete-yes" onClick={() => confirmDeleteSkill(selectedSkill)}>
-                          Yes, delete
+                    {isPersonal && (
+                      <>
+                        <button className="skill-action-btn skill-edit-btn" onClick={startEditSkill}>
+                          ✏️ Edit
                         </button>
-                        <button className="skill-action-btn skill-delete-no" onClick={() => setDeleteConfirm(null)}>
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button className="skill-action-btn skill-delete-btn" onClick={() => setDeleteConfirm(selectedSkill)}>
-                        🗑️ Delete
-                      </button>
+                        {deleteConfirm === selectedSkill ? (
+                          <div className="skill-delete-confirm">
+                            <span>Delete this skill?</span>
+                            <button className="skill-action-btn skill-delete-yes" onClick={() => confirmDeleteSkill(selectedSkill)}>
+                              Yes, delete
+                            </button>
+                            <button className="skill-action-btn skill-delete-no" onClick={() => setDeleteConfirm(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button className="skill-action-btn skill-delete-btn" onClick={() => setDeleteConfirm(selectedSkill)}>
+                            🗑️ Delete
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                   <pre className="skill-raw-content">{skillEditContent}</pre>
                 </div>
-              )}
+                );
+              })()}
 
               {skillView === 'edit' && selectedSkill && (
                 <div className="skill-detail">

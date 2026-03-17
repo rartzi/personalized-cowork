@@ -15,18 +15,20 @@ export interface SkillFrontmatter {
   resources?: string[];
 }
 
+export type SkillSource = 'built-in' | 'personal' | 'enterprise';
+
 export interface SkillDefinition {
   frontmatter: SkillFrontmatter;
   body: string; // Markdown instructions
   filePath: string; // Absolute path to SKILL.md
   dirPath: string; // Absolute path to skill directory
-  source: 'local' | 'enterprise';
+  source: SkillSource;
 }
 
 export interface SkillCatalogEntry {
   name: string;
   description: string;
-  source: 'local' | 'enterprise';
+  source: SkillSource;
   tags?: string[];
 }
 
@@ -134,7 +136,7 @@ export class SkillsManager {
             body: parsed.body,
             filePath: skillMdPath,
             dirPath,
-            source: 'local', // built-in skills appear as local
+            source: 'built-in',
           };
           skills.push(skill);
           this.skillCache.set(parsed.frontmatter.name, skill);
@@ -157,7 +159,7 @@ export class SkillsManager {
             body: parsed.body,
             filePath: skillMdPath,
             dirPath,
-            source: 'local',
+            source: 'personal',
           };
           // If a built-in skill has the same name, personal overrides it
           const existingIndex = skills.findIndex(s => s.frontmatter.name === parsed.frontmatter.name);
@@ -315,8 +317,8 @@ export class SkillsManager {
       throw new Error(`Skill "${name}" not found`);
     }
 
-    if (skill.source !== 'local') {
-      throw new Error(`Cannot modify enterprise skill "${name}"`);
+    if (skill.source !== 'personal') {
+      throw new Error(`Cannot modify ${skill.source} skill "${name}"`);
     }
 
     const fm: SkillFrontmatter = {
@@ -344,8 +346,8 @@ export class SkillsManager {
     const skill = this.skillCache.get(name);
     if (!skill) return false;
 
-    if (skill.source !== 'local') {
-      throw new Error(`Cannot delete enterprise skill "${name}"`);
+    if (skill.source !== 'personal') {
+      throw new Error(`Cannot delete ${skill.source} skill "${name}"`);
     }
 
     // Remove directory recursively
@@ -428,8 +430,8 @@ export class SkillsManager {
       throw new Error(`Skill "${name}" not found`);
     }
 
-    if (skill.source !== 'local') {
-      throw new Error(`Cannot modify enterprise skill "${name}"`);
+    if (skill.source !== 'personal') {
+      throw new Error(`Cannot modify ${skill.source} skill "${name}"`);
     }
 
     // Validate that the content is parseable

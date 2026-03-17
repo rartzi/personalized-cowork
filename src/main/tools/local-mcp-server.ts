@@ -694,7 +694,7 @@ export class LocalMcpServer {
       },
       {
         name: 'skill_create',
-        description: 'Create a new local skill. Creates a directory with a SKILL.md file. The frontmatter contains metadata (name, description, tags, etc.) and the body contains the instructions in Markdown. Use the editor to let the user review/edit the SKILL.md before saving.',
+        description: 'Create a new personal skill. Creates a directory with a SKILL.md file. The frontmatter contains metadata (name, description, tags, etc.) and the body contains the instructions in Markdown. Use the editor to let the user review/edit the SKILL.md before saving.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -739,7 +739,7 @@ export class LocalMcpServer {
       },
       {
         name: 'skill_update',
-        description: 'Update an existing local skill. Can update the frontmatter fields and/or the body (instructions). Cannot modify enterprise skills.',
+        description: 'Update an existing personal skill. Can update the frontmatter fields and/or the body (instructions). Cannot modify built-in or enterprise skills.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -780,7 +780,7 @@ export class LocalMcpServer {
       },
       {
         name: 'skill_delete',
-        description: 'Delete a local skill by name. Removes the skill directory and all its contents. Cannot delete enterprise skills.',
+        description: 'Delete a personal skill by name. Removes the skill directory and all its contents. Cannot delete built-in or enterprise skills.',
         inputSchema: {
           type: 'object',
           properties: {

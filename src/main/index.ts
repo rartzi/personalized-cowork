@@ -610,7 +610,8 @@ async function chatStreamWithTools(
     const skillsBlock = skillsCatalogXml
       ? `\n\nYou have access to a skills system. Skills are reusable instruction sets that guide your behavior for specific tasks. Here is the catalog of available skills:\n\n${skillsCatalogXml}\n\n<skill_usage_instructions>
 To use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.
-Enterprise skills take precedence over local skills with the same name.
+Skills have three sources: "personal" (user-created, editable), "built-in" (shipped with app, read-only), and "enterprise" (from org, read-only).
+Enterprise skills take precedence over built-in/personal skills with the same name.
 </skill_usage_instructions>
 
 <skill_creation_instructions>
