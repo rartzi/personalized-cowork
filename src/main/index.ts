@@ -1512,42 +1512,43 @@ function setupIpcHandlers() {
   });
 
   // Copy SVG to clipboard as PNG using offscreen rendering
-  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
-    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length, 'scale:', scale);
+  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, _scale: number = 3) => {
+    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length);
     try {
-      // Write the SVG to a temp HTML file — much more reliable than data: URLs
       const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
       if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
       const tmpFile = path.join(tmpDir, 'svg-capture.html');
 
-      // Parse SVG to get dimensions
-      const sizeMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
+      // Parse SVG dimensions from width/height attributes or viewBox
       const widthMatch = svgString.match(/width="([\d.]+)/);
       const heightMatch = svgString.match(/height="([\d.]+)/);
+      const vbMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
       
-      let svgWidth = sizeMatch ? parseFloat(sizeMatch[1]) : (widthMatch ? parseFloat(widthMatch[1]) : 800);
-      let svgHeight = sizeMatch ? parseFloat(sizeMatch[2]) : (heightMatch ? parseFloat(heightMatch[1]) : 600);
+      // Prefer width/height attributes (Mermaid sets these to the actual content size)
+      const svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
+      const svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
 
-      // Use scale directly — offscreen windows don't have Retina DPI
-      const captureWidth = Math.ceil(svgWidth * scale);
-      const captureHeight = Math.ceil(svgHeight * scale);
+      // Add generous padding to avoid any clipping
+      const padding = 40;
+      const windowWidth = Math.ceil(svgWidth + padding * 2);
+      const windowHeight = Math.ceil(svgHeight + padding * 2);
 
-      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, captureSize=${captureWidth}x${captureHeight}`);
+      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}`);
 
-      // Use a white background and ensure SVG fills the entire viewport
+      // Render SVG at its natural size — macOS Retina gives us 2x device pixels automatically
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: ${captureWidth}px; height: ${captureHeight}px; overflow: hidden; background: white; }
+  html, body { width: ${windowWidth}px; height: ${windowHeight}px; overflow: hidden; background: white; }
   body { display: flex; align-items: center; justify-content: center; }
-  svg { width: ${captureWidth}px; height: ${captureHeight}px; display: block; }
+  svg { display: block; }
 </style></head><body>${svgString}</body></html>`;
 
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
       const offscreen = new BrowserWindow({
-        width: captureWidth,
-        height: captureHeight,
+        width: windowWidth,
+        height: windowHeight,
         show: false,
         webPreferences: {
           offscreen: true,
@@ -1560,13 +1561,7 @@ function setupIpcHandlers() {
         // Wait for fonts and rendering to settle
         await new Promise(resolve => setTimeout(resolve, 1000));
         
-        // Capture with explicit rect to ensure full viewport
-        const { width: cw, height: ch } = offscreen.getBounds();
-        console.log(`copy-svg-to-clipboard: window bounds=${cw}x${ch}`);
-        
-        const image = await offscreen.webContents.capturePage({
-          x: 0, y: 0, width: cw, height: ch
-        });
+        const image = await offscreen.webContents.capturePage();
         
         if (image.isEmpty()) {
           console.error('copy-svg-to-clipboard: captured image is empty');
@@ -1579,7 +1574,6 @@ function setupIpcHandlers() {
         return { success: true, width: size.width, height: size.height };
       } finally {
         offscreen.destroy();
-        // Clean up temp file
         try { fs.unlinkSync(tmpFile); } catch (_) {}
       }
     } catch (err) {
