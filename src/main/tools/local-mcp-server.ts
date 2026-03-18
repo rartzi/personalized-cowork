@@ -1043,11 +1043,29 @@ export class LocalMcpServer {
         : path.resolve(filePath);
     }
 
+    // For binary files (PDFs, images), read as base64 and send inline
+    let fileDataUrl: string | undefined;
+    if (resolvedPath) {
+      const ext = path.extname(resolvedPath).toLowerCase().slice(1);
+      if (ext === 'pdf') {
+        const fileBuffer = await fs.readFile(resolvedPath);
+        fileDataUrl = `data:application/pdf;base64,${fileBuffer.toString('base64')}`;
+      } else if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) {
+        const mimeMap: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+        const fileBuffer = await fs.readFile(resolvedPath);
+        fileDataUrl = `data:${mimeMap[ext]};base64,${fileBuffer.toString('base64')}`;
+      } else if (['html', 'htm'].includes(ext)) {
+        const fileBuffer = await fs.readFile(resolvedPath);
+        fileDataUrl = `data:text/html;base64,${fileBuffer.toString('base64')}`;
+      }
+    }
+
     target.webContents.send('editor-set-content', {
       content,
       title: title || (resolvedPath ? path.basename(resolvedPath) : 'Untitled'),
       tabIndex: tabIndex !== undefined ? tabIndex : undefined,
       filePath: resolvedPath,
+      fileDataUrl,
     });
     // Also notify main window to update its state if editor is popped out
     if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {

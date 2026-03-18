@@ -70,6 +70,7 @@ interface EditorTab {
   viewMode: 'edit' | 'preview';
   type: EditorTabType;
   filePath?: string;
+  fileDataUrl?: string;
 }
 
 function generateTabId(): string {
@@ -119,8 +120,8 @@ function detectLanguage(filePath?: string, title?: string): string {
   return CODE_LANG_MAP[ext] || 'plain';
 }
 
-function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string): EditorTab {
-  return { id: generateTabId(), title, content, viewMode: 'edit', type, filePath };
+function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string, fileDataUrl?: string): EditorTab {
+  return { id: generateTabId(), title, content, viewMode: 'edit', type, filePath, fileDataUrl };
 }
 
 interface ImageAttachment {
@@ -203,7 +204,7 @@ declare global {
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
-      onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: EditorTabType; filePath?: string }) => void) => () => void;
+      onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: EditorTabType; filePath?: string; fileDataUrl?: string }) => void) => () => void;
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => void;
@@ -307,7 +308,8 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   onViewModeChange: (mode: 'edit' | 'preview') => void;
 }) {
   // For non-text types, render a specialised viewer
-  if (tab.type === 'pdf' && tab.filePath) {
+  if (tab.type === 'pdf' && (tab.filePath || tab.fileDataUrl)) {
+    const pdfSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
     return (
       <>
         <div className="editor-header">
@@ -315,27 +317,29 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </div>
         <iframe
           className="editor-file-viewer"
-          src={`local-file://${tab.filePath}`}
+          src={pdfSrc}
           title={tab.title}
         />
       </>
     );
   }
 
-  if (tab.type === 'image' && tab.filePath) {
+  if (tab.type === 'image' && (tab.filePath || tab.fileDataUrl)) {
+    const imgSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
     return (
       <>
         <div className="editor-header">
           <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
         </div>
         <div className="editor-image-viewer">
-          <img src={`local-file://${tab.filePath}`} alt={tab.title} />
+          <img src={imgSrc} alt={tab.title} />
         </div>
       </>
     );
   }
 
-  if (tab.type === 'html' && tab.filePath) {
+  if (tab.type === 'html' && (tab.filePath || tab.fileDataUrl)) {
+    const htmlSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
     return (
       <>
         <div className="editor-header">
@@ -343,7 +347,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </div>
         <iframe
           className="editor-file-viewer"
-          src={`local-file://${tab.filePath}`}
+          src={htmlSrc}
           sandbox="allow-same-origin"
           title={tab.title}
         />
@@ -509,7 +513,7 @@ function EditorWindow() {
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
           const targetTab = prev[data.tabIndex];
           setActiveTabId(targetTab.id);
-          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath } : t);
+          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl || t.fileDataUrl } : t);
         }
         
         // For file-backed tabs, match by filePath
@@ -517,9 +521,9 @@ function EditorWindow() {
           const existing = prev.find(t => t.filePath === data.filePath);
           if (existing) {
             setActiveTabId(existing.id);
-            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath } : t);
+            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath, fileDataUrl: data.fileDataUrl } : t);
           }
-          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
           setActiveTabId(newTab.id);
           return [...prev, newTab];
         }
@@ -527,21 +531,21 @@ function EditorWindow() {
         const isUntitled = !data.title || data.title === 'Untitled';
         
         if (isUntitled && currentActiveId) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
         const existing = prev.find(t => t.title === data.title);
         if (existing) {
           setActiveTabId(existing.id);
-          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType } : t);
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
         const activeTab = prev.find(t => t.id === currentActiveId);
         if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
-        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
         setActiveTabId(newTab.id);
         return [...prev, newTab];
       });
@@ -861,7 +865,7 @@ function App() {
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
           const targetTab = prev[data.tabIndex];
           pendingActiveTabIdRef.current = targetTab.id;
-          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath } : t);
+          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl || t.fileDataUrl } : t);
         }
         
         // For file-backed tabs, match by filePath
@@ -869,9 +873,9 @@ function App() {
           const existing = prev.find(t => t.filePath === data.filePath);
           if (existing) {
             pendingActiveTabIdRef.current = existing.id;
-            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath } : t);
+            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath, fileDataUrl: data.fileDataUrl } : t);
           }
-          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
           pendingActiveTabIdRef.current = newTab.id;
           return [...prev, newTab];
         }
@@ -880,7 +884,7 @@ function App() {
         
         // If title is "Untitled" or empty, update the active tab in-place
         if (isUntitled && currentActiveId) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // Look for existing tab with the same title
@@ -888,18 +892,18 @@ function App() {
         if (existing) {
           // Update existing tab and activate it
           pendingActiveTabIdRef.current = existing.id;
-          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType } : t);
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // No match — check if the active tab is untitled AND empty, reuse it
         const activeTab = prev.find(t => t.id === currentActiveId);
         if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
           // Reuse the empty untitled active tab
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // Create new tab
-        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
         pendingActiveTabIdRef.current = newTab.id;
         return [...prev, newTab];
       });
