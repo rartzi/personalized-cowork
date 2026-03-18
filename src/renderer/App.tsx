@@ -234,6 +234,9 @@ declare global {
       // Voice / Whisper
       voiceCheckAvailable: () => Promise<boolean>;
       voiceTranscribe: (audioData: ArrayBuffer, format: string) => Promise<{ success: boolean; text?: string; error?: string }>;
+      // TTS events (mic muting during speech)
+      onTtsStart: (callback: () => void) => () => void;
+      onTtsStop: (callback: () => void) => () => void;
     };
   }
 }

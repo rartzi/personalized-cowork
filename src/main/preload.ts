@@ -215,4 +215,17 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('voice:transcribe', audioData, format);
   },
 
+  // TTS events — used to mute mic during speech to prevent feedback loop
+  onTtsStart: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('tts-start', handler);
+    return () => ipcRenderer.removeListener('tts-start', handler);
+  },
+
+  onTtsStop: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('tts-stop', handler);
+    return () => ipcRenderer.removeListener('tts-stop', handler);
+  },
+
 });

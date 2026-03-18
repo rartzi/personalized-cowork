@@ -1384,8 +1384,13 @@ Core rules:
                 ttsText = ttsText.trim();
 
                 if (ttsText) {
+                  // Notify renderer to mute mic during TTS (prevent feedback loop)
+                  mainWindow?.webContents.send('tts-start');
                   // Fire-and-forget: don't block onDone on speech finishing
-                  localServer.speak(ttsText).catch((err: Error) => {
+                  localServer.speak(ttsText).then(() => {
+                    mainWindow?.webContents.send('tts-stop');
+                  }).catch((err: Error) => {
+                    mainWindow?.webContents.send('tts-stop');
                     console.warn('Auto-TTS failed:', err.message);
                   });
                 }

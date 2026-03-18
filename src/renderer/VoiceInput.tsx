@@ -43,6 +43,8 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
   const isHarvestingRef = useRef(false);
   // Whether the current stop is a harvest (auto-send) vs manual stop
   const isAutoHarvestRef = useRef(false);
+  // Whether TTS is currently playing (mic should be muted)
+  const isTtsMutedRef = useRef(false);
 
   useEffect(() => {
     window.api.voiceCheckAvailable().then((available) => {
@@ -252,6 +254,7 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
       levelCheckIntervalRef.current = setInterval(() => {
         if (!isRecordingRef.current) return;
         if (isHarvestingRef.current) return; // Don't trigger while already harvesting
+        if (isTtsMutedRef.current) return; // Don't detect silence while TTS is playing
         
         const level = getRMSLevel();
         const now = Date.now();
@@ -302,6 +305,41 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
       cleanupAll();
     };
   }, [cleanupAll]);
+
+  // Listen for TTS start/stop to mute/unmute mic (prevent feedback loop)
+  useEffect(() => {
+    const unsubStart = window.api.onTtsStart(() => {
+      console.log('[VoiceInput] TTS started — muting mic');
+      isTtsMutedRef.current = true;
+      // Disable all audio tracks so the recorder captures silence
+      const stream = streamRef.current;
+      if (stream) {
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = false;
+        });
+      }
+    });
+
+    const unsubStop = window.api.onTtsStop(() => {
+      console.log('[VoiceInput] TTS stopped — unmuting mic');
+      isTtsMutedRef.current = false;
+      // Re-enable audio tracks
+      const stream = streamRef.current;
+      if (stream) {
+        stream.getAudioTracks().forEach((track) => {
+          track.enabled = true;
+        });
+      }
+      // Reset silence detection so we don't immediately harvest stale silence
+      silenceStartRef.current = null;
+      hasSpokenRef.current = false;
+    });
+
+    return () => {
+      unsubStart();
+      unsubStop();
+    };
+  }, []);
 
   if (isAvailable !== true) return null;
 
