@@ -1534,51 +1534,67 @@ function setupIpcHandlers() {
 
       console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}, scale=${scale}`);
 
-      // Re-theme the SVG for export: override dark fills/strokes with light-on-white
-      // This makes the copied image look great when pasted into slides, docs, Miro, etc.
+      // Re-theme the SVG for export: override dark fills/strokes with light-on-white.
+      // Mermaid SVGs use ID-based selectors (e.g. #mermaid-xxx .node rect) which have
+      // high specificity. We extract the SVG ID and use it to build equally-specific
+      // selectors, plus !important, to guarantee our overrides win.
+      const svgIdMatch = svgString.match(/id="([^"]+)"/);
+      const svgId = svgIdMatch ? `#${svgIdMatch[1]}` : 'svg';
+
       const exportCss = `
-        /* Override dark theme for export */
-        svg .node rect, svg .node circle, svg .node ellipse, svg .node polygon, svg .node path {
+        /* Override dark theme for light-background export */
+        ${svgId} .node rect, ${svgId} .node circle, ${svgId} .node ellipse,
+        ${svgId} .node polygon, ${svgId} .node path {
           fill: #f0f4ff !important;
           stroke: #4361ee !important;
           stroke-width: 1.5px !important;
         }
-        svg .label, svg .nodeLabel, svg .nodeLabel p, svg .edgeLabel,
-        svg .label text, svg span, svg .cluster-label text {
+        ${svgId} .label, ${svgId} .nodeLabel, ${svgId} .nodeLabel p,
+        ${svgId} .edgeLabel, ${svgId} .label text, ${svgId} span,
+        ${svgId} .cluster-label text, ${svgId} .label foreignObject div,
+        ${svgId} .label foreignObject div span,
+        ${svgId} .label foreignObject div span p {
           color: #1a1a2e !important;
           fill: #1a1a2e !important;
         }
-        svg .edgePath .path, svg .flowchart-link {
+        ${svgId} .edgePath .path, ${svgId} .flowchart-link {
           stroke: #4361ee !important;
           stroke-width: 1.5px !important;
         }
-        svg .marker, svg .marker path, svg .arrowMarkerPath {
+        ${svgId} .marker, ${svgId} .marker path, ${svgId} .arrowMarkerPath {
           fill: #4361ee !important;
           stroke: #4361ee !important;
         }
-        svg .edgeLabel rect {
+        ${svgId} .edgeLabel rect {
           fill: white !important;
           opacity: 1 !important;
         }
-        svg .cluster rect {
+        ${svgId} .cluster rect {
           fill: #f5f7ff !important;
           stroke: #4361ee !important;
           stroke-width: 1px !important;
         }
+        /* Override inline fill on the root SVG element */
+        ${svgId} {
+          fill: #1a1a2e !important;
+        }
       `;
 
+      // Put the override CSS in a <style> element AFTER the SVG so it wins cascade order.
+      // The Mermaid SVG has an internal <style> with ID-scoped selectors; our overrides
+      // use the same ID + !important and appear later, so they reliably win.
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: ${windowWidth}px; height: ${windowHeight}px; overflow: hidden; background: white; }
   body { display: flex; align-items: center; justify-content: center; }
   svg { display: block; }
-  ${exportCss}
-</style></head><body>${svgString}</body></html>`;
+</style></head><body>${svgString}<style>${exportCss}</style></body></html>`;
 
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
-      // Create offscreen window and use device emulation for high-DPI output
+      // Create offscreen window. On macOS, Retina gives us 2x automatically.
+      // We don't force scale via deviceScaleFactor — it's unreliable in offscreen mode.
       const offscreen = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
@@ -1586,16 +1602,6 @@ function setupIpcHandlers() {
         webPreferences: {
           offscreen: true,
         },
-      });
-
-      // Set device scale factor for crisp output (e.g. 3x = 3× pixels)
-      offscreen.webContents.enableDeviceEmulation({
-        screenPosition: 'desktop',
-        screenSize: { width: windowWidth, height: windowHeight },
-        viewPosition: { x: 0, y: 0 },
-        deviceScaleFactor: scale,
-        viewSize: { width: windowWidth, height: windowHeight },
-        scale: 1,
       });
 
       try {
