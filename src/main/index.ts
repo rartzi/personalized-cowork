@@ -1512,8 +1512,8 @@ function setupIpcHandlers() {
   });
 
   // Copy SVG to clipboard as PNG using offscreen rendering
-  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, _scale: number = 3) => {
-    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length);
+  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
+    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length, 'scale:', scale);
     try {
       const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
       if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
@@ -1524,28 +1524,61 @@ function setupIpcHandlers() {
       const heightMatch = svgString.match(/height="([\d.]+)/);
       const vbMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
       
-      // Prefer width/height attributes (Mermaid sets these to the actual content size)
       const svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
       const svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
 
-      // Add generous padding to avoid any clipping
-      const padding = 40;
+      // Padding around the diagram
+      const padding = 30;
       const windowWidth = Math.ceil(svgWidth + padding * 2);
       const windowHeight = Math.ceil(svgHeight + padding * 2);
 
-      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}`);
+      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}, scale=${scale}`);
 
-      // Render SVG at its natural size — macOS Retina gives us 2x device pixels automatically
+      // Re-theme the SVG for export: override dark fills/strokes with light-on-white
+      // This makes the copied image look great when pasted into slides, docs, Miro, etc.
+      const exportCss = `
+        /* Override dark theme for export */
+        svg .node rect, svg .node circle, svg .node ellipse, svg .node polygon, svg .node path {
+          fill: #f0f4ff !important;
+          stroke: #4361ee !important;
+          stroke-width: 1.5px !important;
+        }
+        svg .label, svg .nodeLabel, svg .nodeLabel p, svg .edgeLabel,
+        svg .label text, svg span, svg .cluster-label text {
+          color: #1a1a2e !important;
+          fill: #1a1a2e !important;
+        }
+        svg .edgePath .path, svg .flowchart-link {
+          stroke: #4361ee !important;
+          stroke-width: 1.5px !important;
+        }
+        svg .marker, svg .marker path, svg .arrowMarkerPath {
+          fill: #4361ee !important;
+          stroke: #4361ee !important;
+        }
+        svg .edgeLabel rect {
+          fill: white !important;
+          opacity: 1 !important;
+        }
+        svg .cluster rect {
+          fill: #f5f7ff !important;
+          stroke: #4361ee !important;
+          stroke-width: 1px !important;
+        }
+      `;
+
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { width: ${windowWidth}px; height: ${windowHeight}px; overflow: hidden; background: white; }
   body { display: flex; align-items: center; justify-content: center; }
   svg { display: block; }
+  ${exportCss}
 </style></head><body>${svgString}</body></html>`;
 
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
+      // Create offscreen window and use device emulation for high-DPI output
       const offscreen = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
@@ -1555,11 +1588,21 @@ function setupIpcHandlers() {
         },
       });
 
+      // Set device scale factor for crisp output (e.g. 3x = 3× pixels)
+      offscreen.webContents.enableDeviceEmulation({
+        screenPosition: 'desktop',
+        screenSize: { width: windowWidth, height: windowHeight },
+        viewPosition: { x: 0, y: 0 },
+        deviceScaleFactor: scale,
+        viewSize: { width: windowWidth, height: windowHeight },
+        scale: 1,
+      });
+
       try {
         await offscreen.loadFile(tmpFile);
         
         // Wait for fonts and rendering to settle
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise(resolve => setTimeout(resolve, 800));
         
         const image = await offscreen.webContents.capturePage();
         
@@ -1568,13 +1611,17 @@ function setupIpcHandlers() {
           throw new Error('Captured image is empty');
         }
         
+        // Save debug copy
+        const debugPath = path.join(tmpDir, 'debug-capture.png');
+        fs.writeFileSync(debugPath, image.toPNG());
+        console.log(`copy-svg-to-clipboard: debug image saved to ${debugPath}`);
+        
         clipboard.writeImage(image);
         const size = image.getSize();
         console.log(`copy-svg-to-clipboard: SUCCESS — copied ${size.width}x${size.height} image`);
         return { success: true, width: size.width, height: size.height };
       } finally {
         offscreen.destroy();
-        try { fs.unlinkSync(tmpFile); } catch (_) {}
       }
     } catch (err) {
       console.error('copy-svg-to-clipboard: ERROR —', err);

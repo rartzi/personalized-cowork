@@ -2240,12 +2240,10 @@ body {
 }
 
 .mermaid-diagram svg {
-  /* SVG is rendered at 2x, scale down for crisp Retina display */
-  /* Use ~85% of container width for a bigger inline diagram */
-  width: 85% !important;
-  height: auto !important;
+  /* SVG at 1x natural size — let it fill the container */
   max-width: 100%;
-  min-height: 150px;
+  height: auto !important;
+  min-height: 100px;
   shape-rendering: geometricPrecision;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -2371,11 +2369,10 @@ body {
 }
 
 .mermaid-fullscreen-content svg {
-  /* SVG is 2x — scale to fill viewport, still Retina-crisp */
-  width: 90% !important;
-  height: auto !important;
+  /* SVG at 1x — scale to fill viewport */
   max-width: 90vw;
   max-height: 80vh;
+  height: auto !important;
   shape-rendering: geometricPrecision;
   text-rendering: optimizeLegibility;
 }

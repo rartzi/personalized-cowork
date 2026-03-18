@@ -1,9 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import mermaid from 'mermaid';
 
-// Initialize mermaid — render at 2x for crisp Retina output
-const MERMAID_SCALE = 2;
-
 mermaid.initialize({
   startOnLoad: false,
   theme: 'dark',
@@ -16,25 +13,24 @@ mermaid.initialize({
     lineColor: '#888',
     secondaryColor: '#3a3a5c',
     tertiaryColor: '#2a2a4a',
-    fontSize: `${16 * MERMAID_SCALE}px`,
+    fontSize: '16px',
   },
-  flowchart: { useMaxWidth: false, htmlLabels: true, curve: 'basis', padding: 20 * MERMAID_SCALE, nodeSpacing: 50 * MERMAID_SCALE, rankSpacing: 60 * MERMAID_SCALE, defaultRenderer: 'dagre-wrapper' },
-  sequence: { useMaxWidth: false, actorFontSize: 16 * MERMAID_SCALE, messageFontSize: 15 * MERMAID_SCALE },
+  flowchart: { useMaxWidth: false, htmlLabels: true, curve: 'basis', padding: 20, nodeSpacing: 50, rankSpacing: 60, defaultRenderer: 'dagre-wrapper' },
+  sequence: { useMaxWidth: false, actorFontSize: 16, messageFontSize: 15 },
   fontFamily: 'Inter, system-ui, sans-serif',
-  fontSize: 16 * MERMAID_SCALE,
+  fontSize: 16,
 });
 
 let mermaidCounter = 0;
 
 /**
- * Copy the rendered Mermaid diagram as a PNG image to the clipboard.
- * 
+ * Copy the rendered Mermaid diagram as a high-res PNG image to the clipboard.
+ *
  * Mermaid with htmlLabels uses <foreignObject> in SVGs, which taints canvas
- * and makes toDataURL/toBlob throw SecurityError. So we skip canvas entirely
- * and use Electron's offscreen BrowserWindow via IPC to capture the SVG.
+ * and makes toDataURL/toBlob throw SecurityError. So we use Electron's
+ * offscreen BrowserWindow via IPC to render the SVG at high DPI and capture it.
  */
 async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
-  // Send SVG to main process for offscreen rendering + clipboard write
   const result = await (window as any).api.copySvgToClipboard(svgString, scale);
   console.log('copySvgToClipboard result:', result);
   if (!result?.success) {
@@ -87,11 +83,9 @@ export default function MermaidBlock({ code }: { code: string }) {
 
   const handleCopyImage = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
-    console.log('handleCopyImage called, svg length:', svg?.length, 'svg starts with:', svg?.substring(0, 60));
     setCopyState('copying');
     try {
-      await copySvgAsPng(svg, 3); // 3x scale for high-DPI
-      console.log('copySvgAsPng resolved successfully');
+      await copySvgAsPng(svg, 3); // 3x scale for crisp pasting
       setCopyState('done');
       setTimeout(() => setCopyState('idle'), 2000);
     } catch (err) {
