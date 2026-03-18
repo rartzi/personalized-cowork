@@ -144,9 +144,16 @@ export class WhisperService {
     try {
       // Write input audio to temp file
       writeFileSync(tmpInput, audioBuffer);
+      log.info(`[WhisperService] Wrote ${audioBuffer.length} bytes to ${tmpInput}`);
+
+      // Verify file was written correctly
+      if (!existsSync(tmpInput)) {
+        return { success: false, error: 'Failed to write temp audio file' };
+      }
 
       // Convert to WAV 16kHz mono (required by whisper.cpp)
       if (this.ffmpegPath) {
+        log.info(`[WhisperService] Converting ${tmpInput} to WAV...`);
         await this.runCommand(this.ffmpegPath, [
           '-y', '-i', tmpInput,
           '-ar', '16000',
@@ -154,6 +161,7 @@ export class WhisperService {
           '-c:a', 'pcm_s16le',
           tmpWav,
         ]);
+        log.info(`[WhisperService] WAV conversion done: ${tmpWav}`);
       } else {
         return { success: false, error: 'ffmpeg required for audio conversion' };
       }

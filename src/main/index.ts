@@ -2221,8 +2221,17 @@ function setupIpcHandlers() {
     return whisperService.isAvailable();
   });
 
-  ipcMain.handle('voice:transcribe', async (_event, audioData: ArrayBuffer, format: string) => {
-    const buffer = Buffer.from(audioData);
+  ipcMain.handle('voice:transcribe', async (_event, audioData: ArrayBuffer | Uint8Array | Buffer, format: string) => {
+    // Electron IPC may deliver ArrayBuffer as various types — ensure we have a proper Buffer
+    let buffer: Buffer;
+    if (Buffer.isBuffer(audioData)) {
+      buffer = audioData;
+    } else if (audioData instanceof Uint8Array) {
+      buffer = Buffer.from(audioData.buffer, audioData.byteOffset, audioData.byteLength);
+    } else {
+      buffer = Buffer.from(audioData);
+    }
+    log.info(`[voice:transcribe] Received ${buffer.length} bytes, format: ${format}`);
     return whisperService.transcribe(buffer, format);
   });
 
