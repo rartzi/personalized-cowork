@@ -22,15 +22,15 @@ function getModelCandidates(): string[] {
   const home = process.env.HOME || '~';
   return [
     // Bundled with the app (packaged)
-    join(process.resourcesPath || '', 'models', 'ggml-base.en.bin'),
+    join(process.resourcesPath || '', 'models', 'ggml-base.bin'),
     // Repo root (dev mode)
-    join(app.getAppPath(), 'models', 'ggml-base.en.bin'),
+    join(app.getAppPath(), 'models', 'ggml-base.bin'),
     // User data directory
-    join(home, '.az-avatar', 'models', 'ggml-base.en.bin'),
+    join(home, '.az-avatar', 'models', 'ggml-base.bin'),
     // Other common locations
-    join(home, '.local', 'share', 'whisper', 'ggml-base.en.bin'),
-    join(home, 'whisper-models', 'ggml-base.en.bin'),
-    '/usr/local/share/whisper/ggml-base.en.bin',
+    join(home, '.local', 'share', 'whisper', 'ggml-base.bin'),
+    join(home, 'whisper-models', 'ggml-base.bin'),
+    '/usr/local/share/whisper/ggml-base.bin',
   ];
 }
 
@@ -179,7 +179,7 @@ export class WhisperService {
         '-f', tmpWav,
         '--no-timestamps',
         '-t', '4',           // threads
-        '--language', 'en',
+        '--language', 'auto',
       ], { env });
 
       const text = result.stdout.trim();
