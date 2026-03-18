@@ -27,9 +27,8 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
   // Recording refs
   const streamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const chunkStartRef = useRef<number>(0);
   const mimeTypeRef = useRef<string>('audio/webm');
+  const chunkStartRef = useRef<number>(0);
   
   // Audio analysis refs for silence detection
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -38,10 +37,12 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
   const levelCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const hasSpokenRef = useRef(false);
   
-  // Flag to know if we're in continuous mode (mic stays on)
+  // Continuous mode flag
   const isRecordingRef = useRef(false);
-  // Flag to prevent overlapping transcriptions
-  const isProcessingChunkRef = useRef(false);
+  // Prevent overlapping harvest operations
+  const isHarvestingRef = useRef(false);
+  // Whether the current stop is a harvest (auto-send) vs manual stop
+  const isAutoHarvestRef = useRef(false);
 
   useEffect(() => {
     window.api.voiceCheckAvailable().then((available) => {
@@ -66,8 +67,8 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
     return Math.sqrt(sum / dataArray.length);
   }, []);
 
-  /** Transcribe a blob and auto-send or set as transcript */
-  const transcribeAndSend = useCallback(async (blob: Blob, autoSend: boolean) => {
+  /** Transcribe a blob and either auto-send or set as transcript */
+  const transcribeBlob = useCallback(async (blob: Blob, autoSend: boolean) => {
     if (blob.size < 1000) {
       console.log('[VoiceInput] Blob too small, ignoring');
       return;
@@ -107,64 +108,53 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
     }
   }, [onTranscript, onAutoSend, onInterimTranscript]);
 
-  /** Harvest current chunks, start a new recording segment, transcribe the harvested audio */
-  const harvestAndTranscribe = useCallback(async () => {
-    if (isProcessingChunkRef.current) return;
-    
-    const recorder = mediaRecorderRef.current;
-    if (!recorder || recorder.state === 'inactive') return;
-    
-    const chunkDuration = Date.now() - chunkStartRef.current;
-    if (chunkDuration < MIN_CHUNK_MS) {
-      console.log('[VoiceInput] Chunk too short, ignoring');
-      return;
-    }
-
-    isProcessingChunkRef.current = true;
-    
-    // Grab current chunks and reset for next segment
-    const currentChunks = [...chunksRef.current];
-    const currentMimeType = mimeTypeRef.current;
-    chunksRef.current = [];
-    chunkStartRef.current = Date.now();
-    hasSpokenRef.current = false;
-    silenceStartRef.current = null;
-
-    if (currentChunks.length === 0) {
-      isProcessingChunkRef.current = false;
-      return;
-    }
-
-    const blob = new Blob(currentChunks, { type: currentMimeType });
-    console.log(`[VoiceInput] Harvested chunk: ${blob.size} bytes, ${chunkDuration}ms`);
-    
-    // Stop the current recorder and start a new one to get a clean webm segment
-    // (webm needs proper headers per file, so we restart the recorder)
+  /** Create and start a new MediaRecorder on the existing stream */
+  const startNewRecorder = useCallback(() => {
     const stream = streamRef.current;
-    if (stream && isRecordingRef.current) {
-      // Stop old recorder
-      recorder.stop();
+    if (!stream) return;
+    
+    const mimeType = mimeTypeRef.current;
+    const recorder = new MediaRecorder(stream, { mimeType });
+    
+    // Collect data into a complete blob when stopped
+    const chunks: Blob[] = [];
+    recorder.ondataavailable = (e) => {
+      if (e.data.size > 0) {
+        chunks.push(e.data);
+      }
+    };
+    
+    recorder.onstop = async () => {
+      const blob = new Blob(chunks, { type: mimeType });
+      const chunkDuration = Date.now() - chunkStartRef.current;
+      const autoHarvest = isAutoHarvestRef.current;
       
-      // Start a new recorder on the same stream
-      const newRecorder = new MediaRecorder(stream, { mimeType: currentMimeType });
-      newRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          chunksRef.current.push(e.data);
-        }
-      };
-      newRecorder.onstop = () => {
-        // This fires when we harvest or when the user stops — 
-        // no action needed here since we handle both cases explicitly
-      };
-      mediaRecorderRef.current = newRecorder;
-      newRecorder.start(250);
-      console.log('[VoiceInput] New recording segment started');
-    }
-
-    // Transcribe the harvested chunk (async, doesn't block new recording)
-    await transcribeAndSend(blob, true);
-    isProcessingChunkRef.current = false;
-  }, [transcribeAndSend]);
+      console.log(`[VoiceInput] Recorder stopped: ${blob.size} bytes, ${chunkDuration}ms, autoHarvest=${autoHarvest}`);
+      
+      if (chunkDuration >= MIN_CHUNK_MS && blob.size >= 1000) {
+        // Transcribe — auto-send if this was a silence-triggered harvest
+        await transcribeBlob(blob, autoHarvest);
+      }
+      
+      // If still in continuous mode, start a fresh recorder for the next phrase
+      if (isRecordingRef.current && autoHarvest) {
+        chunkStartRef.current = Date.now();
+        hasSpokenRef.current = false;
+        silenceStartRef.current = null;
+        isHarvestingRef.current = false;
+        startNewRecorder();
+        console.log('[VoiceInput] New recording segment started');
+      } else {
+        isHarvestingRef.current = false;
+      }
+    };
+    
+    mediaRecorderRef.current = recorder;
+    chunkStartRef.current = Date.now();
+    // Start WITHOUT timeslice — produces a complete, valid webm on stop()
+    recorder.start();
+    console.log('[VoiceInput] MediaRecorder started (no timeslice)');
+  }, [transcribeBlob]);
 
   /** Clean up everything */
   const cleanupAll = useCallback(() => {
@@ -179,11 +169,7 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
     analyserRef.current = null;
     silenceStartRef.current = null;
     hasSpokenRef.current = false;
-    
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    mediaRecorderRef.current = null;
+    isHarvestingRef.current = false;
     
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -192,28 +178,39 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
   }, []);
 
   /** Stop recording — user clicked mic button to turn off */
-  const stopRecording = useCallback(async () => {
+  const stopRecording = useCallback(() => {
     console.log('[VoiceInput] Manual stop — turning off mic');
     isRecordingRef.current = false;
+    isAutoHarvestRef.current = false; // Manual stop → don't auto-send
     
-    // Harvest any remaining audio and transcribe it (but don't auto-send, just put in input)
-    const currentChunks = [...chunksRef.current];
-    const currentMimeType = mimeTypeRef.current;
-    const chunkDuration = Date.now() - chunkStartRef.current;
-    chunksRef.current = [];
-    
-    cleanupAll();
-    setIsRecording(false);
-    
-    // Transcribe remaining audio if substantial enough
-    if (currentChunks.length > 0 && chunkDuration >= MIN_CHUNK_MS) {
-      const blob = new Blob(currentChunks, { type: currentMimeType });
-      if (blob.size >= 1000) {
-        console.log(`[VoiceInput] Transcribing remaining ${blob.size} bytes on manual stop`);
-        await transcribeAndSend(blob, false); // manual stop → put in input, don't auto-send
-      }
+    // Stop the interval first
+    if (levelCheckIntervalRef.current) {
+      clearInterval(levelCheckIntervalRef.current);
+      levelCheckIntervalRef.current = null;
     }
-  }, [cleanupAll, transcribeAndSend]);
+    
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      // Stop will trigger onstop → transcribe remaining audio (with autoSend=false)
+      recorder.stop();
+    }
+    
+    // Clean up audio analysis (but NOT the stream — let onstop finish first)
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+    
+    // Release the mic stream after a delay to let onstop process
+    const stream = streamRef.current;
+    streamRef.current = null;
+    setTimeout(() => {
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    }, 500);
+    
+    setIsRecording(false);
+  }, []);
 
   /** Start recording — continuous mode */
   const startRecording = useCallback(async () => {
@@ -238,31 +235,20 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
         ? 'audio/webm;codecs=opus'
         : 'audio/webm';
       mimeTypeRef.current = mimeType;
-
       console.log('[VoiceInput] Using MIME type:', mimeType);
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
-      chunksRef.current = [];
-      chunkStartRef.current = Date.now();
 
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) {
-          chunksRef.current.push(e.data);
-        }
-      };
-
-      mediaRecorder.onstop = () => {
-        // No-op — we handle cleanup in stopRecording and harvestAndTranscribe
-      };
-
-      mediaRecorderRef.current = mediaRecorder;
-      mediaRecorder.start(250);
       isRecordingRef.current = true;
       setIsRecording(true);
+      
+      // Start the first recorder
+      startNewRecorder();
+      
       console.log('[VoiceInput] Continuous recording started — mic stays on until you click again');
 
-      // Silence detection loop — harvests chunks on silence, keeps mic running
+      // Silence detection loop
       levelCheckIntervalRef.current = setInterval(() => {
         if (!isRecordingRef.current) return;
+        if (isHarvestingRef.current) return; // Don't trigger while already harvesting
         
         const level = getRMSLevel();
         const now = Date.now();
@@ -276,8 +262,18 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
           if (silenceStartRef.current === null) {
             silenceStartRef.current = now;
           } else if (now - silenceStartRef.current >= SILENCE_DURATION_MS) {
-            console.log(`[VoiceInput] Silence detected — harvesting chunk and continuing`);
-            harvestAndTranscribe();
+            const chunkDuration = now - chunkStartRef.current;
+            if (chunkDuration >= MIN_CHUNK_MS) {
+              console.log(`[VoiceInput] Silence detected — stopping recorder to harvest chunk`);
+              isHarvestingRef.current = true;
+              isAutoHarvestRef.current = true; // Auto-harvest → auto-send
+              
+              const recorder = mediaRecorderRef.current;
+              if (recorder && recorder.state !== 'inactive') {
+                // stop() → triggers onstop → transcribes → starts new recorder
+                recorder.stop();
+              }
+            }
           }
         }
       }, LEVEL_CHECK_INTERVAL_MS);
@@ -286,7 +282,7 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
       console.error('[VoiceInput] Failed to start recording:', err);
       cleanupAll();
     }
-  }, [getRMSLevel, harvestAndTranscribe, cleanupAll]);
+  }, [getRMSLevel, startNewRecorder, cleanupAll]);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) {
