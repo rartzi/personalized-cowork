@@ -2,7 +2,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -1509,6 +1509,57 @@ function setupIpcHandlers() {
   // --- Setup / first-run IPC ---
   ipcMain.handle('get-setup-status', () => {
     return { needsSetup, settingsPath: SETTINGS_PATH };
+  });
+
+  // Copy SVG to clipboard as PNG using offscreen rendering
+  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
+    const offscreen = new BrowserWindow({
+      width: 1600,
+      height: 1200,
+      show: false,
+      webPreferences: {
+        offscreen: true,
+      },
+    });
+
+    try {
+      // Parse SVG to get dimensions
+      const sizeMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
+      const widthMatch = svgString.match(/width="([\d.]+)/);
+      const heightMatch = svgString.match(/height="([\d.]+)/);
+      
+      let svgWidth = sizeMatch ? parseFloat(sizeMatch[1]) : (widthMatch ? parseFloat(widthMatch[1]) : 800);
+      let svgHeight = sizeMatch ? parseFloat(sizeMatch[2]) : (heightMatch ? parseFloat(heightMatch[1]) : 600);
+
+      // The SVG was rendered at 2x (MERMAID_SCALE), so actual display size is half
+      const displayWidth = Math.ceil(svgWidth / 2);
+      const displayHeight = Math.ceil(svgHeight / 2);
+      
+      // Set window size for capture
+      const captureWidth = Math.ceil(displayWidth * scale);
+      const captureHeight = Math.ceil(displayHeight * scale);
+      offscreen.setSize(Math.min(captureWidth, 8000), Math.min(captureHeight, 8000));
+
+      const html = `<!DOCTYPE html>
+<html><head><style>
+  * { margin: 0; padding: 0; }
+  body { background: #1e1e2e; display: flex; align-items: flex-start; justify-content: flex-start; }
+  svg { width: ${displayWidth}px; height: ${displayHeight}px; }
+</style></head><body>${svgString}</body></html>`;
+
+      await offscreen.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      
+      // Wait for render
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      // Set device scale factor for high-res capture
+      offscreen.webContents.setZoomFactor(scale);
+      
+      const image = await offscreen.webContents.capturePage();
+      clipboard.writeImage(image);
+    } finally {
+      offscreen.destroy();
+    }
   });
 
   ipcMain.handle('open-settings-file', async () => {

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, clipboard, nativeImage } from 'electron';
 import { McpTool, StreamChunk as SharedStreamChunk, ToolExecutionStatus } from '../shared/tool-types';
 
 export interface ImageAttachment {
@@ -176,6 +176,17 @@ contextBridge.exposeInMainWorld('api', {
   // File path helper (Electron 32+ removed File.path from renderer)
   getFilePath: (file: File): string => {
     return webUtils.getPathForFile(file);
+  },
+
+  // Clipboard — copy image as native clipboard image
+  copyImageToClipboard: (dataUrl: string) => {
+    const img = nativeImage.createFromDataURL(dataUrl);
+    clipboard.writeImage(img);
+  },
+
+  // Clipboard — render SVG to PNG and copy (handles foreignObject that canvas can't)
+  copySvgToClipboard: (svgString: string, scale: number): Promise<void> => {
+    return ipcRenderer.invoke('copy-svg-to-clipboard', svgString, scale);
   },
 
   // Setup / first-run

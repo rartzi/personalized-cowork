@@ -27,35 +27,63 @@ mermaid.initialize({
 let mermaidCounter = 0;
 
 /**
- * Copy SVG as high-res PNG to clipboard using Canvas + Electron native clipboard
+ * Copy SVG as high-res PNG to clipboard.
+ * 
+ * Mermaid uses foreignObject (htmlLabels) which taints canvas when drawn via Image.
+ * Workaround: render the SVG in a hidden iframe, use html2canvas-style capture,
+ * or — simplest — render via an OffscreenDocument/webContents in main process.
+ * 
+ * Simplest approach that works: use the DOM element directly with the
+ * built-in mermaid container, capture it via Electron's capturePage or
+ * by temporarily creating a clean SVG without foreignObject.
+ * 
+ * We use a robust fallback: pass the SVG to main process for conversion.
  */
-async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
-  return new Promise((resolve, reject) => {
+async function copySvgAsPng(svgString: string, scale = 3, containerEl?: HTMLElement | null): Promise<void> {
+  // Strategy: capture the rendered DOM element using IPC to main process
+  // The main process can use BrowserWindow.capturePage or offscreen rendering
+  
+  // First, try the direct canvas approach (works if no foreignObject / CORS issues)
+  try {
+    const result = await canvasCopySvg(svgString, scale);
+    if (result) return;
+  } catch (_) {
+    // Fall through to fallback
+  }
+
+  // Fallback: use Electron IPC to render SVG in an offscreen window
+  await (window as any).api.copySvgToClipboard(svgString, scale);
+}
+
+/** Direct canvas approach — works for SVGs without foreignObject */
+async function canvasCopySvg(svgString: string, scale: number): Promise<boolean> {
+  return new Promise((resolve) => {
     const parser = new DOMParser();
     const doc = parser.parseFromString(svgString, 'image/svg+xml');
     const svgEl = doc.querySelector('svg');
-    if (!svgEl) return reject(new Error('No SVG found'));
+    if (!svgEl) { resolve(false); return; }
 
-    // Get actual dimensions from the SVG
+    // Check if SVG has foreignObject — canvas can't render those
+    if (svgEl.querySelector('foreignObject')) {
+      resolve(false);
+      return;
+    }
+
     const viewBox = svgEl.getAttribute('viewBox');
     let width = parseFloat(svgEl.getAttribute('width') || '800');
     let height = parseFloat(svgEl.getAttribute('height') || '600');
 
     if (viewBox) {
       const parts = viewBox.split(/\s+|,/).map(Number);
-      if (parts.length === 4) {
-        width = parts[2];
-        height = parts[3];
-      }
+      if (parts.length === 4) { width = parts[2]; height = parts[3]; }
     }
 
     const canvas = document.createElement('canvas');
     canvas.width = width * scale;
     canvas.height = height * scale;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return reject(new Error('No canvas context'));
+    if (!ctx) { resolve(false); return; }
 
-    // Dark background
     ctx.fillStyle = '#1e1e2e';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -66,19 +94,15 @@ async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
     img.onload = () => {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      // Convert canvas to data URL and use Electron's native clipboard
       const dataUrl = canvas.toDataURL('image/png');
       try {
         (window as any).api.copyImageToClipboard(dataUrl);
-        resolve();
-      } catch (err) {
-        reject(err);
+        resolve(true);
+      } catch (_) {
+        resolve(false);
       }
     };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Failed to load SVG as image'));
-    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(false); };
     img.src = url;
   });
 }
