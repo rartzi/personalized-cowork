@@ -1513,6 +1513,7 @@ function setupIpcHandlers() {
 
   // Copy SVG to clipboard as PNG using offscreen rendering
   ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
+    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length, 'scale:', scale);
     // Write the SVG to a temp HTML file — much more reliable than data: URLs
     const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
     if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });

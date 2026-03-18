@@ -43,7 +43,7 @@ export default function MermaidBlock({ code }: { code: string }) {
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [fullscreen, setFullscreen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copying' | 'done' | 'error'>('idle');
   const idRef = useRef(`mermaid-${Date.now()}-${mermaidCounter++}`);
 
   useEffect(() => {
@@ -83,12 +83,15 @@ export default function MermaidBlock({ code }: { code: string }) {
 
   const handleCopyImage = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
+    setCopyState('copying');
     try {
       await copySvgAsPng(svg, 3); // 3x scale for high-DPI
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopyState('done');
+      setTimeout(() => setCopyState('idle'), 2000);
     } catch (err) {
       console.error('Failed to copy image:', err);
+      setCopyState('error');
+      setTimeout(() => setCopyState('idle'), 2000);
     }
   }, [svg]);
 
@@ -129,7 +132,7 @@ export default function MermaidBlock({ code }: { code: string }) {
             onClick={handleCopyImage}
             title="Copy as image"
           >
-            {copied ? '✓' : '📋'}
+            {copyState === 'copying' ? '⏳' : copyState === 'done' ? '✅' : copyState === 'error' ? '❌' : '📋'}
           </button>
           <button
             className="mermaid-btn"
@@ -154,7 +157,7 @@ export default function MermaidBlock({ code }: { code: string }) {
               onClick={handleCopyImage}
               title="Copy as high-res image"
             >
-              {copied ? '✓ Copied' : '📋 Copy Image'}
+              {copyState === 'copying' ? '⏳ Copying...' : copyState === 'done' ? '✅ Copied!' : copyState === 'error' ? '❌ Failed' : '📋 Copy Image'}
             </button>
             <button
               className="mermaid-fullscreen-btn"
