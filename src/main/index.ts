@@ -1520,8 +1520,6 @@ function setupIpcHandlers() {
       const tmpFile = path.join(tmpDir, 'svg-capture.html');
 
       // Parse SVG dimensions from width/height attributes or viewBox
-      // The renderer now sends pixel-valued dimensions from getBBox, but handle
-      // edge cases like width="100%" or missing attributes gracefully.
       const widthMatch = svgString.match(/\bwidth="([\d.]+)(?:px)?"/);
       const heightMatch = svgString.match(/\bheight="([\d.]+)(?:px)?"/);
       const vbMatch = svgString.match(/viewBox="[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)"/);
@@ -1529,7 +1527,7 @@ function setupIpcHandlers() {
       let svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
       let svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
       
-      // Sanity check: if dimensions are too small, the SVG might have % or em units
+      // Sanity check: if dimensions are too small, fall back to viewBox
       if (svgWidth < 50) svgWidth = vbMatch ? parseFloat(vbMatch[1]) : 800;
       if (svgHeight < 50) svgHeight = vbMatch ? parseFloat(vbMatch[2]) : 600;
 
@@ -1581,9 +1579,9 @@ function setupIpcHandlers() {
         }
       `;
 
-      // Build HTML page. Use a hidden (NOT offscreen) BrowserWindow for rendering.
-      // offscreen:true has known issues with foreignObject/CSS rendering in Chromium.
-      // A regular hidden window uses the full GPU compositor and renders correctly.
+      // Build HTML page with the SVG and light-theme overrides.
+      // CSS overrides go AFTER the SVG so they take precedence over
+      // Mermaid's internal <style> block (same specificity, later wins).
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1594,81 +1592,55 @@ function setupIpcHandlers() {
 
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
-      // Use offscreen rendering. Regular hidden windows don't properly composite
-      // on macOS (content ends up in wrong position). Offscreen mode gives us
-      // control over the rendering pipeline.
-      const offscreen = new BrowserWindow({
+      // Use a HIDDEN window (NOT offscreen: true).
+      // offscreen: true uses Chromium's software compositor which has known
+      // issues rendering foreignObject content (used by Mermaid htmlLabels).
+      // A hidden window uses the full GPU compositor and renders correctly.
+      const hiddenWin = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
         show: false,
+        frame: false,
+        transparent: false,
+        backgroundColor: '#ffffff',
         webPreferences: {
-          offscreen: true,
+          offscreen: false,
         },
       });
 
       try {
-        // Start painting before loading so we get frames from the start
-        offscreen.webContents.setFrameRate(60);
-        offscreen.webContents.startPainting();
+        await hiddenWin.loadFile(tmpFile);
 
-        await offscreen.loadFile(tmpFile);
+        // Wait for DOM content to fully render (foreignObject labels need time)
+        await hiddenWin.webContents.executeJavaScript('document.readyState');
+        await new Promise(resolve => setTimeout(resolve, 800));
 
-        // Wait for the 'paint' event which fires when Chromium composites a frame.
-        // We wait for multiple paints to ensure the SVG foreignObject labels are rendered.
-        await new Promise<void>((resolve) => {
-          let paintCount = 0;
-          const onPaint = (_event: any, _dirty: any, image: any) => {
-            paintCount++;
-            console.log(`copy-svg-to-clipboard: paint #${paintCount}, frame size: ${image.getSize().width}x${image.getSize().height}`);
-            if (paintCount >= 3) {
-              offscreen.webContents.removeListener('paint', onPaint);
-              resolve();
-            }
-          };
-          offscreen.webContents.on('paint', onPaint);
-          setTimeout(() => {
-            offscreen.webContents.removeListener('paint', onPaint);
-            console.log(`copy-svg-to-clipboard: paint timeout after ${paintCount} paints`);
-            resolve();
-          }, 3000);
-        });
+        // Capture the page content
+        const image = await hiddenWin.webContents.capturePage();
 
-        // Force a repaint by invalidating the entire viewport
-        offscreen.webContents.invalidate();
-        await new Promise(resolve => setTimeout(resolve, 500));
-
-        // Use the paint event's image directly instead of capturePage(),
-        // since offscreen capturePage can have positioning issues
-        const image = await new Promise<Electron.NativeImage>((resolve) => {
-          offscreen.webContents.once('paint', (_event, _dirty, frameImage) => {
-            resolve(frameImage);
-          });
-          offscreen.webContents.invalidate();
-        });
-        
         if (image.isEmpty()) {
           console.error('copy-svg-to-clipboard: captured image is empty');
           throw new Error('Captured image is empty');
         }
-        
+
         // Save debug copy
         const debugPath = path.join(tmpDir, 'debug-capture.png');
         fs.writeFileSync(debugPath, image.toPNG());
         console.log(`copy-svg-to-clipboard: debug image saved to ${debugPath}`);
-        
+
         clipboard.writeImage(image);
         const size = image.getSize();
         console.log(`copy-svg-to-clipboard: SUCCESS — copied ${size.width}x${size.height} image`);
         return { success: true, width: size.width, height: size.height };
       } finally {
-        offscreen.webContents.stopPainting();
-        offscreen.destroy();
+        hiddenWin.destroy();
       }
     } catch (err) {
       console.error('copy-svg-to-clipboard: ERROR —', err);
       throw err;
     }
   });
+
 
   ipcMain.handle('open-settings-file', async () => {
     const { shell } = require('electron');
