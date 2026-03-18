@@ -117,13 +117,17 @@ export class LocalToolExecutor {
               type: 'string',
               description: 'Title for the editor document (optional)',
             },
+            tabIndex: {
+              type: 'number',
+              description: 'Target a specific tab by index (0-based). If provided, updates that tab instead of creating a new one. Use get_editor_content to see available tabs and their indices.',
+            },
           },
           required: ['content'],
         },
       },
       {
         name: 'get_editor_content',
-        description: 'Get the current content and title from the artifact editor.',
+        description: 'Get the current content and title from the artifact editor. Returns active tab content plus a list of all tabs with their indices.',
         input_schema: {
           type: 'object',
           properties: {},
@@ -184,7 +188,7 @@ export class LocalToolExecutor {
         return this.getFileInfo(args.path as string);
 
       case 'set_editor_content':
-        return this.setEditorContent(args.content as string, args.title as string | undefined);
+        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined);
 
       case 'get_editor_content':
         return this.getEditorContent();
@@ -304,7 +308,7 @@ export class LocalToolExecutor {
   /**
    * Set editor content and title
    */
-  private static async setEditorContent(content: string, title?: string): Promise<string> {
+  private static async setEditorContent(content: string, title?: string, tabIndex?: number): Promise<string> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');
     }
@@ -312,9 +316,11 @@ export class LocalToolExecutor {
     this.mainWindow.webContents.send('editor-set-content', {
       content,
       title: title || 'Untitled',
+      ...(tabIndex !== undefined ? { tabIndex } : {}),
     });
 
-    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}`;
+    const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
+    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
   }
 
   /**
@@ -335,7 +341,7 @@ export class LocalToolExecutor {
       }, 5000);
 
       // Use ipcMain.once to receive the response from renderer
-      ipcMain.once('editor-content-response', (_event, data: { content: string; title: string }) => {
+      ipcMain.once('editor-content-response', (_event, data: { content: string; title: string; tabs?: { index: number; title: string; contentLength: number }[]; activeTabIndex?: number }) => {
         clearTimeout(timeout);
 
         // Truncate content if too long (max 3000 chars to avoid API issues)
@@ -348,12 +354,18 @@ export class LocalToolExecutor {
         }
 
         // Return as object - will be JSON.stringified which handles escaping properly
-        const response = {
+        const response: any = {
           title: data.title,
           contentLength: data.content.length,
           content: content,
-          truncated: truncated
+          truncated: truncated,
         };
+
+        // Include tabs info if available
+        if (data.tabs) {
+          response.tabs = data.tabs;
+          response.activeTabIndex = data.activeTabIndex ?? 0;
+        }
 
         resolve(response);
       });
