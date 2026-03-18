@@ -1547,11 +1547,58 @@ body {
   font-family: inherit;
 }
 
-/* Override Prism theme to match our dark theme */
+/* Prism syntax highlighting token colors (inlined for reliability) */
+.editor-code-viewer .token.comment,
+.editor-code-viewer .token.block-comment,
+.editor-code-viewer .token.prolog,
+.editor-code-viewer .token.doctype,
+.editor-code-viewer .token.cdata { color: #999; }
+
+.editor-code-viewer .token.punctuation { color: #ccc; }
+
+.editor-code-viewer .token.tag,
+.editor-code-viewer .token.attr-name,
+.editor-code-viewer .token.namespace,
+.editor-code-viewer .token.deleted { color: #e2777a; }
+
+.editor-code-viewer .token.function-name { color: #6196cc; }
+
+.editor-code-viewer .token.boolean,
+.editor-code-viewer .token.number,
+.editor-code-viewer .token.function { color: #f08d49; }
+
+.editor-code-viewer .token.property,
+.editor-code-viewer .token.class-name,
+.editor-code-viewer .token.constant,
+.editor-code-viewer .token.symbol { color: #f8c555; }
+
+.editor-code-viewer .token.selector,
+.editor-code-viewer .token.important,
+.editor-code-viewer .token.atrule,
+.editor-code-viewer .token.keyword,
+.editor-code-viewer .token.builtin { color: #cc99cd; }
+
+.editor-code-viewer .token.string,
+.editor-code-viewer .token.char,
+.editor-code-viewer .token.attr-value,
+.editor-code-viewer .token.regex,
+.editor-code-viewer .token.variable { color: #7ec699; }
+
+.editor-code-viewer .token.operator,
+.editor-code-viewer .token.entity,
+.editor-code-viewer .token.url { color: #67cdcc; }
+
+.editor-code-viewer .token.important,
+.editor-code-viewer .token.bold { font-weight: bold; }
+
+.editor-code-viewer .token.italic { font-style: italic; }
+
+/* Override Prism theme background to match our dark theme */
 .editor-code-viewer pre[class*="language-"],
 .editor-code-viewer code[class*="language-"] {
   background: transparent;
   text-shadow: none;
+  color: #ccc;
 }
 
 .editor-title-label {

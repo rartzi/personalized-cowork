@@ -4,7 +4,10 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import Prism from 'prismjs';
 import 'prismjs/themes/prism-tomorrow.css';
-// Prism language support
+// Prism language support — order matters! markup + markup-templating must come before php
+import 'prismjs/components/prism-markup';
+import 'prismjs/components/prism-markup-templating';
+import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
 import 'prismjs/components/prism-jsx';
 import 'prismjs/components/prism-tsx';
@@ -349,13 +352,49 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   }
 
   if (tab.type === 'code') {
+    const safeContent = tab.content || '';
     const language = detectLanguage(tab.filePath, tab.title);
     const grammar = Prism.languages[language] || Prism.languages.plain;
-    const highlighted = grammar
-      ? Prism.highlight(tab.content, grammar, language)
-      : tab.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const lines = tab.content.split('\n');
-
+    let highlighted: string;
+    try {
+      highlighted = grammar
+        ? Prism.highlight(safeContent, grammar, language)
+        : safeContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    } catch (e) {
+      console.warn('Prism highlight fallback for language:', language);
+      highlighted = safeContent.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    // Inline colors directly on token spans to bypass CSS issues
+    const tokenColors: Record<string, string> = {
+      'keyword': '#cc99cd',
+      'string': '#7ec699',
+      'comment': '#999',
+      'function': '#f08d49',
+      'number': '#f99157',
+      'operator': '#67cdcc',
+      'class-name': '#e2777a',
+      'punctuation': '#ccc',
+      'boolean': '#f99157',
+      'builtin': '#e2777a',
+      'property': '#f8c555',
+      'tag': '#e2777a',
+      'attr-name': '#e2777a',
+      'attr-value': '#7ec699',
+      'decorator': '#f8c555',
+      'parameter': '#ccc',
+      'template-string': '#7ec699',
+      'interpolation': '#f8c555',
+    };
+    // Replace <span class="token keyword"> with <span class="token keyword" style="color:#cc99cd">
+    highlighted = highlighted.replace(
+      /<span class="token ([^"]+)">/g,
+      (match, classes) => {
+        const primaryClass = classes.split(' ')[0];
+        const color = tokenColors[primaryClass] || tokenColors[classes] || '';
+        return color ? `<span class="token ${classes}" style="color:${color}">` : match;
+      }
+    );
+    const lines = safeContent.split('\n');
     return (
       <>
         <div className="editor-header">
