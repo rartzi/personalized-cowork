@@ -1527,22 +1527,24 @@ function setupIpcHandlers() {
     let svgWidth = sizeMatch ? parseFloat(sizeMatch[1]) : (widthMatch ? parseFloat(widthMatch[1]) : 800);
     let svgHeight = sizeMatch ? parseFloat(sizeMatch[2]) : (heightMatch ? parseFloat(heightMatch[1]) : 600);
 
-    // The SVG was rendered at 2x (MERMAID_SCALE), so actual display size is half
-    const displayWidth = Math.ceil(svgWidth / 2);
-    const displayHeight = Math.ceil(svgHeight / 2);
+    // Render the SVG at scale × size for high-res output (no zoom needed)
+    const captureWidth = Math.ceil(svgWidth * scale / 2);
+    const captureHeight = Math.ceil(svgHeight * scale / 2);
+
+    console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, captureSize=${captureWidth}x${captureHeight}`);
 
     const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: ${displayWidth}px; height: ${displayHeight}px; overflow: hidden; background: #1e1e2e; }
-  svg { width: ${displayWidth}px; height: ${displayHeight}px; display: block; }
+  html, body { width: ${captureWidth}px; height: ${captureHeight}px; overflow: hidden; background: #1e1e2e; }
+  svg { width: ${captureWidth}px; height: ${captureHeight}px; display: block; }
 </style></head><body>${svgString}</body></html>`;
 
     fs.writeFileSync(tmpFile, html, 'utf-8');
 
     const offscreen = new BrowserWindow({
-      width: displayWidth,
-      height: displayHeight,
+      width: captureWidth,
+      height: captureHeight,
       show: false,
       webPreferences: {
         offscreen: true,
@@ -1555,10 +1557,7 @@ function setupIpcHandlers() {
       // Wait for fonts and rendering to settle
       await new Promise(resolve => setTimeout(resolve, 800));
       
-      // Set zoom for high-res capture
-      offscreen.webContents.setZoomFactor(scale);
-      await new Promise(resolve => setTimeout(resolve, 200));
-      
+      // Capture the full page at native size (no zoom — we already rendered at scale)
       const image = await offscreen.webContents.capturePage();
       
       if (image.isEmpty()) {
