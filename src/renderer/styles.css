@@ -2180,19 +2180,75 @@ body {
 }
 
 /* ─── Mermaid Diagram Rendering ─── */
-.mermaid-diagram {
+.mermaid-container {
+  position: relative;
   margin: 12px 0;
-  padding: 16px;
-  background-color: rgba(30, 30, 46, 0.8);
   border-radius: 8px;
   border: 1px solid var(--border);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.mermaid-container:hover {
+  border-color: var(--az-purple);
+  box-shadow: 0 2px 12px rgba(131, 0, 81, 0.15);
+}
+
+/* Toolbar — top-right, visible on hover */
+.mermaid-toolbar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.2s;
+  z-index: 10;
+}
+
+.mermaid-container:hover .mermaid-toolbar {
+  opacity: 1;
+}
+
+.mermaid-btn {
+  background-color: rgba(30, 30, 46, 0.9);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 14px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+}
+
+.mermaid-btn:hover {
+  background-color: var(--az-purple);
+  color: white;
+  border-color: var(--az-purple);
+}
+
+.mermaid-diagram {
+  padding: 20px;
+  background-color: rgba(30, 30, 46, 0.8);
   overflow-x: auto;
+  overflow-y: hidden;
   text-align: center;
+  min-height: 120px;
 }
 
 .mermaid-diagram svg {
+  /* SVG is rendered at 2x, scale down for crisp Retina display */
+  /* Use ~85% of container width for a bigger inline diagram */
+  width: 85% !important;
+  height: auto !important;
   max-width: 100%;
-  height: auto;
+  min-height: 150px;
+  shape-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 .mermaid-loading {
@@ -2233,7 +2289,94 @@ body {
 }
 
 /* SVG in editor and chat */
-.editor-preview .mermaid-diagram,
-.message-content .mermaid-diagram {
-  margin: 12px 0;
+.editor-preview .mermaid-container,
+.message-content .mermaid-container {
+  margin: 16px 0;
 }
+
+/* Let diagrams break out of the narrow message width */
+.message-content .mermaid-container {
+  margin-left: -16px;
+  margin-right: -16px;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  /* Override narrow message width — stretch to full chat area */
+  width: calc(100% + 32px);
+}
+
+/* ─── Mermaid Fullscreen Modal ─── */
+.mermaid-fullscreen-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(10, 8, 15, 0.95);
+  backdrop-filter: blur(8px);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  animation: mermaid-fade-in 0.2s ease-out;
+}
+
+@keyframes mermaid-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mermaid-fullscreen-toolbar {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 8px;
+  z-index: 10000;
+}
+
+.mermaid-fullscreen-btn {
+  background-color: rgba(40, 30, 55, 0.9);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 13px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+  backdrop-filter: blur(8px);
+  font-family: inherit;
+}
+
+.mermaid-fullscreen-btn:hover {
+  background-color: var(--az-purple);
+  color: white;
+  border-color: var(--az-purple);
+  transform: translateY(-1px);
+}
+
+.mermaid-fullscreen-content {
+  max-width: 90vw;
+  max-height: 85vh;
+  overflow: auto;
+  text-align: center;
+  padding: 24px;
+  animation: mermaid-scale-in 0.25s ease-out;
+}
+
+@keyframes mermaid-scale-in {
+  from { transform: scale(0.9); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.mermaid-fullscreen-content svg {
+  /* SVG is 2x — scale to fill viewport, still Retina-crisp */
+  width: 90% !important;
+  height: auto !important;
+  max-width: 90vw;
+  max-height: 80vh;
+  shape-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
+}
+

@@ -7,13 +7,15 @@ import azLogo from './assets/az-icon.png';
 
 // Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
 const markdownComponents = {
-  code({ className, children, ...props }: any) {
-    const match = /language-mermaid/.exec(className || '');
-    if (match) {
-      const code = String(children).replace(/\n$/, '');
+  pre({ children, ...props }: any) {
+    // In react-markdown v9+, fenced code blocks render as <pre><code className="language-xxx">...</code></pre>
+    // We intercept <pre> to check if the inner <code> is a mermaid block
+    const child = React.Children.toArray(children)[0] as any;
+    if (child?.props?.className && /language-mermaid/.test(child.props.className)) {
+      const code = String(child.props.children).replace(/\n$/, '');
       return <MermaidBlock code={code} />;
     }
-    return <code className={className} {...props}>{children}</code>;
+    return <pre {...props}>{children}</pre>;
   },
 };
 
