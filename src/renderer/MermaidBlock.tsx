@@ -38,8 +38,54 @@ async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
   }
 }
 
+/**
+ * Get the live SVG string from the DOM container.
+ * This is more reliable than the string from mermaid.render() because the DOM
+ * contains the fully-rendered content (dagre-wrapper nodes, foreignObject labels, etc.)
+ * which may not be present in the initial render string.
+ */
+function getLiveSvgFromContainer(container: HTMLElement): string | null {
+  const svgEl = container.querySelector('svg');
+  if (!svgEl) return null;
+
+  // Clone the SVG so we don't modify the live DOM
+  const clone = svgEl.cloneNode(true) as SVGSVGElement;
+
+  // Ensure the SVG has explicit pixel dimensions (not %) for offscreen rendering
+  const bbox = svgEl.getBBox();
+  const width = Math.ceil(bbox.x + bbox.width + 20);
+  const height = Math.ceil(bbox.y + bbox.height + 20);
+
+  // If the SVG has width="100%" or no explicit pixel width, set it
+  const currentWidth = clone.getAttribute('width');
+  if (!currentWidth || currentWidth.includes('%') || parseFloat(currentWidth) < 10) {
+    clone.setAttribute('width', `${width}`);
+    clone.setAttribute('height', `${height}`);
+  }
+
+  // Ensure there's a viewBox if there isn't one
+  if (!clone.getAttribute('viewBox')) {
+    clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  }
+
+  // Add xmlns if missing (needed for standalone SVG rendering)
+  if (!clone.getAttribute('xmlns')) {
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  }
+  if (!clone.getAttribute('xmlns:xlink')) {
+    clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+  }
+  // Ensure xmlns:xhtml for foreignObject content
+  if (!clone.getAttribute('xmlns:xhtml')) {
+    clone.setAttribute('xmlns:fo', 'http://www.w3.org/1999/xhtml');
+  }
+
+  return clone.outerHTML;
+}
+
 export default function MermaidBlock({ code }: { code: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const diagramRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [fullscreen, setFullscreen] = useState(false);
@@ -85,7 +131,22 @@ export default function MermaidBlock({ code }: { code: string }) {
     e.stopPropagation();
     setCopyState('copying');
     try {
-      await copySvgAsPng(svg, 3); // 3x scale for crisp pasting
+      // Grab the live SVG from the DOM — much more reliable than the state string
+      // because the DOM has the fully-rendered content with dagre nodes
+      const sourceContainer = diagramRef.current || containerRef.current;
+      let svgToExport = svg; // fallback to state
+
+      if (sourceContainer) {
+        const liveSvg = getLiveSvgFromContainer(sourceContainer);
+        if (liveSvg) {
+          console.log('Using live SVG from DOM, length:', liveSvg.length);
+          svgToExport = liveSvg;
+        } else {
+          console.warn('Could not get live SVG, falling back to state string');
+        }
+      }
+
+      await copySvgAsPng(svgToExport, 3); // 3x scale for crisp pasting
       setCopyState('done');
       setTimeout(() => setCopyState('idle'), 2000);
     } catch (err) {
@@ -144,6 +205,7 @@ export default function MermaidBlock({ code }: { code: string }) {
         </div>
         <div
           className="mermaid-diagram"
+          ref={diagramRef}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       </div>

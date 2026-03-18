@@ -1512,37 +1512,39 @@ function setupIpcHandlers() {
   });
 
   // Copy SVG to clipboard as PNG using offscreen rendering
-  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
-    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length, 'scale:', scale);
+  ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, _scale: number = 3) => {
+    console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length);
     try {
       const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
       if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
       const tmpFile = path.join(tmpDir, 'svg-capture.html');
 
       // Parse SVG dimensions from width/height attributes or viewBox
-      const widthMatch = svgString.match(/width="([\d.]+)/);
-      const heightMatch = svgString.match(/height="([\d.]+)/);
-      const vbMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
+      // The renderer now sends pixel-valued dimensions from getBBox, but handle
+      // edge cases like width="100%" or missing attributes gracefully.
+      const widthMatch = svgString.match(/\bwidth="([\d.]+)(?:px)?"/);
+      const heightMatch = svgString.match(/\bheight="([\d.]+)(?:px)?"/);
+      const vbMatch = svgString.match(/viewBox="[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)"/);
       
-      const svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
-      const svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
+      let svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
+      let svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
+      
+      // Sanity check: if dimensions are too small, the SVG might have % or em units
+      if (svgWidth < 50) svgWidth = vbMatch ? parseFloat(vbMatch[1]) : 800;
+      if (svgHeight < 50) svgHeight = vbMatch ? parseFloat(vbMatch[2]) : 600;
 
       // Padding around the diagram
-      const padding = 30;
+      const padding = 40;
       const windowWidth = Math.ceil(svgWidth + padding * 2);
       const windowHeight = Math.ceil(svgHeight + padding * 2);
 
-      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}, scale=${scale}`);
+      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}`);
 
       // Re-theme the SVG for export: override dark fills/strokes with light-on-white.
-      // Mermaid SVGs use ID-based selectors (e.g. #mermaid-xxx .node rect) which have
-      // high specificity. We extract the SVG ID and use it to build equally-specific
-      // selectors, plus !important, to guarantee our overrides win.
       const svgIdMatch = svgString.match(/id="([^"]+)"/);
       const svgId = svgIdMatch ? `#${svgIdMatch[1]}` : 'svg';
 
       const exportCss = `
-        /* Override dark theme for light-background export */
         ${svgId} .node rect, ${svgId} .node circle, ${svgId} .node ellipse,
         ${svgId} .node polygon, ${svgId} .node path {
           fill: #f0f4ff !important;
@@ -1574,15 +1576,14 @@ function setupIpcHandlers() {
           stroke: #4361ee !important;
           stroke-width: 1px !important;
         }
-        /* Override inline fill on the root SVG element */
         ${svgId} {
           fill: #1a1a2e !important;
         }
       `;
 
-      // Put the override CSS in a <style> element AFTER the SVG so it wins cascade order.
-      // The Mermaid SVG has an internal <style> with ID-scoped selectors; our overrides
-      // use the same ID + !important and appear later, so they reliably win.
+      // Build HTML page. Use a hidden (NOT offscreen) BrowserWindow for rendering.
+      // offscreen:true has known issues with foreignObject/CSS rendering in Chromium.
+      // A regular hidden window uses the full GPU compositor and renders correctly.
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1593,8 +1594,9 @@ function setupIpcHandlers() {
 
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
-      // Create offscreen window. On macOS, Retina gives us 2x automatically.
-      // We don't force scale via deviceScaleFactor — it's unreliable in offscreen mode.
+      // Use offscreen rendering. Regular hidden windows don't properly composite
+      // on macOS (content ends up in wrong position). Offscreen mode gives us
+      // control over the rendering pipeline.
       const offscreen = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
@@ -1605,12 +1607,44 @@ function setupIpcHandlers() {
       });
 
       try {
+        // Start painting before loading so we get frames from the start
+        offscreen.webContents.setFrameRate(60);
+        offscreen.webContents.startPainting();
+
         await offscreen.loadFile(tmpFile);
-        
-        // Wait for fonts and rendering to settle
-        await new Promise(resolve => setTimeout(resolve, 800));
-        
-        const image = await offscreen.webContents.capturePage();
+
+        // Wait for the 'paint' event which fires when Chromium composites a frame.
+        // We wait for multiple paints to ensure the SVG foreignObject labels are rendered.
+        await new Promise<void>((resolve) => {
+          let paintCount = 0;
+          const onPaint = (_event: any, _dirty: any, image: any) => {
+            paintCount++;
+            console.log(`copy-svg-to-clipboard: paint #${paintCount}, frame size: ${image.getSize().width}x${image.getSize().height}`);
+            if (paintCount >= 3) {
+              offscreen.webContents.removeListener('paint', onPaint);
+              resolve();
+            }
+          };
+          offscreen.webContents.on('paint', onPaint);
+          setTimeout(() => {
+            offscreen.webContents.removeListener('paint', onPaint);
+            console.log(`copy-svg-to-clipboard: paint timeout after ${paintCount} paints`);
+            resolve();
+          }, 3000);
+        });
+
+        // Force a repaint by invalidating the entire viewport
+        offscreen.webContents.invalidate();
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        // Use the paint event's image directly instead of capturePage(),
+        // since offscreen capturePage can have positioning issues
+        const image = await new Promise<Electron.NativeImage>((resolve) => {
+          offscreen.webContents.once('paint', (_event, _dirty, frameImage) => {
+            resolve(frameImage);
+          });
+          offscreen.webContents.invalidate();
+        });
         
         if (image.isEmpty()) {
           console.error('copy-svg-to-clipboard: captured image is empty');
@@ -1627,6 +1661,7 @@ function setupIpcHandlers() {
         console.log(`copy-svg-to-clipboard: SUCCESS — copied ${size.width}x${size.height} image`);
         return { success: true, width: size.width, height: size.height };
       } finally {
+        offscreen.webContents.stopPainting();
         offscreen.destroy();
       }
     } catch (err) {
