@@ -76,6 +76,13 @@
       {
         "from": "settings.json",
         "to": "settings-template.json"
+      },
+      {
+        "from": "models",
+        "to": "models",
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "publish": {

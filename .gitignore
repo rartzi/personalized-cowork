@@ -20,6 +20,11 @@ Thumbs.db
 *.swp
 *.swo
 
+# Whisper binaries & model (too large for git — bundled via extraResources)
+models/*.bin
+models/*.dylib
+models/whisper-cli
+
 # Logs
 *.log
 npm-debug.log*

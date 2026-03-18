@@ -1,26 +1,56 @@
 /**
  * WhisperService — local speech-to-text using whisper-cli (whisper.cpp)
  *
- * Expects `whisper-cli` on PATH and a GGML model file.
+ * Resolution order for binaries & model:
+ * 1. Bundled in the app's `models/` directory (extraResources in packaged app, or repo root in dev)
+ * 2. System PATH (e.g. `whisper-cli` installed via Homebrew)
+ * 3. Common install locations
+ *
  * Converts audio to WAV 16kHz mono via ffmpeg, then runs whisper-cli.
  */
 
 import { execFile, execSync } from 'child_process';
-import { writeFileSync, unlinkSync, readFileSync, existsSync } from 'fs';
+import { writeFileSync, unlinkSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { app } from 'electron';
 import * as log from 'electron-log';
 
-// Default model path — user can override via WHISPER_MODEL env var
-const DEFAULT_MODEL_PATHS = [
-  join(process.env.HOME || '~', '.local', 'share', 'whisper', 'ggml-base.en.bin'),
-  join(process.env.HOME || '~', 'whisper-models', 'ggml-base.en.bin'),
-  '/usr/local/share/whisper/ggml-base.en.bin',
-];
+/** Candidate paths for the whisper model file */
+function getModelCandidates(): string[] {
+  const home = process.env.HOME || '~';
+  return [
+    // Bundled with the app (packaged)
+    join(process.resourcesPath || '', 'models', 'ggml-base.en.bin'),
+    // Repo root (dev mode)
+    join(app.getAppPath(), 'models', 'ggml-base.en.bin'),
+    // User-installed locations
+    join(home, '.local', 'share', 'whisper', 'ggml-base.en.bin'),
+    join(home, 'whisper-models', 'ggml-base.en.bin'),
+    '/usr/local/share/whisper/ggml-base.en.bin',
+  ];
+}
+
+/** Candidate paths for the whisper-cli binary */
+function getWhisperCliCandidates(): string[] {
+  return [
+    // Bundled with the app (packaged)
+    join(process.resourcesPath || '', 'models', 'whisper-cli'),
+    // Repo root (dev mode)
+    join(app.getAppPath(), 'models', 'whisper-cli'),
+  ];
+}
+
+/** Get the directory containing shared libraries for whisper-cli */
+function getWhisperLibDir(whisperPath: string): string {
+  // The dylibs live alongside the whisper-cli binary
+  return join(whisperPath, '..');
+}
 
 export class WhisperService {
   private whisperPath: string | null = null;
+  private whisperLibDir: string | null = null;
   private ffmpegPath: string | null = null;
   private modelPath: string | null = null;
   private checked = false;
@@ -35,36 +65,48 @@ export class WhisperService {
     this.checked = true;
 
     try {
-      // Find whisper-cli (could be whisper-cli or whisper)
-      for (const name of ['whisper-cli', 'whisper']) {
-        try {
-          const path = execSync(`which ${name}`, { encoding: 'utf-8' }).trim();
-          if (path) {
-            this.whisperPath = path;
-            log.info(`[WhisperService] Found whisper at: ${path}`);
-            break;
-          }
-        } catch {
-          // not found, try next
+      // 1. Find whisper-cli — try bundled first, then PATH
+      for (const candidate of getWhisperCliCandidates()) {
+        if (existsSync(candidate)) {
+          this.whisperPath = candidate;
+          this.whisperLibDir = getWhisperLibDir(candidate);
+          log.info(`[WhisperService] Found bundled whisper-cli at: ${candidate}`);
+          break;
         }
       }
 
-      // Find ffmpeg
+      if (!this.whisperPath) {
+        // Fall back to system PATH
+        for (const name of ['whisper-cli', 'whisper']) {
+          try {
+            const found = execSync(`which ${name}`, { encoding: 'utf-8' }).trim();
+            if (found) {
+              this.whisperPath = found;
+              log.info(`[WhisperService] Found whisper on PATH: ${found}`);
+              break;
+            }
+          } catch {
+            // not found, try next
+          }
+        }
+      }
+
+      // 2. Find ffmpeg on PATH
       try {
         this.ffmpegPath = execSync('which ffmpeg', { encoding: 'utf-8' }).trim();
         log.info(`[WhisperService] Found ffmpeg at: ${this.ffmpegPath}`);
       } catch {
-        log.warn('[WhisperService] ffmpeg not found — will try raw WAV');
+        log.warn('[WhisperService] ffmpeg not found — will not be able to convert audio');
       }
 
-      // Find model
+      // 3. Find model — try env var first, then candidates
       const envModel = process.env.WHISPER_MODEL;
       if (envModel && existsSync(envModel)) {
         this.modelPath = envModel;
       } else {
-        for (const p of DEFAULT_MODEL_PATHS) {
-          if (existsSync(p)) {
-            this.modelPath = p;
+        for (const candidate of getModelCandidates()) {
+          if (existsSync(candidate)) {
+            this.modelPath = candidate;
             break;
           }
         }
@@ -113,19 +155,22 @@ export class WhisperService {
           tmpWav,
         ]);
       } else {
-        // If no ffmpeg, hope the input is already WAV
-        // This won't work for webm — ffmpeg is really needed
         return { success: false, error: 'ffmpeg required for audio conversion' };
       }
 
-      // Run whisper
+      // Run whisper-cli with DYLD_LIBRARY_PATH set for bundled dylibs
+      const env: Record<string, string> = { ...process.env } as Record<string, string>;
+      if (this.whisperLibDir) {
+        env.DYLD_LIBRARY_PATH = this.whisperLibDir + (env.DYLD_LIBRARY_PATH ? `:${env.DYLD_LIBRARY_PATH}` : '');
+      }
+
       const result = await this.runCommand(this.whisperPath, [
         '-m', this.modelPath,
         '-f', tmpWav,
         '--no-timestamps',
         '-t', '4',           // threads
         '--language', 'en',
-      ]);
+      ], { env });
 
       const text = result.stdout.trim();
       log.info(`[WhisperService] Transcribed ${audioBuffer.length} bytes → "${text.substring(0, 100)}..."`);
@@ -141,9 +186,17 @@ export class WhisperService {
     }
   }
 
-  private runCommand(cmd: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
+  private runCommand(
+    cmd: string,
+    args: string[],
+    options?: { env?: Record<string, string> }
+  ): Promise<{ stdout: string; stderr: string }> {
     return new Promise((resolve, reject) => {
-      execFile(cmd, args, { timeout: 30000, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
+      execFile(cmd, args, {
+        timeout: 30000,
+        maxBuffer: 1024 * 1024,
+        env: options?.env,
+      }, (err, stdout, stderr) => {
         if (err) {
           reject(new Error(`${cmd} failed: ${stderr || err.message}`));
         } else {
