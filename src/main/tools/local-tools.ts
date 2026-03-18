@@ -434,9 +434,7 @@ export class LocalToolExecutor {
 
     // Determine type from extension
     const imageExts = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.ico'];
-    const binaryViewExts = ['.pdf', ...imageExts, '.htm', '.html'];
-
-    let type: string;
+    let type: string | undefined;
     let content = '';
 
     if (ext === '.pdf') {
@@ -446,8 +444,7 @@ export class LocalToolExecutor {
     } else if (ext === '.html' || ext === '.htm') {
       type = 'html';
     } else {
-      // Text / code file — read it and let renderer detect code vs text
-      type = 'text';  // Renderer's detectTabType will upgrade to 'code' via filePath
+      // Text / code file — leave type undefined so renderer's detectTabType infers from filePath
       try {
         content = await fs.readFile(resolved, 'utf-8');
       } catch (error) {

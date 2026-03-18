@@ -73,19 +73,21 @@ function generateTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function detectTabType(filePath?: string): EditorTabType {
-  if (!filePath) return 'text';
-  const ext = filePath.toLowerCase().split('.').pop() || '';
+function detectTabType(filePath?: string, title?: string): EditorTabType {
+  // Try filePath first, then title (which often contains a filename)
+  const pathToCheck = filePath || title;
+  if (!pathToCheck) return 'text';
+  const ext = pathToCheck.toLowerCase().split('.').pop() || '';
   if (ext === 'pdf') return 'pdf';
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
   if (['html', 'htm'].includes(ext)) return 'html';
   if (['ts', 'tsx', 'js', 'jsx', 'py', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs',
        'rb', 'php', 'swift', 'kt', 'scala', 'sh', 'bash', 'zsh', 'ps1',
        'sql', 'r', 'lua', 'perl', 'pl', 'yaml', 'yml', 'toml', 'xml',
-       'css', 'scss', 'less', 'graphql', 'proto', 'tf', 'hcl',
-       'dockerfile', 'makefile', 'cmake'].includes(ext)) return 'code';
+       'json', 'css', 'scss', 'less', 'graphql', 'proto', 'tf', 'hcl',
+       'dockerfile', 'makefile', 'cmake', 'md', 'markdown'].includes(ext)) return 'code';
   // Also detect by filename (no extension)
-  const filename = filePath.split('/').pop()?.toLowerCase() || '';
+  const filename = pathToCheck.split('/').pop()?.toLowerCase() || '';
   if (['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile', '.gitignore', '.env'].includes(filename)) return 'code';
   return 'text';
 }
@@ -104,10 +106,11 @@ const CODE_LANG_MAP: Record<string, string> = {
   md: 'markdown', txt: 'plain',
 };
 
-function detectLanguage(filePath?: string): string {
-  if (!filePath) return 'plain';
-  const ext = filePath.toLowerCase().split('.').pop() || '';
-  const filename = filePath.split('/').pop()?.toLowerCase() || '';
+function detectLanguage(filePath?: string, title?: string): string {
+  const pathToCheck = filePath || title;
+  if (!pathToCheck) return 'plain';
+  const ext = pathToCheck.toLowerCase().split('.').pop() || '';
+  const filename = pathToCheck.split('/').pop()?.toLowerCase() || '';
   if (filename === 'dockerfile') return 'docker';
   if (filename === 'makefile') return 'makefile';
   return CODE_LANG_MAP[ext] || 'plain';
@@ -346,7 +349,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   }
 
   if (tab.type === 'code') {
-    const language = detectLanguage(tab.filePath);
+    const language = detectLanguage(tab.filePath, tab.title);
     const grammar = Prism.languages[language] || Prism.languages.plain;
     const highlighted = grammar
       ? Prism.highlight(tab.content, grammar, language)
@@ -459,7 +462,7 @@ function EditorWindow() {
 
     // Listen for set content commands (LLM tool calls)
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      const tabType = data.type || detectTabType(data.filePath);
+      const tabType = data.type || detectTabType(data.filePath, data.title);
       setTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
@@ -811,7 +814,7 @@ function App() {
     // Routes by title: finds existing tab with same title, or creates a new one
     // If title is empty/Untitled, updates the currently active tab
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      const tabType = data.type || detectTabType(data.filePath);
+      const tabType = data.type || detectTabType(data.filePath, data.title);
       setEditorTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
