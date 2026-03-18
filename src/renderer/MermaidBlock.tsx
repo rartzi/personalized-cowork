@@ -27,7 +27,7 @@ mermaid.initialize({
 let mermaidCounter = 0;
 
 /**
- * Copy SVG as high-res PNG to clipboard using Canvas
+ * Copy SVG as high-res PNG to clipboard using Canvas + Electron native clipboard
  */
 async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -63,17 +63,14 @@ async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
     const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(svgBlob);
 
-    img.onload = async () => {
+    img.onload = () => {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
+      // Convert canvas to data URL and use Electron's native clipboard
+      const dataUrl = canvas.toDataURL('image/png');
       try {
-        canvas.toBlob(async (blob) => {
-          if (!blob) return reject(new Error('Canvas toBlob failed'));
-          await navigator.clipboard.write([
-            new ClipboardItem({ 'image/png': blob })
-          ]);
-          resolve();
-        }, 'image/png');
+        (window as any).api.copyImageToClipboard(dataUrl);
+        resolve();
       } catch (err) {
         reject(err);
       }
@@ -92,7 +89,6 @@ export default function MermaidBlock({ code }: { code: string }) {
   const [error, setError] = useState<string>('');
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [copyType, setCopyType] = useState<'svg' | 'png' | ''>('');
   const idRef = useRef(`mermaid-${Date.now()}-${mermaidCounter++}`);
 
   useEffect(() => {
@@ -130,32 +126,14 @@ export default function MermaidBlock({ code }: { code: string }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [fullscreen]);
 
-  const handleCopySvg = useCallback(async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(svg);
-      setCopied(true);
-      setCopyType('svg');
-      setTimeout(() => { setCopied(false); setCopyType(''); }, 2000);
-    } catch (err) {
-      console.error('Failed to copy SVG:', err);
-    }
-  }, [svg]);
-
-  const handleCopyPng = useCallback(async (e: React.MouseEvent) => {
+  const handleCopyImage = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
       await copySvgAsPng(svg, 3); // 3x scale for high-DPI
       setCopied(true);
-      setCopyType('png');
-      setTimeout(() => { setCopied(false); setCopyType(''); }, 2000);
+      setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy PNG:', err);
-      // Fallback to SVG copy
-      await navigator.clipboard.writeText(svg);
-      setCopied(true);
-      setCopyType('svg');
-      setTimeout(() => { setCopied(false); setCopyType(''); }, 2000);
+      console.error('Failed to copy image:', err);
     }
   }, [svg]);
 
@@ -193,17 +171,10 @@ export default function MermaidBlock({ code }: { code: string }) {
         <div className="mermaid-toolbar">
           <button
             className="mermaid-btn"
-            onClick={handleCopyPng}
-            title="Copy as PNG (high-res)"
+            onClick={handleCopyImage}
+            title="Copy as image"
           >
-            {copied && copyType === 'png' ? '✓' : '🖼️'}
-          </button>
-          <button
-            className="mermaid-btn"
-            onClick={handleCopySvg}
-            title="Copy SVG to clipboard"
-          >
-            {copied && copyType === 'svg' ? '✓' : '📋'}
+            {copied ? '✓' : '📋'}
           </button>
           <button
             className="mermaid-btn"
@@ -225,17 +196,10 @@ export default function MermaidBlock({ code }: { code: string }) {
           <div className="mermaid-fullscreen-toolbar">
             <button
               className="mermaid-fullscreen-btn"
-              onClick={handleCopyPng}
-              title="Copy as high-res PNG"
+              onClick={handleCopyImage}
+              title="Copy as high-res image"
             >
-              {copied && copyType === 'png' ? '✓ Copied PNG' : '🖼️ Copy PNG'}
-            </button>
-            <button
-              className="mermaid-fullscreen-btn"
-              onClick={handleCopySvg}
-              title="Copy SVG code"
-            >
-              {copied && copyType === 'svg' ? '✓ Copied SVG' : '📋 Copy SVG'}
+              {copied ? '✓ Copied' : '📋 Copy Image'}
             </button>
             <button
               className="mermaid-fullscreen-btn"
