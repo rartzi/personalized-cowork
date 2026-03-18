@@ -58,8 +58,8 @@ contextBridge.exposeInMainWorld('api', {
   },
 
     // Editor operations
-  onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number }) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string; tabIndex?: number }) => callback(data);
+  onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: string; filePath?: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { content: string; title: string; tabIndex?: number; type?: string; filePath?: string }) => callback(data);
     ipcRenderer.on('editor-set-content', handler);
     return () => ipcRenderer.removeListener('editor-set-content', handler);
   },
