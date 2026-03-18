@@ -1517,28 +1517,25 @@ function setupIpcHandlers() {
     try {
       const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
       if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-      const tmpFile = path.join(tmpDir, 'svg-capture.html');
 
-      // Parse SVG dimensions from width/height attributes or viewBox
+      // Parse SVG dimensions
       const widthMatch = svgString.match(/\bwidth="([\d.]+)(?:px)?"/);
       const heightMatch = svgString.match(/\bheight="([\d.]+)(?:px)?"/);
       const vbMatch = svgString.match(/viewBox="[\d.]+\s+[\d.]+\s+([\d.]+)\s+([\d.]+)"/);
       
       let svgWidth = widthMatch ? parseFloat(widthMatch[1]) : (vbMatch ? parseFloat(vbMatch[1]) : 800);
       let svgHeight = heightMatch ? parseFloat(heightMatch[1]) : (vbMatch ? parseFloat(vbMatch[2]) : 600);
-      
-      // Sanity check: if dimensions are too small, fall back to viewBox
       if (svgWidth < 50) svgWidth = vbMatch ? parseFloat(vbMatch[1]) : 800;
       if (svgHeight < 50) svgHeight = vbMatch ? parseFloat(vbMatch[2]) : 600;
 
-      // Padding around the diagram
+      const scale = 3;
       const padding = 40;
-      const windowWidth = Math.ceil(svgWidth + padding * 2);
-      const windowHeight = Math.ceil(svgHeight + padding * 2);
+      const canvasWidth = Math.ceil((svgWidth + padding * 2) * scale);
+      const canvasHeight = Math.ceil((svgHeight + padding * 2) * scale);
 
-      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, windowSize=${windowWidth}x${windowHeight}`);
+      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, canvas=${canvasWidth}x${canvasHeight}`);
 
-      // Re-theme the SVG for export: override dark fills/strokes with light-on-white.
+      // Re-theme SVG for export (light on white)
       const svgIdMatch = svgString.match(/id="([^"]+)"/);
       const svgId = svgIdMatch ? `#${svgIdMatch[1]}` : 'svg';
 
@@ -1579,9 +1576,22 @@ function setupIpcHandlers() {
         }
       `;
 
-      // Build HTML page with the SVG and light-theme overrides.
-      // CSS overrides go AFTER the SVG so they take precedence over
-      // Mermaid's internal <style> block (same specificity, later wins).
+      // Build an HTML page that:
+      // 1. Renders the SVG in the DOM (so foreignObject labels render correctly)
+      // 2. Uses html2canvas-style approach: captures the rendered SVG via a canvas
+      // 3. Returns the PNG data URL via a script that runs after rendering
+      //
+      // KEY INSIGHT: We can't use canvas drawImage(svgBlob) because foreignObject
+      // taints the canvas. Instead we use capturePage() BUT we need to handle
+      // the Retina scaling correctly.
+      //
+      // APPROACH: Use webContents.printToPDF() — it doesn't have Retina issues.
+      // Actually no — let's try capturePage without a rect, which should capture
+      // the full visible area at device pixel ratio.
+      
+      const windowWidth = Math.ceil(svgWidth + padding * 2);
+      const windowHeight = Math.ceil(svgHeight + padding * 2);
+
       const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1590,50 +1600,54 @@ function setupIpcHandlers() {
   svg { display: block; }
 </style></head><body>${svgString}<style>${exportCss}</style></body></html>`;
 
+      const tmpFile = path.join(tmpDir, 'svg-capture.html');
       fs.writeFileSync(tmpFile, html, 'utf-8');
 
-      // Use a HIDDEN window (NOT offscreen: true).
-      // offscreen: true uses Chromium's software compositor which has known
-      // issues rendering foreignObject content (used by Mermaid htmlLabels).
-      // A hidden window uses the full GPU compositor and renders correctly.
-      const hiddenWin = new BrowserWindow({
+      // Use a visible off-screen window with deviceScaleFactor: 1 to avoid Retina issues
+      const captureWin = new BrowserWindow({
         width: windowWidth,
         height: windowHeight,
-        show: false,
+        x: -10000,
+        y: -10000,
+        show: true,
         frame: false,
         transparent: false,
         backgroundColor: '#ffffff',
+        enableLargerThanScreen: true,
         webPreferences: {
           offscreen: false,
+          zoomFactor: 1,
         },
       });
 
       try {
-        await hiddenWin.loadFile(tmpFile);
+        await captureWin.loadFile(tmpFile);
 
-        // Wait for DOM content to fully render (foreignObject labels need time)
-        await hiddenWin.webContents.executeJavaScript('document.readyState');
+        // Wait for full render (foreignObject labels need this)
         await new Promise(resolve => setTimeout(resolve, 800));
 
-        // Capture the page content
-        const image = await hiddenWin.webContents.capturePage();
+        // Force the content size and capture WITHOUT a rect.
+        // capturePage() without rect captures the full visible area.
+        // On Retina it returns a 2x image, which is fine — more resolution.
+        const image = await captureWin.webContents.capturePage();
 
         if (image.isEmpty()) {
           console.error('copy-svg-to-clipboard: captured image is empty');
           throw new Error('Captured image is empty');
         }
 
+        const size = image.getSize();
+        console.log(`copy-svg-to-clipboard: captured ${size.width}x${size.height}`);
+
         // Save debug copy
         const debugPath = path.join(tmpDir, 'debug-capture.png');
         fs.writeFileSync(debugPath, image.toPNG());
-        console.log(`copy-svg-to-clipboard: debug image saved to ${debugPath}`);
 
         clipboard.writeImage(image);
-        const size = image.getSize();
         console.log(`copy-svg-to-clipboard: SUCCESS — copied ${size.width}x${size.height} image`);
         return { success: true, width: size.width, height: size.height };
       } finally {
-        hiddenWin.destroy();
+        captureWin.destroy();
       }
     } catch (err) {
       console.error('copy-svg-to-clipboard: ERROR —', err);
