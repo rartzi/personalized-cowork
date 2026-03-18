@@ -44,6 +44,8 @@ import 'prismjs/components/prism-markdown';
 import 'prismjs/components/prism-powershell';
 import MermaidBlock from './MermaidBlock';
 import azLogo from './assets/az-icon.png';
+import VoiceInput from './VoiceInput';
+
 
 // Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
 const markdownComponents = {
@@ -2007,6 +2009,15 @@ function App() {
               e.target.value = '';
             }}
           />
+          <VoiceInput
+            onTranscript={(text) => {
+              setInput(prev => prev ? prev + ' ' + text : text);
+              // Focus textarea after voice input
+              setTimeout(() => textareaRef.current?.focus(), 50);
+            }}
+            disabled={isLoading}
+          />
+
           <textarea
             ref={textareaRef}
             value={input}

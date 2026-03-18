@@ -395,6 +395,67 @@ body {
   cursor: not-allowed;
 }
 
+/* Voice input (microphone) button in chat input row */
+.voice-input-button {
+  padding: 10px 12px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 18px;
+  cursor: pointer;
+  transition: all 0.2s;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+  line-height: 1;
+  position: relative;
+}
+
+.voice-input-button:hover:not(:disabled):not(.recording) {
+  border-color: var(--az-purple);
+  color: var(--az-magenta);
+  background-color: rgba(131, 0, 81, 0.1);
+}
+
+.voice-input-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.voice-input-button.recording {
+  border-color: #e74c3c;
+  background-color: rgba(231, 76, 60, 0.12);
+  animation: voice-glow 1.5s ease-in-out infinite;
+}
+
+.voice-input-recording {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.voice-pulse {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(231, 76, 60, 0.25);
+  animation: voice-pulse-ring 1.2s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes voice-pulse-ring {
+  0% { transform: scale(0.8); opacity: 0.8; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+@keyframes voice-glow {
+  0%, 100% { box-shadow: 0 0 4px rgba(231, 76, 60, 0.3); }
+  50% { box-shadow: 0 0 12px rgba(231, 76, 60, 0.6); }
+}
+
+
+
 /* Voice mode button in header — inherits .tools-button base */
 .voice-mode-button.active {
   border-color: var(--az-gold) !important;
