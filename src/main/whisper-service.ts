@@ -25,7 +25,9 @@ function getModelCandidates(): string[] {
     join(process.resourcesPath || '', 'models', 'ggml-base.en.bin'),
     // Repo root (dev mode)
     join(app.getAppPath(), 'models', 'ggml-base.en.bin'),
-    // User-installed locations
+    // User data directory
+    join(home, '.az-avatar', 'models', 'ggml-base.en.bin'),
+    // Other common locations
     join(home, '.local', 'share', 'whisper', 'ggml-base.en.bin'),
     join(home, 'whisper-models', 'ggml-base.en.bin'),
     '/usr/local/share/whisper/ggml-base.en.bin',
