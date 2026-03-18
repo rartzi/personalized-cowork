@@ -17,21 +17,26 @@ import { randomUUID } from 'crypto';
 import { app } from 'electron';
 import * as log from 'electron-log';
 
-/** Candidate paths for the whisper model file */
+/** Candidate paths for the whisper model file.
+ *  Prefer larger models (better multilingual support) over smaller ones.
+ *  User models in ~/.az-avatar/models/ are checked first so users can
+ *  upgrade without rebuilding the app.
+ */
 function getModelCandidates(): string[] {
   const home = process.env.HOME || '~';
-  return [
+  const modelNames = ['ggml-small.bin', 'ggml-base.bin'];
+  const candidates: string[] = [];
+
+  for (const model of modelNames) {
+    // User data directory (highest priority — user can drop in a better model)
+    candidates.push(join(home, '.az-avatar', 'models', model));
     // Bundled with the app (packaged)
-    join(process.resourcesPath || '', 'models', 'ggml-base.bin'),
+    candidates.push(join(process.resourcesPath || '', 'models', model));
     // Repo root (dev mode)
-    join(app.getAppPath(), 'models', 'ggml-base.bin'),
-    // User data directory
-    join(home, '.az-avatar', 'models', 'ggml-base.bin'),
-    // Other common locations
-    join(home, '.local', 'share', 'whisper', 'ggml-base.bin'),
-    join(home, 'whisper-models', 'ggml-base.bin'),
-    '/usr/local/share/whisper/ggml-base.bin',
-  ];
+    candidates.push(join(app.getAppPath(), 'models', model));
+  }
+
+  return candidates;
 }
 
 /** Candidate paths for the whisper-cli binary */
