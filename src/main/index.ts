@@ -1514,63 +1514,77 @@ function setupIpcHandlers() {
   // Copy SVG to clipboard as PNG using offscreen rendering
   ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, scale: number = 3) => {
     console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length, 'scale:', scale);
-    // Write the SVG to a temp HTML file — much more reliable than data: URLs
-    const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
-    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-    const tmpFile = path.join(tmpDir, 'svg-capture.html');
+    try {
+      // Write the SVG to a temp HTML file — much more reliable than data: URLs
+      const tmpDir = path.join(os.tmpdir(), 'az-avatar-clipboard');
+      if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+      const tmpFile = path.join(tmpDir, 'svg-capture.html');
 
-    // Parse SVG to get dimensions
-    const sizeMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
-    const widthMatch = svgString.match(/width="([\d.]+)/);
-    const heightMatch = svgString.match(/height="([\d.]+)/);
-    
-    let svgWidth = sizeMatch ? parseFloat(sizeMatch[1]) : (widthMatch ? parseFloat(widthMatch[1]) : 800);
-    let svgHeight = sizeMatch ? parseFloat(sizeMatch[2]) : (heightMatch ? parseFloat(heightMatch[1]) : 600);
+      // Parse SVG to get dimensions
+      const sizeMatch = svgString.match(/viewBox="[^"]*\s+([\d.]+)\s+([\d.]+)"/);
+      const widthMatch = svgString.match(/width="([\d.]+)/);
+      const heightMatch = svgString.match(/height="([\d.]+)/);
+      
+      let svgWidth = sizeMatch ? parseFloat(sizeMatch[1]) : (widthMatch ? parseFloat(widthMatch[1]) : 800);
+      let svgHeight = sizeMatch ? parseFloat(sizeMatch[2]) : (heightMatch ? parseFloat(heightMatch[1]) : 600);
 
-    // Render the SVG at scale × size for high-res output (no zoom needed)
-    const captureWidth = Math.ceil(svgWidth * scale / 2);
-    const captureHeight = Math.ceil(svgHeight * scale / 2);
+      // Use scale directly — offscreen windows don't have Retina DPI
+      const captureWidth = Math.ceil(svgWidth * scale);
+      const captureHeight = Math.ceil(svgHeight * scale);
 
-    console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, captureSize=${captureWidth}x${captureHeight}`);
+      console.log(`copy-svg-to-clipboard: svgSize=${svgWidth}x${svgHeight}, captureSize=${captureWidth}x${captureHeight}`);
 
-    const html = `<!DOCTYPE html>
+      // Use a white background and ensure SVG fills the entire viewport
+      const html = `<!DOCTYPE html>
 <html><head><style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: ${captureWidth}px; height: ${captureHeight}px; overflow: hidden; background: #1e1e2e; }
+  html, body { width: ${captureWidth}px; height: ${captureHeight}px; overflow: hidden; background: white; }
+  body { display: flex; align-items: center; justify-content: center; }
   svg { width: ${captureWidth}px; height: ${captureHeight}px; display: block; }
 </style></head><body>${svgString}</body></html>`;
 
-    fs.writeFileSync(tmpFile, html, 'utf-8');
+      fs.writeFileSync(tmpFile, html, 'utf-8');
 
-    const offscreen = new BrowserWindow({
-      width: captureWidth,
-      height: captureHeight,
-      show: false,
-      webPreferences: {
-        offscreen: true,
-      },
-    });
+      const offscreen = new BrowserWindow({
+        width: captureWidth,
+        height: captureHeight,
+        show: false,
+        webPreferences: {
+          offscreen: true,
+        },
+      });
 
-    try {
-      await offscreen.loadFile(tmpFile);
-      
-      // Wait for fonts and rendering to settle
-      await new Promise(resolve => setTimeout(resolve, 800));
-      
-      // Capture the full page at native size (no zoom — we already rendered at scale)
-      const image = await offscreen.webContents.capturePage();
-      
-      if (image.isEmpty()) {
-        console.error('copy-svg-to-clipboard: captured image is empty');
-        return;
+      try {
+        await offscreen.loadFile(tmpFile);
+        
+        // Wait for fonts and rendering to settle
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        // Capture with explicit rect to ensure full viewport
+        const { width: cw, height: ch } = offscreen.getBounds();
+        console.log(`copy-svg-to-clipboard: window bounds=${cw}x${ch}`);
+        
+        const image = await offscreen.webContents.capturePage({
+          x: 0, y: 0, width: cw, height: ch
+        });
+        
+        if (image.isEmpty()) {
+          console.error('copy-svg-to-clipboard: captured image is empty');
+          throw new Error('Captured image is empty');
+        }
+        
+        clipboard.writeImage(image);
+        const size = image.getSize();
+        console.log(`copy-svg-to-clipboard: SUCCESS — copied ${size.width}x${size.height} image`);
+        return { success: true, width: size.width, height: size.height };
+      } finally {
+        offscreen.destroy();
+        // Clean up temp file
+        try { fs.unlinkSync(tmpFile); } catch (_) {}
       }
-      
-      clipboard.writeImage(image);
-      console.log(`copy-svg-to-clipboard: copied ${image.getSize().width}x${image.getSize().height} image`);
-    } finally {
-      offscreen.destroy();
-      // Clean up temp file
-      try { fs.unlinkSync(tmpFile); } catch (_) {}
+    } catch (err) {
+      console.error('copy-svg-to-clipboard: ERROR —', err);
+      throw err;
     }
   });
 

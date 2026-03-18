@@ -35,7 +35,11 @@ let mermaidCounter = 0;
  */
 async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
   // Send SVG to main process for offscreen rendering + clipboard write
-  await (window as any).api.copySvgToClipboard(svgString, scale);
+  const result = await (window as any).api.copySvgToClipboard(svgString, scale);
+  console.log('copySvgToClipboard result:', result);
+  if (!result?.success) {
+    throw new Error('Copy failed — image may be empty');
+  }
 }
 
 export default function MermaidBlock({ code }: { code: string }) {
@@ -83,9 +87,11 @@ export default function MermaidBlock({ code }: { code: string }) {
 
   const handleCopyImage = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
+    console.log('handleCopyImage called, svg length:', svg?.length, 'svg starts with:', svg?.substring(0, 60));
     setCopyState('copying');
     try {
       await copySvgAsPng(svg, 3); // 3x scale for high-DPI
+      console.log('copySvgAsPng resolved successfully');
       setCopyState('done');
       setTimeout(() => setCopyState('idle'), 2000);
     } catch (err) {
