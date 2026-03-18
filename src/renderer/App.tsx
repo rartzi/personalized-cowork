@@ -231,6 +231,9 @@ declare global {
       openSettingsFile: () => Promise<boolean>;
       reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
       getSettingsInfo: () => Promise<{ avatarName: string; userName: string; aiModel: string }>;
+      // Voice / Whisper
+      voiceCheckAvailable: () => Promise<boolean>;
+      voiceTranscribe: (audioData: ArrayBuffer, format: string) => Promise<{ success: boolean; text?: string; error?: string }>;
     };
   }
 }

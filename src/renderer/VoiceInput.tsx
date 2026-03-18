@@ -1,36 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 
-// Web Speech API types (available in Chromium/Electron)
-interface SpeechRecognitionEvent extends Event {
-  resultIndex: number;
-  results: SpeechRecognitionResultList;
-}
-
-interface SpeechRecognitionErrorEvent extends Event {
-  error: string;
-  message?: string;
-}
-
-interface SpeechRecognitionInstance extends EventTarget {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  start(): void;
-  stop(): void;
-  abort(): void;
-  onresult: ((event: SpeechRecognitionEvent) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
-  onend: (() => void) | null;
-  onstart: (() => void) | null;
-}
-
-declare global {
-  interface Window {
-    SpeechRecognition: new () => SpeechRecognitionInstance;
-    webkitSpeechRecognition: new () => SpeechRecognitionInstance;
-  }
-}
-
 interface VoiceInputProps {
   onTranscript: (text: string) => void;
   onInterimTranscript?: (text: string) => void;
@@ -39,91 +8,92 @@ interface VoiceInputProps {
 
 export default function VoiceInput({ onTranscript, onInterimTranscript, disabled }: VoiceInputProps) {
   const [isRecording, setIsRecording] = useState(false);
-  const [isSupported, setIsSupported] = useState(true);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const finalTranscriptRef = useRef('');
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isAvailable, setIsAvailable] = useState<boolean | null>(null); // null = checking
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
 
   useEffect(() => {
-    // Check if Web Speech API is available
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setIsSupported(false);
-    }
-    return () => {
-      // Cleanup on unmount
-      if (recognitionRef.current) {
-        recognitionRef.current.abort();
-        recognitionRef.current = null;
-      }
-    };
+    // Check if whisper backend is available
+    window.api.voiceCheckAvailable().then((available) => {
+      setIsAvailable(available);
+    }).catch(() => {
+      setIsAvailable(false);
+    });
   }, []);
 
-  const startRecording = useCallback(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
 
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = 'en-US';
+      // Use webm/opus — it's well-supported in Chromium and ffmpeg can convert it
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : 'audio/webm';
 
-    finalTranscriptRef.current = '';
+      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      chunksRef.current = [];
 
-    recognition.onstart = () => {
-      setIsRecording(true);
-    };
-
-    recognition.onresult = (event: SpeechRecognitionEvent) => {
-      let interimTranscript = '';
-      let finalTranscript = '';
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          finalTranscript += result[0].transcript;
-        } else {
-          interimTranscript += result[0].transcript;
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) {
+          chunksRef.current.push(e.data);
         }
-      }
+      };
 
-      if (finalTranscript) {
-        finalTranscriptRef.current += finalTranscript;
-      }
+      mediaRecorder.onstop = async () => {
+        // Stop all tracks to release the microphone
+        stream.getTracks().forEach((t) => t.stop());
 
-      // Show interim results in real-time
-      if (onInterimTranscript) {
-        onInterimTranscript(finalTranscriptRef.current + interimTranscript);
-      }
-    };
+        const blob = new Blob(chunksRef.current, { type: mimeType });
+        if (blob.size < 1000) {
+          // Too small — probably no actual audio
+          return;
+        }
 
-    recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-      console.error('Speech recognition error:', event.error);
-      // Don't treat 'no-speech' or 'aborted' as real errors
-      if (event.error !== 'no-speech' && event.error !== 'aborted') {
-        console.warn('Speech recognition error:', event.error, event.message);
-      }
-      setIsRecording(false);
-      recognitionRef.current = null;
-    };
+        setIsTranscribing(true);
+        if (onInterimTranscript) {
+          onInterimTranscript('Transcribing...');
+        }
 
-    recognition.onend = () => {
-      setIsRecording(false);
-      // Send the final accumulated transcript
-      const transcript = finalTranscriptRef.current.trim();
-      if (transcript) {
-        onTranscript(transcript);
-      }
-      recognitionRef.current = null;
-    };
+        try {
+          const arrayBuffer = await blob.arrayBuffer();
+          const result = await window.api.voiceTranscribe(arrayBuffer, mimeType);
 
-    recognitionRef.current = recognition;
-    recognition.start();
+          if (result.success && result.text) {
+            // Clean whisper output: remove leading/trailing whitespace and [BLANK_AUDIO] markers
+            const cleaned = result.text
+              .replace(/\[BLANK_AUDIO\]/g, '')
+              .trim();
+            if (cleaned) {
+              onTranscript(cleaned);
+            }
+          } else if (result.error) {
+            console.error('Transcription error:', result.error);
+          }
+        } catch (err) {
+          console.error('Transcription failed:', err);
+        } finally {
+          setIsTranscribing(false);
+          if (onInterimTranscript) {
+            onInterimTranscript('');
+          }
+        }
+      };
+
+      mediaRecorderRef.current = mediaRecorder;
+      mediaRecorder.start(250); // collect chunks every 250ms
+      setIsRecording(true);
+    } catch (err) {
+      console.error('Failed to start recording:', err);
+    }
   }, [onTranscript, onInterimTranscript]);
 
   const stopRecording = useCallback(() => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      mediaRecorderRef.current = null;
     }
+    setIsRecording(false);
   }, []);
 
   const toggleRecording = useCallback(() => {
@@ -134,22 +104,25 @@ export default function VoiceInput({ onTranscript, onInterimTranscript, disabled
     }
   }, [isRecording, startRecording, stopRecording]);
 
-  if (!isSupported) {
-    return null; // Don't render if speech recognition isn't available
+  // Don't render if whisper is not available (still checking = hide too)
+  if (isAvailable !== true) {
+    return null;
   }
 
   return (
     <button
-      className={`voice-input-button ${isRecording ? 'recording' : ''}`}
+      className={`voice-input-button ${isRecording ? 'recording' : ''} ${isTranscribing ? 'transcribing' : ''}`}
       onClick={toggleRecording}
-      disabled={disabled}
-      title={isRecording ? 'Stop recording' : 'Voice input — click to speak'}
+      disabled={disabled || isTranscribing}
+      title={isRecording ? 'Stop recording' : isTranscribing ? 'Transcribing...' : 'Voice input — click to speak'}
     >
       {isRecording ? (
         <span className="voice-input-recording">
           <span className="voice-pulse"></span>
           🎙️
         </span>
+      ) : isTranscribing ? (
+        <span className="voice-input-transcribing">⏳</span>
       ) : (
         '🎤'
       )}

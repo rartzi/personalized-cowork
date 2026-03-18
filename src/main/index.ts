@@ -11,6 +11,8 @@ import { ToolDiscoveryService } from './tools/discovery';
 import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
+import { WhisperService } from './whisper-service';
+
 
 let mainWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
@@ -2211,6 +2213,20 @@ function setupIpcHandlers() {
       gatewayType: 'truefoundry',
     };
   });
+
+  // Voice transcription via local whisper-cli
+  const whisperService = new WhisperService();
+  
+  ipcMain.handle('voice:check-available', async () => {
+    return whisperService.isAvailable();
+  });
+
+  ipcMain.handle('voice:transcribe', async (_event, audioData: ArrayBuffer, format: string) => {
+    const buffer = Buffer.from(audioData);
+    return whisperService.transcribe(buffer, format);
+  });
+
+
 }
 
 // Register custom protocol for serving local files (PDFs, images) in the editor

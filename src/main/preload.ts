@@ -206,4 +206,13 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('get-settings-info');
   },
 
+  // Voice / Whisper
+  voiceCheckAvailable: (): Promise<boolean> => {
+    return ipcRenderer.invoke('voice:check-available');
+  },
+
+  voiceTranscribe: (audioData: ArrayBuffer, format: string): Promise<{ success: boolean; text?: string; error?: string }> => {
+    return ipcRenderer.invoke('voice:transcribe', audioData, format);
+  },
+
 });
