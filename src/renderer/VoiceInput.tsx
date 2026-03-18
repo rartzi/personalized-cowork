@@ -88,8 +88,11 @@ export default function VoiceInput({ onTranscript, onAutoSend, onInterimTranscri
       if (result.success && result.text) {
         const cleaned = result.text
           .replace(/\[BLANK_AUDIO\]/g, '')
+          .replace(/\(.*?\)/g, '')       // Remove Whisper annotations like (chuckling), (laughing), etc.
+          .replace(/\[.*?\]/g, '')        // Remove any remaining bracket annotations
+          .replace(/\s+/g, ' ')           // Normalize whitespace
           .trim();
-        if (cleaned) {
+        if (cleaned && cleaned.length > 1) {  // Must be more than a single character
           if (autoSend && onAutoSend) {
             console.log('[VoiceInput] Auto-sending transcript');
             onAutoSend(cleaned);
