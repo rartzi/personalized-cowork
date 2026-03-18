@@ -705,6 +705,7 @@ function App() {
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
   const pendingActiveTabIdRef = useRef<string | null>(null);
+  const voiceAutoSendPendingRef = useRef(false);
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -1114,6 +1115,15 @@ function App() {
     // Use streaming
     window.api.chatStream(messagesToSend, voiceMode ? { voiceMode: true } : undefined);
   }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode]);
+
+  // Auto-send voice transcripts: when VoiceInput triggers onAutoSend,
+  // set the input and flag, then this effect fires handleSubmit on the next render.
+  useEffect(() => {
+    if (voiceAutoSendPendingRef.current && input.trim() && !isLoading) {
+      voiceAutoSendPendingRef.current = false;
+      handleSubmit();
+    }
+  }, [input, isLoading, handleSubmit]);
 
   const handleNewChat = useCallback(async () => {
     // Create a new conversation without confirmation prompt
@@ -2017,6 +2027,11 @@ function App() {
               setInput(prev => prev ? prev + ' ' + text : text);
               // Focus textarea after voice input
               setTimeout(() => textareaRef.current?.focus(), 50);
+            }}
+            onAutoSend={(text) => {
+              // Silence-detected stop → set input and flag auto-send
+              voiceAutoSendPendingRef.current = true;
+              setInput(prev => prev ? prev + ' ' + text : text);
             }}
             disabled={isLoading}
           />
