@@ -817,9 +817,10 @@ You have access to a skills system. No skills are currently installed. When a us
 5. CONFIRM: Tell the user the skill is saved and available.
 </skill_creation_instructions>`;
 
-    const voiceBlock = options?.voiceMode ? `\n\n<voice_mode>
-Voice mode is ON. IMPORTANT RULES FOR VOICE: 1) Call the speak tool EXACTLY ONCE per response — at the very END, after all text and tool calls are done. 2) The speak tool BLOCKS until speech finishes, so never call it multiple times. 3) Summarize your entire response into a concise spoken version (2-4 sentences max). 4) Write your full detailed text response first (so the audience can read), then call speak once with a brief narration. 5) Do NOT speak tool results, code blocks, or file contents.
-</voice_mode>` : '';
+    const voiceBlock = voiceEnabled
+      ? `\n<voice_mode>\nVoice mode is ON. Your response will be read aloud via text-to-speech. Keep responses concise and conversational (2-4 sentences for simple questions). Avoid excessive markdown, code blocks, or long lists — they sound unnatural when spoken. For complex responses, give a brief spoken summary and mention the user can read details on screen.\n</voice_mode>\n`
+      : '';
+
 
     // Hardcoded core system prompt (not user-editable)
     const hardcodedSystemPrompt = `You are AZ Avatar, an AI assistant running as a local Electron app.
@@ -1357,6 +1358,42 @@ Core rules:
           // If we got a stop or length, we're done
           if (finishReason === 'stop' || finishReason === 'length') {
             console.log('=== Agentic chat completed ===\n');
+
+            // Auto-TTS: if voice mode is on, speak the assistant's response
+            if (options?.voiceMode && assistantMessage.trim()) {
+              try {
+                const localServer = getToolDiscovery().getLocalMcpServer();
+                // Clean markdown for TTS: strip code blocks, links, images, bold/italic markers
+                let ttsText = assistantMessage.trim();
+                // Remove code blocks (```...```)
+                ttsText = ttsText.replace(/```[\s\S]*?```/g, '');
+                // Remove inline code (`...`)
+                ttsText = ttsText.replace(/`[^`]+`/g, '');
+                // Remove markdown images ![alt](url)
+                ttsText = ttsText.replace(/!\[.*?\]\(.*?\)/g, '');
+                // Remove markdown links but keep text [text](url) → text
+                ttsText = ttsText.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+                // Remove bold/italic markers
+                ttsText = ttsText.replace(/[*_]{1,3}/g, '');
+                // Remove heading markers
+                ttsText = ttsText.replace(/^#{1,6}\s+/gm, '');
+                // Remove HTML tags
+                ttsText = ttsText.replace(/<[^>]+>/g, '');
+                // Collapse multiple newlines
+                ttsText = ttsText.replace(/\n{3,}/g, '\n\n');
+                ttsText = ttsText.trim();
+
+                if (ttsText) {
+                  // Fire-and-forget: don't block onDone on speech finishing
+                  localServer.speak(ttsText).catch((err: Error) => {
+                    console.warn('Auto-TTS failed:', err.message);
+                  });
+                }
+              } catch (err) {
+                console.warn('Auto-TTS error:', err);
+              }
+            }
+
             onDone();
             return;
           }

@@ -24,7 +24,7 @@ import * as log from 'electron-log';
  */
 function getModelCandidates(): string[] {
   const home = process.env.HOME || '~';
-  const modelNames = ['ggml-small.bin', 'ggml-base.bin'];
+  const modelNames = ['ggml-base.bin'];
   const candidates: string[] = [];
 
   for (const model of modelNames) {

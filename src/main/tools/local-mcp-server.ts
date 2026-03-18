@@ -814,37 +814,11 @@ export class LocalMcpServer {
         },
       },
 
-      // Text-to-speech tool
-      {
-        name: 'speak',
-        description: 'Speak text aloud using text-to-speech. Use this to narrate or present information verbally. BLOCKS until speech finishes, so call once per response with a concise summary. Use for demos, presentations, or when the user asks you to speak.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            text: {
-              type: 'string',
-              description: 'Text to speak aloud',
-            },
-            voice: {
-              type: 'string',
-              description: 'Voice name (default: Daniel). Options: Daniel (British), Samantha (American), etc.',
-            },
-            rate: {
-              type: 'number',
-              description: 'Speech rate in words per minute (default: 175)',
-            },
-          },
-          required: ['text'],
-        },
-      },
+      // speak tool removed — TTS is now handled automatically in the agentic loop
+      // when voice mode is on, instead of relying on the LLM to call it
 
       ...this.outlookTools.getToolDefinitions(),
     ];
-
-    // Hardcoded: hide speak tool when voice mode is off
-    if (!this._voiceMode) {
-      allTools = allTools.filter(t => t.name !== 'speak');
-    }
 
     return allTools;
   }
@@ -915,11 +889,7 @@ export class LocalMcpServer {
       // Screenshot
       case 'take_screenshot':
         return this.takeScreenshot();
-      case 'speak':
-        if (!this._voiceMode) {
-          return { content: [{ type: 'text', text: 'Voice mode is off. The speak tool is not available.' }] };
-        }
-        return this.speak(args.text as string, args.voice as string | undefined, args.rate as number | undefined);
+      // speak tool removed — TTS is now auto-triggered in the agentic loop
 
       // Skills operations
       case 'skill_list':
@@ -2548,7 +2518,7 @@ export class LocalMcpServer {
    * Speak text aloud using macOS say command (text-to-speech).
    * Kills any currently speaking process first to prevent overlapping speech.
    */
-  private async speak(text: string, voice?: string, rate?: number): Promise<any> {
+  async speak(text: string, voice?: string, rate?: number): Promise<any> {
     const selectedVoice = voice || 'Daniel';
     const selectedRate = rate || 175;
 
