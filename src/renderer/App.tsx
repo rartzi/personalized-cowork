@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import PdfViewer from './PdfViewer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -311,16 +312,11 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   if (tab.type === 'pdf' && (tab.filePath || tab.fileDataUrl)) {
     const pdfSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
     return (
-      <>
-        <div className="editor-header">
-          <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
-        </div>
-        <iframe
-          className="editor-file-viewer"
-          src={pdfSrc}
-          title={tab.title}
-        />
-      </>
+      <PdfViewer
+        src={pdfSrc}
+        title={tab.title}
+        filePath={tab.filePath}
+      />
     );
   }
 
