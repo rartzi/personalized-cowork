@@ -162,6 +162,24 @@ export class LocalToolExecutor {
           required: ['path'],
         },
       },
+      {
+        name: 'open_file_in_editor',
+        description: 'Open a file in the editor panel. Supports PDF, images (PNG, JPG, GIF, SVG, WebP), HTML files, and text/code files. PDFs and images are displayed as previews; text files are editable.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            path: {
+              type: 'string',
+              description: 'Absolute path to the file to open',
+            },
+            title: {
+              type: 'string',
+              description: 'Optional title for the editor tab (defaults to filename)',
+            },
+          },
+          required: ['path'],
+        },
+      },
     ];
   }
 
@@ -198,6 +216,9 @@ export class LocalToolExecutor {
 
       case 'save_editor_to_file':
         return this.saveEditorToFile(args.path as string);
+
+      case 'open_file_in_editor':
+        return this.openFileInEditor(args.path as string, args.title as string | undefined);
 
       default:
         throw new Error(`Unknown local tool: ${toolName}`);
@@ -308,7 +329,7 @@ export class LocalToolExecutor {
   /**
    * Set editor content and title
    */
-  private static async setEditorContent(content: string, title?: string, tabIndex?: number): Promise<string> {
+  private static async setEditorContent(content: string, title?: string, tabIndex?: number, type?: string, filePath?: string): Promise<string> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');
     }
@@ -317,6 +338,8 @@ export class LocalToolExecutor {
       content,
       title: title || 'Untitled',
       ...(tabIndex !== undefined ? { tabIndex } : {}),
+      ...(type ? { type } : {}),
+      ...(filePath ? { filePath } : {}),
     });
 
     const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
@@ -392,6 +415,51 @@ export class LocalToolExecutor {
    * Save editor content to file
    * Gets content directly from editor via IPC to avoid passing large content through tool arguments
    */
+  /**
+   * Open a file in the editor panel (PDF, image, HTML, or text)
+   */
+  private static async openFileInEditor(filePath: string, title?: string): Promise<string> {
+    const resolved = path.resolve(filePath);
+    
+    // Check the file exists
+    try {
+      await fs.access(resolved);
+    } catch {
+      throw new Error(`File not found: ${resolved}`);
+    }
+
+    const ext = path.extname(resolved).toLowerCase();
+    const basename = path.basename(resolved);
+    const tabTitle = title || basename;
+
+    // Determine type from extension
+    const imageExts = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp', '.bmp', '.ico'];
+    const binaryViewExts = ['.pdf', ...imageExts, '.htm', '.html'];
+
+    let type: string;
+    let content = '';
+
+    if (ext === '.pdf') {
+      type = 'pdf';
+    } else if (imageExts.includes(ext)) {
+      type = 'image';
+    } else if (ext === '.html' || ext === '.htm') {
+      type = 'html';
+    } else {
+      // Text / code file — read it and let renderer detect code vs text
+      type = 'text';  // Renderer's detectTabType will upgrade to 'code' via filePath
+      try {
+        content = await fs.readFile(resolved, 'utf-8');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error';
+        throw new Error(`Failed to read file: ${message}`);
+      }
+    }
+
+    return this.setEditorContent(content, tabTitle, undefined, type, resolved);
+  }
+
+
   private static async saveEditorToFile(filePath: string): Promise<string> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');

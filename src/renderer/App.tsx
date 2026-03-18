@@ -2,6 +2,42 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import Prism from 'prismjs';
+import 'prismjs/themes/prism-tomorrow.css';
+// Prism language support
+import 'prismjs/components/prism-typescript';
+import 'prismjs/components/prism-jsx';
+import 'prismjs/components/prism-tsx';
+import 'prismjs/components/prism-python';
+import 'prismjs/components/prism-java';
+import 'prismjs/components/prism-c';
+import 'prismjs/components/prism-cpp';
+import 'prismjs/components/prism-csharp';
+import 'prismjs/components/prism-go';
+import 'prismjs/components/prism-rust';
+import 'prismjs/components/prism-ruby';
+import 'prismjs/components/prism-php';
+import 'prismjs/components/prism-swift';
+import 'prismjs/components/prism-kotlin';
+import 'prismjs/components/prism-scala';
+import 'prismjs/components/prism-bash';
+import 'prismjs/components/prism-sql';
+import 'prismjs/components/prism-r';
+import 'prismjs/components/prism-lua';
+import 'prismjs/components/prism-perl';
+import 'prismjs/components/prism-yaml';
+import 'prismjs/components/prism-toml';
+import 'prismjs/components/prism-json';
+import 'prismjs/components/prism-css';
+import 'prismjs/components/prism-scss';
+import 'prismjs/components/prism-less';
+import 'prismjs/components/prism-graphql';
+import 'prismjs/components/prism-protobuf';
+import 'prismjs/components/prism-hcl';
+import 'prismjs/components/prism-docker';
+import 'prismjs/components/prism-makefile';
+import 'prismjs/components/prism-markdown';
+import 'prismjs/components/prism-powershell';
 import MermaidBlock from './MermaidBlock';
 import azLogo from './assets/az-icon.png';
 
@@ -22,19 +58,63 @@ const markdownComponents = {
 declare const __APP_VERSION__: string;
 
 // ─── Editor Tab Types ────────────────────────────────────────────────
+type EditorTabType = 'text' | 'pdf' | 'image' | 'html' | 'code';
+
 interface EditorTab {
   id: string;
   title: string;
   content: string;
   viewMode: 'edit' | 'preview';
+  type: EditorTabType;
+  filePath?: string;
 }
 
 function generateTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function createTab(title = 'Untitled', content = ''): EditorTab {
-  return { id: generateTabId(), title, content, viewMode: 'edit' };
+function detectTabType(filePath?: string): EditorTabType {
+  if (!filePath) return 'text';
+  const ext = filePath.toLowerCase().split('.').pop() || '';
+  if (ext === 'pdf') return 'pdf';
+  if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
+  if (['html', 'htm'].includes(ext)) return 'html';
+  if (['ts', 'tsx', 'js', 'jsx', 'py', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs',
+       'rb', 'php', 'swift', 'kt', 'scala', 'sh', 'bash', 'zsh', 'ps1',
+       'sql', 'r', 'lua', 'perl', 'pl', 'yaml', 'yml', 'toml', 'xml',
+       'css', 'scss', 'less', 'graphql', 'proto', 'tf', 'hcl',
+       'dockerfile', 'makefile', 'cmake'].includes(ext)) return 'code';
+  // Also detect by filename (no extension)
+  const filename = filePath.split('/').pop()?.toLowerCase() || '';
+  if (['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile', '.gitignore', '.env'].includes(filename)) return 'code';
+  return 'text';
+}
+
+const CODE_LANG_MAP: Record<string, string> = {
+  ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
+  py: 'python', java: 'java', c: 'c', cpp: 'cpp', h: 'c', hpp: 'cpp',
+  cs: 'csharp', go: 'go', rs: 'rust', rb: 'ruby', php: 'php',
+  swift: 'swift', kt: 'kotlin', scala: 'scala',
+  sh: 'bash', bash: 'bash', zsh: 'bash', ps1: 'powershell',
+  sql: 'sql', r: 'r', lua: 'lua', perl: 'perl', pl: 'perl',
+  yaml: 'yaml', yml: 'yaml', toml: 'toml', xml: 'markup',
+  json: 'json', css: 'css', scss: 'scss', less: 'less',
+  graphql: 'graphql', proto: 'protobuf', tf: 'hcl', hcl: 'hcl',
+  dockerfile: 'docker', makefile: 'makefile',
+  md: 'markdown', txt: 'plain',
+};
+
+function detectLanguage(filePath?: string): string {
+  if (!filePath) return 'plain';
+  const ext = filePath.toLowerCase().split('.').pop() || '';
+  const filename = filePath.split('/').pop()?.toLowerCase() || '';
+  if (filename === 'dockerfile') return 'docker';
+  if (filename === 'makefile') return 'makefile';
+  return CODE_LANG_MAP[ext] || 'plain';
+}
+
+function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string): EditorTab {
+  return { id: generateTabId(), title, content, viewMode: 'edit', type, filePath };
 }
 
 interface ImageAttachment {
@@ -117,7 +197,7 @@ declare global {
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
-      onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number }) => void) => () => void;
+      onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: EditorTabType; filePath?: string }) => void) => () => void;
       onEditorGetContent: (callback: () => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => void;
@@ -220,6 +300,83 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   onTitleChange: (title: string) => void;
   onViewModeChange: (mode: 'edit' | 'preview') => void;
 }) {
+  // For non-text types, render a specialised viewer
+  if (tab.type === 'pdf' && tab.filePath) {
+    return (
+      <>
+        <div className="editor-header">
+          <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+        </div>
+        <iframe
+          className="editor-file-viewer"
+          src={`file://${tab.filePath}`}
+          title={tab.title}
+        />
+      </>
+    );
+  }
+
+  if (tab.type === 'image' && tab.filePath) {
+    return (
+      <>
+        <div className="editor-header">
+          <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+        </div>
+        <div className="editor-image-viewer">
+          <img src={`file://${tab.filePath}`} alt={tab.title} />
+        </div>
+      </>
+    );
+  }
+
+  if (tab.type === 'html' && tab.filePath) {
+    return (
+      <>
+        <div className="editor-header">
+          <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+        </div>
+        <iframe
+          className="editor-file-viewer"
+          src={`file://${tab.filePath}`}
+          sandbox="allow-same-origin"
+          title={tab.title}
+        />
+      </>
+    );
+  }
+
+  if (tab.type === 'code') {
+    const language = detectLanguage(tab.filePath);
+    const grammar = Prism.languages[language] || Prism.languages.plain;
+    const highlighted = grammar
+      ? Prism.highlight(tab.content, grammar, language)
+      : tab.content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lines = tab.content.split('\n');
+
+    return (
+      <>
+        <div className="editor-header">
+          <span className="editor-title-label" title={tab.filePath || tab.title}>{tab.title}</span>
+          <span className="editor-code-language">{language}</span>
+        </div>
+        <div className="editor-code-viewer">
+          <div className="editor-code-gutter">
+            {lines.map((_, i) => (
+              <div key={i} className="editor-code-line-number">{i + 1}</div>
+            ))}
+          </div>
+          <pre className="editor-code-content">
+            <code
+              className={`language-${language}`}
+              dangerouslySetInnerHTML={{ __html: highlighted }}
+            />
+          </pre>
+        </div>
+      </>
+    );
+  }
+
+  // Default: text editor with Edit/Preview toggle
   return (
     <>
       <div className="editor-header">
@@ -302,6 +459,7 @@ function EditorWindow() {
 
     // Listen for set content commands (LLM tool calls)
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
+      const tabType = data.type || detectTabType(data.filePath);
       setTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
@@ -309,7 +467,19 @@ function EditorWindow() {
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
           const targetTab = prev[data.tabIndex];
           setActiveTabId(targetTab.id);
-          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title } : t);
+          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath } : t);
+        }
+        
+        // For file-backed tabs, match by filePath
+        if (data.filePath) {
+          const existing = prev.find(t => t.filePath === data.filePath);
+          if (existing) {
+            setActiveTabId(existing.id);
+            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath } : t);
+          }
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+          setActiveTabId(newTab.id);
+          return [...prev, newTab];
         }
         
         const isUntitled = !data.title || data.title === 'Untitled';
@@ -329,7 +499,7 @@ function EditorWindow() {
           return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title } : t);
         }
         
-        const newTab = createTab(data.title || 'Untitled', data.content);
+        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
         setActiveTabId(newTab.id);
         return [...prev, newTab];
       });
@@ -641,6 +811,7 @@ function App() {
     // Routes by title: finds existing tab with same title, or creates a new one
     // If title is empty/Untitled, updates the currently active tab
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
+      const tabType = data.type || detectTabType(data.filePath);
       setEditorTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
@@ -648,7 +819,19 @@ function App() {
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
           const targetTab = prev[data.tabIndex];
           pendingActiveTabIdRef.current = targetTab.id;
-          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title } : t);
+          return prev.map((t, i) => i === data.tabIndex ? { ...t, content: data.content, title: data.title !== 'Untitled' ? data.title : t.title, type: tabType, filePath: data.filePath || t.filePath } : t);
+        }
+        
+        // For file-backed tabs, match by filePath
+        if (data.filePath) {
+          const existing = prev.find(t => t.filePath === data.filePath);
+          if (existing) {
+            pendingActiveTabIdRef.current = existing.id;
+            return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath } : t);
+          }
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
+          pendingActiveTabIdRef.current = newTab.id;
+          return [...prev, newTab];
         }
         
         const isUntitled = !data.title || data.title === 'Untitled';
@@ -674,7 +857,7 @@ function App() {
         }
         
         // Create new tab
-        const newTab = createTab(data.title || 'Untitled', data.content);
+        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath);
         pendingActiveTabIdRef.current = newTab.id;
         return [...prev, newTab];
       });
