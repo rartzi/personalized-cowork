@@ -315,7 +315,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </div>
         <iframe
           className="editor-file-viewer"
-          src={`file://${tab.filePath}`}
+          src={`local-file://${tab.filePath}`}
           title={tab.title}
         />
       </>
@@ -329,7 +329,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
           <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
         </div>
         <div className="editor-image-viewer">
-          <img src={`file://${tab.filePath}`} alt={tab.title} />
+          <img src={`local-file://${tab.filePath}`} alt={tab.title} />
         </div>
       </>
     );
@@ -343,7 +343,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </div>
         <iframe
           className="editor-file-viewer"
-          src={`file://${tab.filePath}`}
+          src={`local-file://${tab.filePath}`}
           sandbox="allow-same-origin"
           title={tab.title}
         />

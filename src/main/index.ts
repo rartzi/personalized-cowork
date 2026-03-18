@@ -2,7 +2,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 
-import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage, protocol, net } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -2213,7 +2213,19 @@ function setupIpcHandlers() {
   });
 }
 
+// Register custom protocol for serving local files (PDFs, images) in the editor
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'local-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+]);
+
 app.whenReady().then(() => {
+  // Register the local-file:// protocol handler — serves files from the filesystem
+  protocol.handle('local-file', (request) => {
+    // URL format: local-file:///absolute/path/to/file
+    const filePath = decodeURIComponent(new URL(request.url).pathname);
+    return net.fetch(`file://${filePath}`);
+  });
+
   setupIpcHandlers();
   createWindow();
 

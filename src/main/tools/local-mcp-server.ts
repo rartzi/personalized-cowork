@@ -174,6 +174,10 @@ export class LocalMcpServer {
               type: 'number',
               description: 'Target a specific tab by index (0-based). If provided, updates that tab instead of creating a new one. Use get_editor_content to see available tabs and their indices.',
             },
+            filePath: {
+              type: 'string',
+              description: 'File path for file-backed tabs (PDFs, images, code files). The editor auto-detects the type and renders accordingly.',
+            },
           },
           required: ['content'],
         },
@@ -863,7 +867,7 @@ export class LocalMcpServer {
       case 'get_file_info':
         return this.getFileInfo(args.path as string);
       case 'set_editor_content':
-        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined);
+        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined, args.filePath as string | undefined);
       case 'get_editor_content':
         return this.getEditorContent();
       case 'append_editor_content':
@@ -1025,15 +1029,25 @@ export class LocalMcpServer {
     }
   }
 
-  private async setEditorContent(content: string, title?: string, tabIndex?: number): Promise<string> {
+  private async setEditorContent(content: string, title?: string, tabIndex?: number, filePath?: string): Promise<string> {
     const target = this.getEditorTarget();
     if (!target) {
       throw new Error('No editor window available');
     }
+
+    // For file-backed tabs, resolve absolute path and read content if it's a text file
+    let resolvedPath = filePath;
+    if (filePath) {
+      resolvedPath = filePath.startsWith('/') || filePath.startsWith('~')
+        ? filePath.replace(/^~/, process.env.HOME || '')
+        : path.resolve(filePath);
+    }
+
     target.webContents.send('editor-set-content', {
       content,
-      title: title || 'Untitled',
+      title: title || (resolvedPath ? path.basename(resolvedPath) : 'Untitled'),
       tabIndex: tabIndex !== undefined ? tabIndex : undefined,
+      filePath: resolvedPath,
     });
     // Also notify main window to update its state if editor is popped out
     if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {
