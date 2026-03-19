@@ -92,6 +92,14 @@ export class A2AClient {
     return discovered;
   }
 
+  /** Name of this agent (set by the owner) */
+  private senderName: string = 'Unknown Agent';
+
+  /** Set the sender name used in outgoing messages */
+  setSenderName(name: string): void {
+    this.senderName = name;
+  }
+
   /**
    * Send a text message to a remote agent.
    * @param url Agent's A2A endpoint URL
@@ -103,6 +111,7 @@ export class A2AClient {
       role: 'user',
       messageId: randomUUID(),
       parts: [{ type: 'text', text }],
+      metadata: { senderName: this.senderName },
     };
 
     const rpcRequest: JsonRpcRequest = {

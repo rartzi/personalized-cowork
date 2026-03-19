@@ -39,6 +39,11 @@ export class LocalMcpServer {
     this.a2aClient = new A2AClient();
   }
 
+  /** Set the agent name (used as sender identity in A2A messages) */
+  setAgentName(name: string): void {
+    this.a2aClient.setSenderName(name);
+  }
+
   setVoiceMode(enabled: boolean) {
     this._voiceMode = enabled;
   }

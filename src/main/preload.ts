@@ -228,4 +228,11 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('tts-stop', handler);
   },
 
+  // A2A: listen for incoming agent-to-agent messages
+  onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response' }) => void) => {
+    const handler = (_event: any, data: { senderName: string; text: string; type: 'incoming' | 'response' }) => callback(data);
+    ipcRenderer.on('a2a-message', handler);
+    return () => ipcRenderer.removeListener('a2a-message', handler);
+  },
+
 });

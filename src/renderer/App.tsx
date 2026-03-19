@@ -237,6 +237,8 @@ declare global {
       // TTS events (mic muting during speech)
       onTtsStart: (callback: () => void) => () => void;
       onTtsStop: (callback: () => void) => () => void;
+      // A2A events (incoming agent messages)
+      onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response' }) => void) => () => void;
     };
   }
 }
@@ -838,6 +840,20 @@ function App() {
       }
     });
 
+    return unsubscribe;
+  }, []);
+
+  // Handle incoming A2A (agent-to-agent) messages — show as system messages in chat
+  useEffect(() => {
+    const unsubscribe = window.api.onA2AMessage((data) => {
+      const prefix = data.type === 'incoming'
+        ? `📨 **Incoming message from ${data.senderName}:**`
+        : `📤 **My response to ${data.senderName}:**`;
+      setMessages(prev => [
+        ...prev,
+        { role: 'assistant', content: `${prefix}\n\n${data.text}` }
+      ]);
+    });
     return unsubscribe;
   }, []);
 

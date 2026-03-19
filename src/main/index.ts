@@ -2317,13 +2317,23 @@ app.whenReady().then(() => {
       // Route incoming A2A messages through the LLM
       if (!openai) return 'Error: AI Gateway not configured on this agent.';
 
-      // Extract text from message parts
+      // Extract text and sender name from message
       const incomingText = message.parts
         .filter(p => p.type === 'text')
         .map(p => (p as any).text)
         .join('\n');
+      const senderName = (message.metadata?.senderName as string) || 'Remote Agent';
 
       if (!incomingText.trim()) return 'Error: No text content in message.';
+
+      // Notify the renderer that an incoming A2A message was received
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('a2a-message', {
+          senderName,
+          text: incomingText,
+          type: 'incoming',
+        });
+      }
 
       try {
         // Build a simple system prompt for A2A responses
@@ -2340,7 +2350,18 @@ app.whenReady().then(() => {
           max_tokens: 2048,
         });
 
-        return response.choices[0]?.message?.content || 'No response generated.';
+        const responseText = response.choices[0]?.message?.content || 'No response generated.';
+
+        // Notify the renderer of our response
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('a2a-message', {
+            senderName,
+            text: responseText,
+            type: 'response',
+          });
+        }
+
+        return responseText;
       } catch (err) {
         console.error('[A2A] Error processing message through LLM:', err);
         return `Error processing message: ${err instanceof Error ? err.message : String(err)}`;
@@ -2352,6 +2373,11 @@ app.whenReady().then(() => {
   }).catch(err => {
     log.error('Failed to start A2A server:', err);
   });
+
+  // Set the agent name on the A2A client so outgoing messages identify the sender
+  try {
+    getToolDiscovery().getLocalMcpServer().setAgentName(avatarName);
+  } catch { /* toolDiscovery may not be ready yet — will be set on first use */ }
 
   // Auto-updater: check for updates in packaged builds
   if (app.isPackaged && mainWindow) {
