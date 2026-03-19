@@ -20,7 +20,7 @@ let editorWindow: BrowserWindow | null = null;
 let a2aServer: A2AServer | null = null;
 
 // --- Settings & first-run setup ---
-const AZ_AVATAR_DIR = path.join(os.homedir(), '.az-avatar');
+const AZ_AVATAR_DIR = process.env.AZ_AVATAR_DIR || path.join(os.homedir(), '.az-avatar');
 const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
 
 /**
@@ -208,7 +208,7 @@ let currentAbortController: AbortController | null = null;
  */
 function loadSettings(): string {
   try {
-    const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
+    const settingsPath = path.join(AZ_AVATAR_DIR, 'settings.json');
     if (fs.existsSync(settingsPath)) {
       const raw = fs.readFileSync(settingsPath, 'utf-8').trim();
       if (raw.length > 0) {
@@ -230,7 +230,7 @@ function loadSettings(): string {
  */
 function loadSystemPrompt(): string {
   try {
-    const promptPath = path.join(os.homedir(), '.az-avatar', 'system-prompt.md');
+    const promptPath = path.join(AZ_AVATAR_DIR, 'system-prompt.md');
     if (fs.existsSync(promptPath)) {
       const content = fs.readFileSync(promptPath, 'utf-8').trim();
       if (content.length > 0) {
@@ -250,7 +250,7 @@ function loadSystemPrompt(): string {
  */
 function loadLongTermMemory(): string {
   try {
-    const memoryPath = path.join(os.homedir(), '.az-avatar', 'long-term-memory.md');
+    const memoryPath = path.join(AZ_AVATAR_DIR, 'long-term-memory.md');
     if (fs.existsSync(memoryPath)) {
       const content = fs.readFileSync(memoryPath, 'utf-8').trim();
       if (content.length > 0) {
@@ -270,7 +270,7 @@ function loadLongTermMemory(): string {
  */
 function loadShortTermMemory(): string {
   try {
-    const memoryPath = path.join(os.homedir(), '.az-avatar', 'short-term-memory.md');
+    const memoryPath = path.join(AZ_AVATAR_DIR, 'short-term-memory.md');
     if (fs.existsSync(memoryPath)) {
       const content = fs.readFileSync(memoryPath, 'utf-8').trim();
       if (content.length > 0) {
@@ -1003,7 +1003,7 @@ Core rules:
 
         // Dump the payload to a file for debugging
         // Use multiple fallback strategies since JSON.stringify itself may fail
-        const dumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-${Date.now()}.json`);
+        const dumpPath = path.join(AZ_AVATAR_DIR, `debug-payload-${Date.now()}.json`);
         try {
           const fullPayload = {
             model: AZ_AVATAR_AI_MODEL,
@@ -1084,7 +1084,7 @@ Core rules:
             const retryErrMsg = retryError instanceof Error ? retryError.message : String(retryError);
             console.error(`Retry also failed: ${retryErrMsg}`);
             // Dump the retry payload for debugging
-            const retryDumpPath = path.join(os.homedir(), '.az-avatar', `debug-payload-retry-${Date.now()}.json`);
+            const retryDumpPath = path.join(AZ_AVATAR_DIR, `debug-payload-retry-${Date.now()}.json`);
             try {
               fs.writeFileSync(retryDumpPath, JSON.stringify({ model: AZ_AVATAR_AI_MODEL, messages: trimmedMessages }, null, 2));
               console.log(`DEBUG: Retry payload dumped to ${retryDumpPath}`);
@@ -1429,11 +1429,11 @@ Core rules:
     
     // Dump conversation state for debugging (this outer catch means the error escaped the inner try/catch)
     try {
-      const outerDumpPath = path.join(os.homedir(), '.az-avatar', `debug-outer-catch-${Date.now()}.json`);
+      const outerDumpPath = path.join(AZ_AVATAR_DIR, `debug-outer-catch-${Date.now()}.json`);
       // Also try to read the persisted conversation for context
       let persistedConvo = 'N/A';
       try {
-        const debugConvoDir = path.join(os.homedir(), '.az-avatar', 'conversations');
+        const debugConvoDir = path.join(AZ_AVATAR_DIR, 'conversations');
         const debugIndexPath = path.join(debugConvoDir, '_index.json');
         if (fs.existsSync(debugIndexPath)) {
           const idx = JSON.parse(fs.readFileSync(debugIndexPath, 'utf-8'));
@@ -1748,7 +1748,7 @@ function setupIpcHandlers() {
   // === Multi-conversation persistence ===
   // Each conversation is stored as ~/.az-avatar/conversations/<id>.json
   // A metadata file ~/.az-avatar/conversations/_index.json tracks the list and active conversation.
-  const conversationsDir = path.join(os.homedir(), '.az-avatar', 'conversations');
+  const conversationsDir = path.join(AZ_AVATAR_DIR, 'conversations');
   const conversationsIndexPath = path.join(conversationsDir, '_index.json');
 
   interface ConversationMeta {
@@ -1799,7 +1799,7 @@ function setupIpcHandlers() {
    * Migrate from old single-file conversation-history.json to multi-conversation format.
    */
   function migrateOldConversation(): void {
-    const oldPath = path.join(os.homedir(), '.az-avatar', 'conversation-history.json');
+    const oldPath = path.join(AZ_AVATAR_DIR, 'conversation-history.json');
     if (fs.existsSync(oldPath)) {
       try {
         const raw = fs.readFileSync(oldPath, 'utf-8');
@@ -2301,13 +2301,18 @@ app.whenReady().then(() => {
   // Start A2A server for agent-to-agent communication
   const settingsJson = loadSettings();
   let userName = 'AZ-Avatar';
+  let avatarName = 'AZ-Avatar';
+  let a2aPort = 7860;
   try {
     const parsed = JSON.parse(settingsJson);
     userName = parsed?.user?.name || userName;
+    avatarName = parsed?.avatar?.name || avatarName;
+    a2aPort = parsed?.a2a?.port || a2aPort;
   } catch { /* ignore parse errors */ }
   a2aServer = new A2AServer({
-    name: `${userName}'s Avatar`,
-    description: `AZ-Avatar agent for ${userName}`,
+    name: avatarName,
+    description: `${avatarName} — AZ-Avatar agent for ${userName}`,
+    port: a2aPort,
   });
   a2aServer.start().then(port => {
     log.info(`A2A server started on port ${port}`);
