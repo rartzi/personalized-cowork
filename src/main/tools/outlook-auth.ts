@@ -20,7 +20,7 @@ const SCOPES = [
 // Redirect URI for Electron native app
 const REDIRECT_URI = `https://login.microsoftonline.com/common/oauth2/nativeapp`;
 
-const TOKEN_CACHE_PATH = path.join(process.env.AZ_AVATAR_DIR || path.join(os.homedir(), '.az-avatar'), 'outlook-token-cache.json');
+const TOKEN_CACHE_PATH = path.join(os.homedir(), '.az-avatar', 'outlook-token-cache.json');
 
 /**
  * Outlook Authentication using MSAL with interactive login.

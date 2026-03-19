@@ -1827,7 +1827,7 @@ export class LocalMcpServer {
       let defaultAuthor = 'Aleix Puig';
       try {
         const os = require('os');
-        const settingsPath = path.join(process.env.AZ_AVATAR_DIR || path.join(os.homedir(), '.az-avatar'), 'settings.json');
+        const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
         const settingsContent = await fs.readFile(settingsPath, 'utf-8');
         const settings = JSON.parse(settingsContent);
         if (settings.defaults?.comment_author) {
@@ -2105,7 +2105,7 @@ export class LocalMcpServer {
   private async getDefaultAuthor(): Promise<string> {
     try {
       const os = require('os');
-      const settingsPath = path.join(process.env.AZ_AVATAR_DIR || path.join(os.homedir(), '.az-avatar'), 'settings.json');
+      const settingsPath = path.join(os.homedir(), '.az-avatar', 'settings.json');
       const settingsContent = await fs.readFile(settingsPath, 'utf-8');
       const settings = JSON.parse(settingsContent);
       return settings.defaults?.author_name || settings.defaults?.comment_author || 'Aleix Puig';

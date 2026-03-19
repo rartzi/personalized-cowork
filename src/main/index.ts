@@ -20,7 +20,7 @@ let editorWindow: BrowserWindow | null = null;
 let a2aServer: A2AServer | null = null;
 
 // --- Settings & first-run setup ---
-const AZ_AVATAR_DIR = process.env.AZ_AVATAR_DIR || path.join(os.homedir(), '.az-avatar');
+const AZ_AVATAR_DIR = path.join(os.homedir(), '.az-avatar');
 const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
 
 /**

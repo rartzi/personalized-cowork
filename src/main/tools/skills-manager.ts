@@ -42,7 +42,7 @@ export class SkillsManager {
 
   constructor() {
     // Personal skills live in ~/.az-avatar/skills/
-    this.localSkillsDir = path.join(process.env.AZ_AVATAR_DIR || path.join(app.getPath('home'), '.az-avatar'), 'skills');
+    this.localSkillsDir = path.join(app.getPath('home'), '.az-avatar', 'skills');
     
     // Built-in skills shipped with the app
     // In dev: <project>/skills/  |  In production: <app>/Contents/Resources/skills/

@@ -29,7 +29,7 @@ function getModelCandidates(): string[] {
 
   for (const model of modelNames) {
     // User data directory (highest priority — user can drop in a better model)
-    candidates.push(join(process.env.AZ_AVATAR_DIR || join(home, '.az-avatar'), 'models', model));
+    candidates.push(join(home, '.az-avatar', 'models', model));
     // Bundled with the app (packaged)
     candidates.push(join(process.resourcesPath || '', 'models', model));
     // Repo root (dev mode)
