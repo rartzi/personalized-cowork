@@ -146,6 +146,10 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   images?: ImageAttachment[];
+  /** For A2A incoming messages that need a human reply */
+  a2aTaskId?: string;
+  a2aSenderName?: string;
+  a2aReplied?: boolean;
 }
 
 interface ConversationMeta {
@@ -238,7 +242,8 @@ declare global {
       onTtsStart: (callback: () => void) => () => void;
       onTtsStop: (callback: () => void) => () => void;
       // A2A events (incoming agent messages)
-      onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response' }) => void) => () => void;
+      onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string }) => void) => () => void;
+      sendA2AReply: (taskId: string, replyText: string) => Promise<{ success: boolean }>;
     };
   }
 }
@@ -637,6 +642,57 @@ function EditorWindow() {
   );
 }
 
+// ─── A2A Reply Input Component ──────────────────────────────────────
+function A2AReplyInput({ taskId, senderName, onSend }: {
+  taskId: string;
+  senderName: string;
+  onSend: (taskId: string, text: string) => Promise<void>;
+}) {
+  const [replyText, setReplyText] = React.useState('');
+  const [sending, setSending] = React.useState(false);
+
+  const handleSend = async () => {
+    if (!replyText.trim() || sending) return;
+    setSending(true);
+    try {
+      await onSend(taskId, replyText.trim());
+    } catch (e) {
+      console.error('Failed to send A2A reply:', e);
+    }
+    setSending(false);
+  };
+
+  return (
+    <div className="a2a-reply-container">
+      <div className="a2a-reply-label">Reply to {senderName}:</div>
+      <div className="a2a-reply-row">
+        <textarea
+          className="a2a-reply-input"
+          value={replyText}
+          onChange={(e) => setReplyText(e.target.value)}
+          placeholder="Type your reply..."
+          rows={2}
+          disabled={sending}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              handleSend();
+            }
+          }}
+        />
+        <button
+          className="a2a-reply-send-btn"
+          onClick={handleSend}
+          disabled={!replyText.trim() || sending}
+        >
+          {sending ? '⏳' : '📤 Send'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
 function App() {
   // Check if this is a pop-out editor window
   const isEditorMode = new URLSearchParams(window.location.search).get('mode') === 'editor';
@@ -846,13 +902,39 @@ function App() {
   // Handle incoming A2A (agent-to-agent) messages — show as system messages in chat
   useEffect(() => {
     const unsubscribe = window.api.onA2AMessage((data) => {
-      const prefix = data.type === 'incoming'
-        ? `📨 **Incoming message from ${data.senderName}:**`
-        : `📤 **My response to ${data.senderName}:**`;
-      setMessages(prev => [
-        ...prev,
-        { role: 'assistant', content: `${prefix}\n\n${data.text}` }
-      ]);
+      if (data.type === 'incoming' && data.taskId) {
+        // Incoming message that needs a human reply
+        setMessages(prev => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: `📨 **Incoming message from ${data.senderName}:**\n\n${data.text}`,
+            a2aTaskId: data.taskId,
+            a2aSenderName: data.senderName,
+            a2aReplied: false,
+          }
+        ]);
+      } else if (data.type === 'response') {
+        // Our reply was sent — mark the task as replied
+        if (data.taskId) {
+          setMessages(prev => prev.map(m =>
+            m.a2aTaskId === data.taskId ? { ...m, a2aReplied: true } : m
+          ));
+        }
+        setMessages(prev => [
+          ...prev,
+          { role: 'assistant', content: `📤 **Reply sent to ${data.senderName}:**\n\n${data.text}` }
+        ]);
+      } else {
+        // Fallback for messages without taskId
+        const prefix = data.type === 'incoming'
+          ? `📨 **Message from ${data.senderName}:**`
+          : `📤 **Reply to ${data.senderName}:**`;
+        setMessages(prev => [
+          ...prev,
+          { role: 'assistant', content: `${prefix}\n\n${data.text}` }
+        ]);
+      }
     });
     return unsubscribe;
   }, []);
@@ -1883,6 +1965,19 @@ function App() {
                   <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
                     {message.content}
                   </ReactMarkdown>
+                  {/* A2A inline reply */}
+                  {message.a2aTaskId && !message.a2aReplied && (
+                    <A2AReplyInput
+                      taskId={message.a2aTaskId}
+                      senderName={message.a2aSenderName || 'Agent'}
+                      onSend={async (taskId, text) => {
+                        await window.api.sendA2AReply(taskId, text);
+                      }}
+                    />
+                  )}
+                  {message.a2aTaskId && message.a2aReplied && (
+                    <div className="a2a-replied-badge">✅ Replied</div>
+                  )}
                 </div>
               </div>
             ))}

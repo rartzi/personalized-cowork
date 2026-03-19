@@ -2313,10 +2313,7 @@ app.whenReady().then(() => {
     name: avatarName,
     description: `${avatarName} — AZ-Avatar agent for ${userName}`,
     port: a2aPort,
-    onMessage: async (message) => {
-      // Route incoming A2A messages through the LLM
-      if (!openai) return 'Error: AI Gateway not configured on this agent.';
-
+    onMessage: async (message, taskId, server) => {
       // Extract text and sender name from message
       const incomingText = message.parts
         .filter(p => p.type === 'text')
@@ -2326,52 +2323,48 @@ app.whenReady().then(() => {
 
       if (!incomingText.trim()) return 'Error: No text content in message.';
 
-      // Notify the renderer that an incoming A2A message was received
+      // Notify the renderer — include taskId so the UI can reply
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('a2a-message', {
           senderName,
           text: incomingText,
           type: 'incoming',
+          taskId,
         });
-      }
-
-      try {
-        // Build a simple system prompt for A2A responses
-        const a2aSystemPrompt = `You are ${avatarName}, an AI assistant for ${userName} at AstraZeneca. ` +
-          `Another agent is sending you a message. Respond helpfully and concisely. ` +
-          `Your role is: ${(() => { try { return JSON.parse(settingsJson)?.role || 'Assistant'; } catch { return 'Assistant'; } })()}.`;
-
-        const response = await openai.chat.completions.create({
-          model: AZ_AVATAR_AI_MODEL,
-          messages: [
-            { role: 'system', content: a2aSystemPrompt },
-            { role: 'user', content: incomingText },
-          ],
-          max_tokens: 2048,
-        });
-
-        const responseText = response.choices[0]?.message?.content || 'No response generated.';
-
-        // Notify the renderer of our response
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('a2a-message', {
-            senderName,
-            text: responseText,
-            type: 'response',
-          });
+        // Bring window to front to alert the user
+        mainWindow.show();
+        if (process.platform === 'darwin') {
+          const { app: electronApp } = require('electron');
+          electronApp.dock?.bounce?.('critical');
         }
-
-        return responseText;
-      } catch (err) {
-        console.error('[A2A] Error processing message through LLM:', err);
-        return `Error processing message: ${err instanceof Error ? err.message : String(err)}`;
       }
+
+      // Wait for the user to reply (or timeout after 5 minutes)
+      const replyText = await server.waitForHumanReply(taskId);
+
+      // Notify the renderer that we sent the reply
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('a2a-message', {
+          senderName,
+          text: replyText,
+          type: 'response',
+          taskId,
+        });
+      }
+
+      return replyText;
     },
   });
   a2aServer.start().then(port => {
     log.info(`A2A server started on port ${port}`);
   }).catch(err => {
     log.error('Failed to start A2A server:', err);
+  });
+
+  // IPC handler: user replies to an incoming A2A message
+  ipcMain.handle('a2a-reply', async (_event, taskId: string, replyText: string) => {
+    const resolved = a2aServer?.resolvePendingReply(taskId, replyText) ?? false;
+    return { success: resolved };
   });
 
   // Set the agent name on the A2A client so outgoing messages identify the sender

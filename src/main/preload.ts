@@ -229,10 +229,15 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // A2A: listen for incoming agent-to-agent messages
-  onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response' }) => void) => {
-    const handler = (_event: any, data: { senderName: string; text: string; type: 'incoming' | 'response' }) => callback(data);
+  onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string }) => void) => {
+    const handler = (_event: any, data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string }) => callback(data);
     ipcRenderer.on('a2a-message', handler);
     return () => ipcRenderer.removeListener('a2a-message', handler);
+  },
+
+  // A2A: send a reply to a pending incoming A2A task
+  sendA2AReply: (taskId: string, replyText: string): Promise<{ success: boolean }> => {
+    return ipcRenderer.invoke('a2a-reply', taskId, replyText);
   },
 
 });

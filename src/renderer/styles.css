@@ -384,6 +384,82 @@ body {
 }
 
 
+/* A2A Inline Reply Input */
+.a2a-reply-container {
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: rgba(212, 15, 125, 0.08);
+  border: 1px solid rgba(212, 15, 125, 0.25);
+  border-radius: 8px;
+}
+
+.a2a-reply-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--az-magenta);
+  margin-bottom: 6px;
+}
+
+.a2a-reply-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.a2a-reply-input {
+  flex: 1;
+  background: var(--input-bg, #1a1a2e);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  color: var(--text-primary, #e0e0e0);
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 36px;
+}
+
+.a2a-reply-input:focus {
+  outline: none;
+  border-color: var(--az-magenta);
+  box-shadow: 0 0 0 2px rgba(212, 15, 125, 0.2);
+}
+
+.a2a-reply-input::placeholder {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.a2a-reply-send-btn {
+  padding: 8px 16px;
+  background: var(--az-magenta);
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.a2a-reply-send-btn:hover:not(:disabled) {
+  background: #c40d6b;
+}
+
+.a2a-reply-send-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.a2a-replied-badge {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #4caf50;
+  font-weight: 600;
+}
+
+
+
 /* Streaming indicator */
 .streaming-indicator {
   display: inline-block;

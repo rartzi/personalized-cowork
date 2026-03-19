@@ -35,7 +35,9 @@ export interface A2AServerConfig {
   /** Skills this agent exposes. Default: [] */
   skills?: AgentSkill[];
   /** Handler for incoming messages — called when another agent sends a task */
-  onMessage?: (message: Message) => Promise<string>;
+  /** Handler for incoming messages — called when another agent sends a task.
+   *  Receives (message, taskId, server) so the handler can use waitForHumanReply. */
+  onMessage?: (message: Message, taskId: string, server: A2AServer) => Promise<string>;
 }
 
 // === Task Store (in-memory) ===
@@ -82,17 +84,43 @@ export class A2AServer {
   private taskStore = new TaskStore();
   private config: Required<A2AServerConfig>;
   private actualPort: number = 0;
+  private pendingReplies = new Map<string, { resolve: (text: string) => void; timer: ReturnType<typeof setTimeout> }>();
+  private static readonly REPLY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
 
   constructor(config: A2AServerConfig) {
     this.config = {
       ...config,
       port: config.port ?? 7860,
       skills: config.skills ?? [],
-      onMessage: config.onMessage ?? (async (msg) => `Received: ${msg.parts.map(p => p.type === 'text' ? p.text : `[${p.type}]`).join(' ')}`),
+      onMessage: config.onMessage ?? (async (msg, _taskId, _server) => `Received: ${msg.parts.map(p => p.type === 'text' ? p.text : `[${p.type}]`).join(' ')}`),
     };
   }
 
   /** Get the port the server is actually listening on */
+  /** Resolve a pending human reply for a given task */
+  resolvePendingReply(taskId: string, text: string): boolean {
+    const pending = this.pendingReplies.get(taskId);
+    if (!pending) return false;
+    clearTimeout(pending.timer);
+    this.pendingReplies.delete(taskId);
+    pending.resolve(text);
+    return true;
+  }
+
+  /** Create a promise that waits for a human reply or times out */
+  waitForHumanReply(taskId: string): Promise<string> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.pendingReplies.delete(taskId);
+        resolve('Sorry, the user did not respond in time.');
+      }, A2AServer.REPLY_TIMEOUT_MS);
+
+      this.pendingReplies.set(taskId, { resolve, timer });
+    });
+  }
+
+
   getPort(): number {
     return this.actualPort;
   }
@@ -293,7 +321,7 @@ export class A2AServer {
 
     try {
       // Process the message through the configured handler
-      const responseText = await this.config.onMessage(message);
+      const responseText = await this.config.onMessage(message, task.id, this);
 
       // Create the response message
       const responseMessage: Message = {
