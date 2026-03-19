@@ -334,6 +334,55 @@ body {
   border-radius: 8px;
 }
 
+/* A2A Agent Response Blocks — embedded in assistant messages */
+.a2a-response {
+  background: linear-gradient(135deg, rgba(0, 150, 136, 0.12) 0%, rgba(38, 166, 154, 0.08) 100%);
+  border: 1px solid rgba(0, 150, 136, 0.35);
+  border-left: 3px solid #26a69a;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 10px 0;
+  position: relative;
+}
+
+.a2a-response-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #26a69a;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.a2a-response-header .a2a-icon {
+  font-size: 14px;
+}
+
+.a2a-response-body {
+  color: var(--text-primary);
+  line-height: 1.5;
+  font-size: 14px;
+}
+
+.a2a-response-body p:first-child {
+  margin-top: 0;
+}
+
+.a2a-response-body p:last-child {
+  margin-bottom: 0;
+}
+
+.a2a-response-meta {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+
 /* Streaming indicator */
 .streaming-indicator {
   display: inline-block;
