@@ -2578,13 +2578,14 @@ export class LocalMcpServer {
       // Emit the response as an incoming A2A message in the chat UI
       // Include senderUrl so the user can reply back (starts a new A2A conversation)
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-        this.mainWindow.webContents.send('a2a-message', {
+        const a2aPayload = {
           senderName,
           text: responseText,
-          type: 'incoming',
+          type: 'incoming' as const,
           senderUrl: url,
           // No taskId — this is a response, not a pending task
-        });
+        };
+        this.mainWindow.webContents.send('a2a-message', a2aPayload);
       }
 
       return `Message delivered to ${senderName}. Their response has been displayed in the chat as a styled A2A message. Do NOT repeat or summarize their response — the user can already see it.`;
