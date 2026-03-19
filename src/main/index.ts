@@ -2313,6 +2313,39 @@ app.whenReady().then(() => {
     name: avatarName,
     description: `${avatarName} — AZ-Avatar agent for ${userName}`,
     port: a2aPort,
+    onMessage: async (message) => {
+      // Route incoming A2A messages through the LLM
+      if (!openai) return 'Error: AI Gateway not configured on this agent.';
+
+      // Extract text from message parts
+      const incomingText = message.parts
+        .filter(p => p.type === 'text')
+        .map(p => (p as any).text)
+        .join('\n');
+
+      if (!incomingText.trim()) return 'Error: No text content in message.';
+
+      try {
+        // Build a simple system prompt for A2A responses
+        const a2aSystemPrompt = `You are ${avatarName}, an AI assistant for ${userName} at AstraZeneca. ` +
+          `Another agent is sending you a message. Respond helpfully and concisely. ` +
+          `Your role is: ${(() => { try { return JSON.parse(settingsJson)?.role || 'Assistant'; } catch { return 'Assistant'; } })()}.`;
+
+        const response = await openai.chat.completions.create({
+          model: AZ_AVATAR_AI_MODEL,
+          messages: [
+            { role: 'system', content: a2aSystemPrompt },
+            { role: 'user', content: incomingText },
+          ],
+          max_tokens: 2048,
+        });
+
+        return response.choices[0]?.message?.content || 'No response generated.';
+      } catch (err) {
+        console.error('[A2A] Error processing message through LLM:', err);
+        return `Error processing message: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    },
   });
   a2aServer.start().then(port => {
     log.info(`A2A server started on port ${port}`);
