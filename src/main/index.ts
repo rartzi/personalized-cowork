@@ -13,6 +13,7 @@ import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 import { WhisperService } from './whisper-service';
 import { A2AServer } from './tools/a2a-server';
+import { A2AClient } from './tools/a2a-client';
 
 
 let mainWindow: BrowserWindow | null = null;
@@ -2365,6 +2366,42 @@ app.whenReady().then(() => {
   ipcMain.handle('a2a-reply', async (_event, taskId: string, replyText: string) => {
     const resolved = a2aServer?.resolvePendingReply(taskId, replyText) ?? false;
     return { success: resolved };
+  });
+
+  // A2A: send a new message to a remote agent (for continuing conversations from the UI)
+  ipcMain.handle('a2a-send-new', async (_event, url: string, message: string) => {
+    try {
+      const localMcp = getToolDiscovery().getLocalMcpServer();
+      const a2aClient = (localMcp as any).a2aClient;
+      if (!a2aClient) {
+        return { success: false, error: 'A2A client not available' };
+      }
+
+      const task = await a2aClient.sendMessage(url, message);
+      const responseText = A2AClient.extractResponseText(task);
+
+      // Get the remote agent's name
+      let senderName = 'Remote Agent';
+      const cached = a2aClient.getCachedAgent(url);
+      if (cached) {
+        senderName = cached.card.name;
+      }
+
+      // Emit the response as an incoming A2A message with senderUrl for continued conversation
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('a2a-message', {
+          senderName,
+          text: responseText,
+          type: 'incoming',
+          senderUrl: url,
+        });
+      }
+
+      return { success: true, response: responseText, senderName };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
   });
 
   // Set the agent name on the A2A client so outgoing messages identify the sender

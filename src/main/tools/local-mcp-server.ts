@@ -2576,13 +2576,14 @@ export class LocalMcpServer {
       }
 
       // Emit the response as an incoming A2A message in the chat UI
-      // (no taskId = no reply button, which is correct for a response)
+      // Include senderUrl so the user can reply back (starts a new A2A conversation)
       if (this.mainWindow && !this.mainWindow.isDestroyed()) {
         this.mainWindow.webContents.send('a2a-message', {
           senderName,
           text: responseText,
           type: 'incoming',
-          // No taskId — this is a response, not a new conversation request
+          senderUrl: url,
+          // No taskId — this is a response, not a pending task
         });
       }
 

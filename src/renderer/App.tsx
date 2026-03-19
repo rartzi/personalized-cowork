@@ -150,6 +150,8 @@ interface Message {
   a2aTaskId?: string;
   a2aSenderName?: string;
   a2aReplied?: boolean;
+  /** For A2A response messages — enables reply back to the sender */
+  a2aSenderUrl?: string;
 }
 
 interface ConversationMeta {
@@ -242,8 +244,9 @@ declare global {
       onTtsStart: (callback: () => void) => () => void;
       onTtsStop: (callback: () => void) => () => void;
       // A2A events (incoming agent messages)
-      onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string }) => void) => () => void;
+      onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string; senderUrl?: string }) => void) => () => void;
       sendA2AReply: (taskId: string, replyText: string) => Promise<{ success: boolean }>;
+      sendA2ANewMessage: (url: string, message: string) => Promise<{ success: boolean; response?: string; senderName?: string }>;
     };
   }
 }
@@ -650,17 +653,23 @@ function A2AReplyInput({ taskId, senderName, onSend }: {
 }) {
   const [replyText, setReplyText] = React.useState('');
   const [sending, setSending] = React.useState(false);
+  const [sent, setSent] = React.useState(false);
 
   const handleSend = async () => {
     if (!replyText.trim() || sending) return;
     setSending(true);
     try {
       await onSend(taskId, replyText.trim());
+      setSent(true);
     } catch (e) {
       console.error('Failed to send A2A reply:', e);
     }
     setSending(false);
   };
+
+  if (sent) {
+    return <div className="a2a-replied-badge">✅ Sent</div>;
+  }
 
   return (
     <div className="a2a-reply-container">
@@ -925,8 +934,19 @@ function App() {
           ...prev,
           { role: 'user', content: data.text }
         ]);
+      } else if (data.type === 'incoming' && data.senderUrl) {
+        // Response from a remote agent via a2a_send_message tool — includes senderUrl for continued conversation
+        setMessages(prev => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: data.text,
+            a2aSenderName: data.senderName,
+            a2aSenderUrl: data.senderUrl,
+          }
+        ]);
       } else {
-        // Fallback for messages without taskId
+        // Fallback for messages without taskId or senderUrl
         setMessages(prev => [
           ...prev,
           {
@@ -1980,6 +2000,19 @@ function App() {
                   )}
                   {message.a2aTaskId && message.a2aReplied && (
                     <div className="a2a-replied-badge">✅ Replied</div>
+                  )}
+                  {/* A2A continue conversation — reply to a remote agent response */}
+                  {message.a2aSenderUrl && !message.a2aTaskId && (
+                    <A2AReplyInput
+                      taskId={message.a2aSenderUrl}
+                      senderName={message.a2aSenderName || 'Agent'}
+                      onSend={async (url, text) => {
+                        // Show the user's message immediately
+                        setMessages(prev => [...prev, { role: 'user', content: text }]);
+                        // Send via A2A — the response will come back through the onA2AMessage handler
+                        await window.api.sendA2ANewMessage(url, text);
+                      }}
+                    />
                   )}
                 </div>
               </div>
