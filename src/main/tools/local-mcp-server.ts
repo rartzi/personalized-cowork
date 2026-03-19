@@ -2558,10 +2558,39 @@ export class LocalMcpServer {
     try {
       const task = await this.a2aClient.sendMessage(url, message);
       const responseText = A2AClient.extractResponseText(task);
+
+      // Get the remote agent's name (from cache or extract from URL)
+      let senderName = 'Remote Agent';
+      const cached = this.a2aClient.getCachedAgent(url);
+      if (cached) {
+        senderName = cached.card.name;
+      } else {
+        // Try to discover the agent to get their name
+        try {
+          const agent = await this.a2aClient.discover(url);
+          senderName = agent.card.name;
+        } catch {
+          // Fall back to URL-based name
+          senderName = url.replace(/^https?:\/\//, '');
+        }
+      }
+
+      // Emit the response as an incoming A2A message in the chat UI
+      // (no taskId = no reply button, which is correct for a response)
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.webContents.send('a2a-message', {
+          senderName,
+          text: responseText,
+          type: 'incoming',
+          // No taskId — this is a response, not a new conversation request
+        });
+      }
+
       return JSON.stringify({
         taskId: task.id,
         state: task.status.state,
         response: responseText,
+        senderName,
       }, null, 2);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

@@ -189,6 +189,13 @@ export class A2AClient {
   }
 
   /**
+   * Get a cached agent by URL, or null if not yet discovered.
+   */
+  getCachedAgent(url: string): DiscoveredAgent | null {
+    return this.agents.get(url) ?? null;
+  }
+
+  /**
    * Clear the agent cache.
    */
   clearCache(): void {
