@@ -2587,12 +2587,7 @@ export class LocalMcpServer {
         });
       }
 
-      return JSON.stringify({
-        taskId: task.id,
-        state: task.status.state,
-        response: responseText,
-        senderName,
-      }, null, 2);
+      return `Message delivered to ${senderName}. Their response has been displayed in the chat as a styled A2A message. Do NOT repeat or summarize their response — the user can already see it.`;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(`Failed to send message to ${url}: ${msg}`);
