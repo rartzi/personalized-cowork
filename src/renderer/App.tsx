@@ -899,23 +899,23 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // Handle incoming A2A (agent-to-agent) messages — show as system messages in chat
+  // Handle incoming A2A (agent-to-agent) messages — show as chat messages
   useEffect(() => {
     const unsubscribe = window.api.onA2AMessage((data) => {
       if (data.type === 'incoming' && data.taskId) {
-        // Incoming message that needs a human reply
+        // Incoming message — render as a message from the remote person
         setMessages(prev => [
           ...prev,
           {
             role: 'assistant',
-            content: `📨 **Incoming message from ${data.senderName}:**\n\n${data.text}`,
+            content: data.text,
             a2aTaskId: data.taskId,
             a2aSenderName: data.senderName,
             a2aReplied: false,
           }
         ]);
       } else if (data.type === 'response') {
-        // Our reply was sent — mark the task as replied
+        // Our reply was sent — mark the task as replied and show our reply as a "user" message
         if (data.taskId) {
           setMessages(prev => prev.map(m =>
             m.a2aTaskId === data.taskId ? { ...m, a2aReplied: true } : m
@@ -923,16 +923,17 @@ function App() {
         }
         setMessages(prev => [
           ...prev,
-          { role: 'assistant', content: `📤 **Reply sent to ${data.senderName}:**\n\n${data.text}` }
+          { role: 'user', content: data.text }
         ]);
       } else {
         // Fallback for messages without taskId
-        const prefix = data.type === 'incoming'
-          ? `📨 **Message from ${data.senderName}:**`
-          : `📤 **Reply to ${data.senderName}:**`;
         setMessages(prev => [
           ...prev,
-          { role: 'assistant', content: `${prefix}\n\n${data.text}` }
+          {
+            role: data.type === 'incoming' ? 'assistant' : 'user',
+            content: data.text,
+            a2aSenderName: data.type === 'incoming' ? data.senderName : undefined,
+          }
         ]);
       }
     });
@@ -1935,10 +1936,12 @@ function App() {
         ) : (
           <>
             {messages.map((message, index) => (
-              <div key={index} className={`message ${message.role}`}>
+              <div key={index} className={`message ${message.role}${message.a2aSenderName ? ' a2a-incoming' : ''}`}>
                 <div className="message-header-row">
                   <span className="message-role">
-                    {message.role === 'user' ? 'You' : avatarName}
+                    {message.a2aSenderName
+                      ? `🔗 ${message.a2aSenderName}`
+                      : message.role === 'user' ? 'You' : avatarName}
                   </span>
                   <button
                     className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}

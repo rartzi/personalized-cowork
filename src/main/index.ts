@@ -2310,8 +2310,8 @@ app.whenReady().then(() => {
     a2aPort = parsed?.a2a?.port || a2aPort;
   } catch { /* ignore parse errors */ }
   a2aServer = new A2AServer({
-    name: avatarName,
-    description: `${avatarName} — AZ-Avatar agent for ${userName}`,
+    name: userName,
+    description: `AZ-Avatar agent for ${userName}`,
     port: a2aPort,
     onMessage: async (message, taskId, server) => {
       // Extract text and sender name from message
@@ -2369,7 +2369,7 @@ app.whenReady().then(() => {
 
   // Set the agent name on the A2A client so outgoing messages identify the sender
   try {
-    getToolDiscovery().getLocalMcpServer().setAgentName(avatarName);
+    getToolDiscovery().getLocalMcpServer().setAgentName(userName);
   } catch { /* toolDiscovery may not be ready yet — will be set on first use */ }
 
   // Auto-updater: check for updates in packaged builds

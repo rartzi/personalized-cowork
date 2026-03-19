@@ -217,6 +217,18 @@ body {
   border: 1px solid var(--border);
 }
 
+/* A2A incoming messages from another person */
+.message.a2a-incoming .message-content {
+  background: linear-gradient(135deg, rgba(131, 0, 81, 0.18) 0%, rgba(212, 15, 125, 0.10) 100%);
+  border: 1px solid rgba(212, 15, 125, 0.35);
+  border-left: 3px solid var(--az-magenta);
+}
+
+.message.a2a-incoming .message-role {
+  color: var(--az-magenta);
+  font-weight: 700;
+}
+
 /* Code blocks in messages */
 .message-content code {
   background-color: rgba(0, 0, 0, 0.3);
