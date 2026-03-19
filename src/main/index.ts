@@ -12,10 +12,12 @@ import { McpTool, ToolUseBlock, ToolResultBlock } from '../shared/tool-types';
 import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 import { WhisperService } from './whisper-service';
+import { A2AServer } from './tools/a2a-server';
 
 
 let mainWindow: BrowserWindow | null = null;
 let editorWindow: BrowserWindow | null = null;
+let a2aServer: A2AServer | null = null;
 
 // --- Settings & first-run setup ---
 const AZ_AVATAR_DIR = path.join(os.homedir(), '.az-avatar');
@@ -2296,6 +2298,23 @@ app.whenReady().then(() => {
   setupIpcHandlers();
   createWindow();
 
+  // Start A2A server for agent-to-agent communication
+  const settingsJson = loadSettings();
+  let userName = 'AZ-Avatar';
+  try {
+    const parsed = JSON.parse(settingsJson);
+    userName = parsed?.user?.name || userName;
+  } catch { /* ignore parse errors */ }
+  a2aServer = new A2AServer({
+    name: `${userName}'s Avatar`,
+    description: `AZ-Avatar agent for ${userName}`,
+  });
+  a2aServer.start().then(port => {
+    log.info(`A2A server started on port ${port}`);
+  }).catch(err => {
+    log.error('Failed to start A2A server:', err);
+  });
+
   // Auto-updater: check for updates in packaged builds
   if (app.isPackaged && mainWindow) {
     autoUpdater.logger = log;
@@ -2347,6 +2366,11 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  // Stop A2A server
+  if (a2aServer) {
+    a2aServer.stop();
+    a2aServer = null;
+  }
   // Quit app when all windows are closed (including macOS)
   app.quit();
 });

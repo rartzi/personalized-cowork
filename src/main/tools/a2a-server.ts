@@ -1,0 +1,399 @@
+/**
+ * A2A Server — Agent-to-Agent Protocol Server
+ * 
+ * Exposes this avatar as an A2A-compliant agent over HTTP.
+ * Other avatars can discover this agent's capabilities and send tasks.
+ * 
+ * Implements:
+ * - GET /.well-known/agent.json → Agent Card (discovery)
+ * - POST / → JSON-RPC endpoint (task operations)
+ * 
+ * Based on the A2A Protocol Specification v0.2.1
+ * https://github.com/a2aproject/A2A
+ */
+
+import * as http from 'http';
+import * as net from 'net';
+import { randomUUID } from 'crypto';
+import {
+  AgentCard, AgentSkill, Task, TaskState, TaskStatus,
+  Message, TextPart, Artifact,
+  JsonRpcRequest, JsonRpcResponse, JsonRpcError,
+  SendMessageRequest, GetTaskRequest, CancelTaskRequest,
+  A2AErrorCodes,
+} from './a2a-types';
+
+// === Types ===
+
+export interface A2AServerConfig {
+  /** Agent display name */
+  name: string;
+  /** Agent description */
+  description: string;
+  /** Starting port (will auto-increment if in use). Default: 7860 */
+  port?: number;
+  /** Skills this agent exposes. Default: [] */
+  skills?: AgentSkill[];
+  /** Handler for incoming messages — called when another agent sends a task */
+  onMessage?: (message: Message) => Promise<string>;
+}
+
+// === Task Store (in-memory) ===
+
+class TaskStore {
+  private tasks = new Map<string, Task>();
+
+  create(message: Message): Task {
+    const task: Task = {
+      id: randomUUID(),
+      contextId: randomUUID(),
+      status: {
+        state: 'submitted',
+        timestamp: new Date().toISOString(),
+      },
+      history: [message],
+      artifacts: [],
+    };
+    this.tasks.set(task.id, task);
+    return task;
+  }
+
+  get(id: string): Task | undefined {
+    return this.tasks.get(id);
+  }
+
+  update(id: string, updates: Partial<Task>): Task | undefined {
+    const task = this.tasks.get(id);
+    if (!task) return undefined;
+    Object.assign(task, updates);
+    this.tasks.set(id, task);
+    return task;
+  }
+
+  list(): Task[] {
+    return Array.from(this.tasks.values());
+  }
+}
+
+// === A2A Server ===
+
+export class A2AServer {
+  private server: http.Server | null = null;
+  private taskStore = new TaskStore();
+  private config: Required<A2AServerConfig>;
+  private actualPort: number = 0;
+
+  constructor(config: A2AServerConfig) {
+    this.config = {
+      ...config,
+      port: config.port ?? 7860,
+      skills: config.skills ?? [],
+      onMessage: config.onMessage ?? (async (msg) => `Received: ${msg.parts.map(p => p.type === 'text' ? p.text : `[${p.type}]`).join(' ')}`),
+    };
+  }
+
+  /** Get the port the server is actually listening on */
+  getPort(): number {
+    return this.actualPort;
+  }
+
+  /** Get the full URL of this agent's A2A endpoint */
+  getUrl(): string {
+    return `http://localhost:${this.actualPort}`;
+  }
+
+  /** Build the Agent Card for discovery */
+  getAgentCard(): AgentCard {
+    return {
+      name: this.config.name,
+      description: this.config.description,
+      url: this.getUrl(),
+      version: '1.0.0',
+      provider: {
+        organization: 'AstraZeneca',
+      },
+      capabilities: {
+        streaming: false,
+        pushNotifications: false,
+        stateTransitionHistory: true,
+      },
+      skills: this.config.skills,
+      defaultInputModes: ['text'],
+      defaultOutputModes: ['text'],
+    };
+  }
+
+  /** Find an available port starting from the configured one */
+  private async findAvailablePort(startPort: number): Promise<number> {
+    const isPortFree = (port: number): Promise<boolean> => {
+      return new Promise((resolve) => {
+        const tester = net.createServer()
+          .once('error', () => resolve(false))
+          .once('listening', () => {
+            tester.close(() => resolve(true));
+          })
+          .listen(port, '127.0.0.1');
+      });
+    };
+
+    let port = startPort;
+    const maxAttempts = 20;
+    for (let i = 0; i < maxAttempts; i++) {
+      if (await isPortFree(port)) return port;
+      port++;
+    }
+    throw new Error(`No available port found in range ${startPort}-${startPort + maxAttempts}`);
+  }
+
+  /** Start the HTTP server */
+  async start(): Promise<number> {
+    this.actualPort = await this.findAvailablePort(this.config.port);
+
+    return new Promise((resolve, reject) => {
+      this.server = http.createServer((req, res) => {
+        this.handleRequest(req, res);
+      });
+
+      this.server.on('error', (err) => {
+        console.error('[A2A Server] Error:', err);
+        reject(err);
+      });
+
+      this.server.listen(this.actualPort, '127.0.0.1', () => {
+        console.log(`[A2A Server] Listening on http://127.0.0.1:${this.actualPort}`);
+        console.log(`[A2A Server] Agent Card: http://127.0.0.1:${this.actualPort}/.well-known/agent.json`);
+        resolve(this.actualPort);
+      });
+    });
+  }
+
+  /** Stop the HTTP server */
+  async stop(): Promise<void> {
+    return new Promise((resolve) => {
+      if (this.server) {
+        this.server.close(() => {
+          console.log('[A2A Server] Stopped');
+          this.server = null;
+          resolve();
+        });
+      } else {
+        resolve();
+      }
+    });
+  }
+
+  /** Route incoming HTTP requests */
+  private handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
+    // CORS headers for local development
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = req.url || '/';
+
+    // GET /.well-known/agent.json → Agent Card
+    if (req.method === 'GET' && url === '/.well-known/agent.json') {
+      this.handleAgentCard(res);
+      return;
+    }
+
+    // POST / → JSON-RPC
+    if (req.method === 'POST' && url === '/') {
+      this.handleJsonRpc(req, res);
+      return;
+    }
+
+    // 404
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found' }));
+  }
+
+  /** Serve the Agent Card */
+  private handleAgentCard(res: http.ServerResponse): void {
+    const card = this.getAgentCard();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(card, null, 2));
+  }
+
+  /** Handle JSON-RPC requests */
+  private async handleJsonRpc(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    try {
+      const body = await this.readBody(req);
+      const rpcRequest: JsonRpcRequest = JSON.parse(body);
+
+      console.log(`[A2A Server] JSON-RPC method: ${rpcRequest.method}`);
+
+      let result: unknown;
+      let error: JsonRpcError | undefined;
+
+      switch (rpcRequest.method) {
+        case 'message/send':
+          result = await this.handleSendMessage(rpcRequest.params as unknown as SendMessageRequest);
+          break;
+
+        case 'tasks/get':
+          result = this.handleGetTask(rpcRequest.params as unknown as GetTaskRequest);
+          break;
+
+        case 'tasks/cancel':
+          result = this.handleCancelTask(rpcRequest.params as unknown as CancelTaskRequest);
+          break;
+
+        default:
+          error = {
+            code: A2AErrorCodes.METHOD_NOT_FOUND,
+            message: `Unknown method: ${rpcRequest.method}`,
+          };
+      }
+
+      const response: JsonRpcResponse = {
+        jsonrpc: '2.0',
+        id: rpcRequest.id,
+        ...(error ? { error } : { result }),
+      };
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(response));
+
+    } catch (err) {
+      console.error('[A2A Server] JSON-RPC error:', err);
+      const response: JsonRpcResponse = {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: A2AErrorCodes.PARSE_ERROR,
+          message: err instanceof Error ? err.message : 'Parse error',
+        },
+      };
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(response));
+    }
+  }
+
+  /** Handle message/send — the core A2A method */
+  private async handleSendMessage(request: SendMessageRequest): Promise<Task> {
+    const { message } = request;
+
+    // Create a task for this message
+    const task = this.taskStore.create(message);
+
+    // Update to working state
+    this.taskStore.update(task.id, {
+      status: {
+        state: 'working',
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    try {
+      // Process the message through the configured handler
+      const responseText = await this.config.onMessage(message);
+
+      // Create the response message
+      const responseMessage: Message = {
+        role: 'agent',
+        messageId: randomUUID(),
+        parts: [{ type: 'text', text: responseText }],
+      };
+
+      // Create artifact with the response
+      const artifact: Artifact = {
+        artifactId: randomUUID(),
+        name: 'response',
+        parts: [{ type: 'text', text: responseText }],
+      };
+
+      // Update task to completed
+      const completed = this.taskStore.update(task.id, {
+        status: {
+          state: 'completed',
+          message: responseMessage,
+          timestamp: new Date().toISOString(),
+        },
+        artifacts: [artifact],
+      });
+
+      return completed || task;
+
+    } catch (err) {
+      // Update task to failed
+      const errorMessage: Message = {
+        role: 'agent',
+        messageId: randomUUID(),
+        parts: [{ type: 'text', text: `Error: ${err instanceof Error ? err.message : String(err)}` }],
+      };
+
+      const failed = this.taskStore.update(task.id, {
+        status: {
+          state: 'failed',
+          message: errorMessage,
+          timestamp: new Date().toISOString(),
+        },
+      });
+
+      return failed || task;
+    }
+  }
+
+  /** Handle tasks/get */
+  private handleGetTask(request: GetTaskRequest): Task {
+    const task = this.taskStore.get(request.id);
+    if (!task) {
+      throw Object.assign(new Error('Task not found'), {
+        code: A2AErrorCodes.TASK_NOT_FOUND,
+      });
+    }
+
+    // Optionally trim history
+    if (request.historyLength !== undefined && task.history) {
+      return {
+        ...task,
+        history: task.history.slice(-request.historyLength),
+      };
+    }
+
+    return task;
+  }
+
+  /** Handle tasks/cancel */
+  private handleCancelTask(request: CancelTaskRequest): Task {
+    const task = this.taskStore.get(request.id);
+    if (!task) {
+      throw Object.assign(new Error('Task not found'), {
+        code: A2AErrorCodes.TASK_NOT_FOUND,
+      });
+    }
+
+    // Can only cancel tasks that are still in progress
+    if (task.status.state === 'completed' || task.status.state === 'failed' || task.status.state === 'canceled') {
+      throw Object.assign(new Error('Task is not cancelable'), {
+        code: A2AErrorCodes.TASK_NOT_CANCELABLE,
+      });
+    }
+
+    const canceled = this.taskStore.update(task.id, {
+      status: {
+        state: 'canceled',
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    return canceled || task;
+  }
+
+  /** Read request body as string */
+  private readBody(req: http.IncomingMessage): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(chunk));
+      req.on('end', () => resolve(Buffer.concat(chunks).toString()));
+      req.on('error', reject);
+    });
+  }
+}

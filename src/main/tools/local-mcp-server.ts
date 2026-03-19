@@ -1,5 +1,6 @@
 import { OutlookTools } from './outlook-tools';
 import { SkillsManager } from './skills-manager';
+import { A2AClient, DiscoveredAgent } from './a2a-client';
 
 import { BrowserWindow, ipcMain } from 'electron';
 import * as fs from 'fs/promises';
@@ -28,11 +29,13 @@ export class LocalMcpServer {
   private outlookTools: OutlookTools;
   private skillsManager: SkillsManager;
   private _voiceMode: boolean = false;
+  private a2aClient: A2AClient;
 
   constructor() {
     this.sessionId = `local-${Date.now()}`;
     this.outlookTools = new OutlookTools();
     this.skillsManager = new SkillsManager();
+    this.a2aClient = new A2AClient();
   }
 
   setVoiceMode(enabled: boolean) {
@@ -802,6 +805,76 @@ export class LocalMcpServer {
         },
       },
 
+      // A2A Agent-to-Agent tools
+      {
+        name: 'a2a_discover_agents',
+        description: 'Scan localhost ports to discover other AZ-Avatar agents running on this machine (or LAN). Returns a list of discovered agents with their capabilities and skills.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            startPort: {
+              type: 'number',
+              description: 'Starting port to scan (default: 7860)',
+            },
+            count: {
+              type: 'number',
+              description: 'Number of ports to scan (default: 10)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'a2a_get_agent_card',
+        description: 'Fetch the Agent Card from a specific A2A agent URL. Returns the agent\'s name, description, capabilities, and skills.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            url: {
+              type: 'string',
+              description: 'Agent URL (e.g., http://localhost:7860)',
+            },
+          },
+          required: ['url'],
+        },
+      },
+      {
+        name: 'a2a_send_message',
+        description: 'Send a message to another AZ-Avatar agent via the A2A protocol. The remote agent will process the message and return a response.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            url: {
+              type: 'string',
+              description: 'Agent URL to send the message to (e.g., http://localhost:7861)',
+            },
+            message: {
+              type: 'string',
+              description: 'Text message to send to the remote agent',
+            },
+          },
+          required: ['url', 'message'],
+        },
+      },
+      {
+        name: 'a2a_get_task',
+        description: 'Get the status and result of a task from a remote A2A agent.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            url: {
+              type: 'string',
+              description: 'Agent URL (e.g., http://localhost:7861)',
+            },
+            taskId: {
+              type: 'string',
+              description: 'Task ID returned from a previous a2a_send_message call',
+            },
+          },
+          required: ['url', 'taskId'],
+        },
+      },
+
       // Outlook tools (delegated)
       // Screenshot tool
       {
@@ -904,6 +977,16 @@ export class LocalMcpServer {
         return this.skillUpdate(args as any);
       case 'skill_delete':
         return this.skillDelete(args.name as string);
+
+      // A2A Agent-to-Agent operations
+      case 'a2a_discover_agents':
+        return this.a2aDiscoverAgents(args.startPort as number | undefined, args.count as number | undefined);
+      case 'a2a_get_agent_card':
+        return this.a2aGetAgentCard(args.url as string);
+      case 'a2a_send_message':
+        return this.a2aSendMessage(args.url as string, args.message as string);
+      case 'a2a_get_task':
+        return this.a2aGetTask(args.url as string, args.taskId as string);
 
       // Outlook operations (delegated)
       case 'outlook_read_inbox':
@@ -2434,6 +2517,65 @@ export class LocalMcpServer {
     return {
       message: `Skill "${name}" deleted successfully.`,
     };
+  }
+
+  // === A2A Agent-to-Agent Tool Implementations ===
+
+  private async a2aDiscoverAgents(startPort?: number, count?: number): Promise<string> {
+    try {
+      const agents = await this.a2aClient.scanLocalAgents(startPort || 7860, count || 10);
+      if (agents.length === 0) {
+        return 'No A2A agents found on scanned ports.';
+      }
+      const summary = agents.map(a => {
+        const skills = a.card.skills.map(s => `  - ${s.name}: ${s.description}`).join('\n');
+        return `**${a.card.name}** (${a.url})\n${a.card.description}\nSkills:\n${skills}`;
+      }).join('\n\n');
+      return `Found ${agents.length} agent(s):\n\n${summary}`;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to discover agents: ${msg}`);
+    }
+  }
+
+  private async a2aGetAgentCard(url: string): Promise<string> {
+    try {
+      const agent = await this.a2aClient.discover(url);
+      return JSON.stringify(agent.card, null, 2);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to get agent card from ${url}: ${msg}`);
+    }
+  }
+
+  private async a2aSendMessage(url: string, message: string): Promise<string> {
+    try {
+      const task = await this.a2aClient.sendMessage(url, message);
+      const responseText = A2AClient.extractResponseText(task);
+      return JSON.stringify({
+        taskId: task.id,
+        state: task.status.state,
+        response: responseText,
+      }, null, 2);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to send message to ${url}: ${msg}`);
+    }
+  }
+
+  private async a2aGetTask(url: string, taskId: string): Promise<string> {
+    try {
+      const task = await this.a2aClient.getTask(url, taskId);
+      const responseText = A2AClient.extractResponseText(task);
+      return JSON.stringify({
+        taskId: task.id,
+        state: task.status.state,
+        response: responseText,
+      }, null, 2);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`Failed to get task ${taskId} from ${url}: ${msg}`);
+    }
   }
 
   private async takeScreenshot(): Promise<any> {
