@@ -107,12 +107,14 @@ export class A2AServer {
     return true;
   }
 
-  /** Create a promise that waits for a human reply or times out */
+  /** Create a promise that waits for a human reply. Never auto-resolves on timeout — just cleans up silently. */
   waitForHumanReply(taskId: string): Promise<string> {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingReplies.delete(taskId);
-        resolve('Sorry, the user did not respond in time.');
+        console.log(`[A2A Server] Reply timeout for task ${taskId} — staying silent.`);
+        // Do NOT resolve — the task stays in "working" state.
+        // The remote agent can poll via tasks/get if needed.
       }, A2AServer.REPLY_TIMEOUT_MS);
 
       this.pendingReplies.set(taskId, { resolve, timer });
