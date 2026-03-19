@@ -3,6 +3,8 @@ import * as path from 'path';
 import * as yaml from 'yaml';
 import { app } from 'electron';
 
+import { AZ_AVATAR_DIR } from '../config';
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface SkillFrontmatter {
@@ -42,7 +44,7 @@ export class SkillsManager {
 
   constructor() {
     // Personal skills live in ~/.az-avatar/skills/
-    this.localSkillsDir = path.join(app.getPath('home'), '.az-avatar', 'skills');
+    this.localSkillsDir = path.join(AZ_AVATAR_DIR, 'skills');
     
     // Built-in skills shipped with the app
     // In dev: <project>/skills/  |  In production: <app>/Contents/Resources/skills/

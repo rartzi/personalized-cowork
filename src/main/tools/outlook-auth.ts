@@ -2,7 +2,6 @@ import * as msal from '@azure/msal-node';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import * as os from 'os';
 import { BrowserWindow, shell } from 'electron';
 
 // Use 'common' to allow any Azure AD tenant (or personal MS account).
@@ -20,7 +19,9 @@ const SCOPES = [
 // Redirect URI for Electron native app
 const REDIRECT_URI = `https://login.microsoftonline.com/common/oauth2/nativeapp`;
 
-const TOKEN_CACHE_PATH = path.join(os.homedir(), '.az-avatar', 'outlook-token-cache.json');
+import { AZ_AVATAR_DIR } from '../config';
+
+const TOKEN_CACHE_PATH = path.join(AZ_AVATAR_DIR, 'outlook-token-cache.json');
 
 /**
  * Outlook Authentication using MSAL with interactive login.

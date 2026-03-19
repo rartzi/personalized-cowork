@@ -17,19 +17,20 @@ import { randomUUID } from 'crypto';
 import { app } from 'electron';
 import * as log from 'electron-log';
 
+import { AZ_AVATAR_DIR } from './config';
+
 /** Candidate paths for the whisper model file.
  *  Prefer larger models (better multilingual support) over smaller ones.
  *  User models in ~/.az-avatar/models/ are checked first so users can
  *  upgrade without rebuilding the app.
  */
 function getModelCandidates(): string[] {
-  const home = process.env.HOME || '~';
   const modelNames = ['ggml-base.bin'];
   const candidates: string[] = [];
 
   for (const model of modelNames) {
     // User data directory (highest priority — user can drop in a better model)
-    candidates.push(join(home, '.az-avatar', 'models', model));
+    candidates.push(join(AZ_AVATAR_DIR, 'models', model));
     // Bundled with the app (packaged)
     candidates.push(join(process.resourcesPath || '', 'models', model));
     // Repo root (dev mode)
