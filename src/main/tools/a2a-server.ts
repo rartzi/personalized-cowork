@@ -13,7 +13,6 @@
  */
 
 import * as http from 'http';
-import * as net from 'net';
 import { randomUUID } from 'crypto';
 import {
   AgentCard, AgentSkill, Task, TaskState, TaskStatus,
@@ -151,46 +150,44 @@ export class A2AServer {
     };
   }
 
-  /** Find an available port starting from the configured one */
-  private async findAvailablePort(startPort: number): Promise<number> {
-    const isPortFree = (port: number): Promise<boolean> => {
-      return new Promise((resolve) => {
-        const tester = net.createServer()
-          .once('error', () => resolve(false))
-          .once('listening', () => {
-            tester.close(() => resolve(true));
-          })
-          .listen(port, '127.0.0.1');
-      });
-    };
+  /** Start the HTTP server, retrying on EADDRINUSE */
+  async start(): Promise<number> {
+    const maxRetries = 20;
+    let port = this.config.port;
 
-    let port = startPort;
-    const maxAttempts = 20;
-    for (let i = 0; i < maxAttempts; i++) {
-      if (await isPortFree(port)) return port;
-      port++;
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
+      try {
+        this.actualPort = await this.tryListen(port);
+        return this.actualPort;
+      } catch (err: any) {
+        if (err.code === 'EADDRINUSE') {
+          console.log(`[A2A Server] Port ${port} in use, trying ${port + 1}...`);
+          port++;
+          continue;
+        }
+        throw err;
+      }
     }
-    throw new Error(`No available port found in range ${startPort}-${startPort + maxAttempts}`);
+    throw new Error(`[A2A Server] No available port found in range ${this.config.port}-${this.config.port + maxRetries}`);
   }
 
-  /** Start the HTTP server */
-  async start(): Promise<number> {
-    this.actualPort = await this.findAvailablePort(this.config.port);
-
+  /** Try to listen on a specific port. Rejects with EADDRINUSE if taken. */
+  private tryListen(port: number): Promise<number> {
     return new Promise((resolve, reject) => {
-      this.server = http.createServer((req, res) => {
+      const server = http.createServer((req, res) => {
         this.handleRequest(req, res);
       });
 
-      this.server.on('error', (err) => {
-        console.error('[A2A Server] Error:', err);
+      server.on('error', (err) => {
+        server.close();
         reject(err);
       });
 
-      this.server.listen(this.actualPort, '127.0.0.1', () => {
-        console.log(`[A2A Server] Listening on http://127.0.0.1:${this.actualPort}`);
-        console.log(`[A2A Server] Agent Card: http://127.0.0.1:${this.actualPort}/.well-known/agent.json`);
-        resolve(this.actualPort);
+      server.listen(port, '127.0.0.1', () => {
+        this.server = server;
+        console.log(`[A2A Server] Listening on http://127.0.0.1:${port}`);
+        console.log(`[A2A Server] Agent Card: http://127.0.0.1:${port}/.well-known/agent.json`);
+        resolve(port);
       });
     });
   }
