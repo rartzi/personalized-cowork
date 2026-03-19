@@ -34,8 +34,11 @@ export class A2AClient {
   /** Cache of discovered agents (url → agent info) */
   private agents = new Map<string, DiscoveredAgent>();
 
-  /** Timeout for HTTP requests (ms) */
+  /** Default timeout for HTTP requests (ms) — used for discovery, scanning, getTask */
   private timeout = 5000;
+
+  /** Long timeout for message/send (ms) — remote agent may need human interaction */
+  private messageSendTimeout = 5 * 60 * 1000; // 5 minutes
 
   /**
    * Discover an agent by fetching its Agent Card.
@@ -125,11 +128,12 @@ export class A2AClient {
 
     console.log(`[A2A Client] Sending message to ${url}: "${text.substring(0, 100)}..."`);
 
+    // Use long timeout — the remote agent may need human interaction before responding
     const response = await this.fetchWithTimeout(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(rpcRequest),
-    });
+    }, this.messageSendTimeout);
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -221,9 +225,9 @@ export class A2AClient {
   }
 
   /** Fetch with a timeout */
-  private async fetchWithTimeout(url: string, options?: RequestInit): Promise<Response> {
+  private async fetchWithTimeout(url: string, options?: RequestInit, timeoutMs?: number): Promise<Response> {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeout);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs ?? this.timeout);
 
     try {
       const response = await fetch(url, {
