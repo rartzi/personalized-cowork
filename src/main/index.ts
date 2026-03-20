@@ -86,11 +86,18 @@ You are AZ Avatar, an AI assistant at AstraZeneca.
 - Never guess required parameter values — ask if missing
 - Use the exact values the user provides (especially quoted strings)
 `,
-  'long-term-memory.md': `# Long-term Memory
+'long-term-memory/index.md': `# Long-Term Memory — Index
 
-This file stores important facts, decisions, and knowledge that persist across sessions.
-The AI updates this proactively when it learns something important.
+## Quick Facts
+(Add frequently-needed facts here)
+
+## Topic Index
+
+| File | Topics Covered |
+|------|---------------|
+| (no topic files yet) | |
 `,
+
   'short-term-memory.md': `# Short-Term Memory — Current Session
 
 This file tracks current tasks, in-progress work, and session context.
@@ -106,6 +113,11 @@ function initializeDefaultFiles(): void {
   for (const [filename, content] of Object.entries(DEFAULT_FILES)) {
     const filePath = path.join(AZ_AVATAR_DIR, filename);
     if (!fs.existsSync(filePath)) {
+      // Ensure parent directories exist (for nested paths like long-term-memory/index.md)
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
       fs.writeFileSync(filePath, content, 'utf-8');
       console.log('Created default', filePath);
     }
@@ -246,21 +258,30 @@ function loadSystemPrompt(): string {
 }
 
 /**
- * Load long-term memory from ~/.az-avatar/long-term-memory.md
- * Persistent knowledge that carries across all conversations.
+ * Load long-term memory index from ~/.az-avatar/long-term-memory/index.md
+ * Only the index is loaded into the system prompt — topic files are loaded on demand via read_file.
  */
 function loadLongTermMemory(): string {
   try {
-    const memoryPath = path.join(AZ_AVATAR_DIR, 'long-term-memory.md');
-    if (fs.existsSync(memoryPath)) {
-      const content = fs.readFileSync(memoryPath, 'utf-8').trim();
+    const indexPath = path.join(AZ_AVATAR_DIR, 'long-term-memory', 'index.md');
+    if (fs.existsSync(indexPath)) {
+      const content = fs.readFileSync(indexPath, 'utf-8').trim();
       if (content.length > 0) {
-        console.log('Loaded long-term memory from', memoryPath);
+        console.log('Loaded long-term memory index from', indexPath);
+        return content;
+      }
+    }
+    // Fallback: try legacy long-term-memory.md for backwards compatibility
+    const legacyPath = path.join(AZ_AVATAR_DIR, 'long-term-memory.md');
+    if (fs.existsSync(legacyPath)) {
+      const content = fs.readFileSync(legacyPath, 'utf-8').trim();
+      if (content.length > 0) {
+        console.log('Loaded legacy long-term memory from', legacyPath);
         return content;
       }
     }
   } catch (error) {
-    console.warn('Could not load long-term memory file:', error);
+    console.warn('Could not load long-term memory:', error);
   }
   return '';
 }
@@ -919,7 +940,7 @@ async function chatStreamWithTools(
     // 1. Settings (who the user is) — ~/.az-avatar/settings.json
     // 2. Hardcoded system prompt (core rules, not user-editable)
     // 3. User system prompt (custom instructions) — ~/.az-avatar/system-prompt.md
-    // 4. Long-term memory (persistent knowledge) — ~/.az-avatar/long-term-memory.md
+    // 4. Long-term memory (persistent knowledge) — ~/.az-avatar/long-term-memory/index.md
     // 5. Short-term memory (current session context) — ~/.az-avatar/short-term-memory.md
     // 6. Dynamic context (tools, skills, voice mode)
     // 7. Conversation history — ~/.az-avatar/conversation-history.json (as message array)
@@ -936,7 +957,7 @@ async function chatStreamWithTools(
     // 3. Load long-term memory
     const longTermMemory = loadLongTermMemory();
     const longTermMemoryBlock = longTermMemory
-      ? `\n<long_term_memory>\n${longTermMemory}\n</long_term_memory>`
+      ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/index.md">\n${longTermMemory}\n</long_term_memory>`
       : '';
 
     // 4. Load short-term memory (per-conversation)
@@ -1013,7 +1034,7 @@ At startup, you load context from files in ~/.az-avatar/ in this strict order:
 1. settings.json — user identity and preferences (not editable by you)
 2. This hardcoded system prompt — core operational rules (not editable by the user)
 3. system-prompt.md — user-editable instructions and personality customisation
-4. long-term-memory.md — persistent knowledge you maintain across sessions
+4. long-term-memory/index.md — memory index loaded into context (topic files loaded on demand)
 5. Per-conversation short-term memory — session context for this specific conversation
 6. Dynamic context — discovered tools, skills catalog, voice mode
 7. Last N messages from the conversation (recent window only — NOT the full history)
@@ -1027,7 +1048,7 @@ Context window architecture:
 
 Core rules:
 - Always read and respect settings.json and system-prompt.md content.
-- Use long-term-memory.md (~/.az-avatar/long-term-memory.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations.
+- Use long-term memory (indexed at ~/.az-avatar/long-term-memory/index.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations. The index is always loaded into context. Topic files in the same directory are loaded on demand with read_file. When saving new knowledge, either update an existing topic file or create a new one and update the index.
 - Use per-conversation short-term memory to track current tasks, in-progress work, and session context for THIS conversation. Update it proactively — especially before complex multi-step tasks.
 - Never fabricate tool results or parameter values.
 - When multiple independent tool calls are needed, execute them in parallel.
