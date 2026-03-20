@@ -92,7 +92,8 @@ function detectTabType(filePath?: string, title?: string): EditorTabType {
        'rb', 'php', 'swift', 'kt', 'scala', 'sh', 'bash', 'zsh', 'ps1',
        'sql', 'r', 'lua', 'perl', 'pl', 'yaml', 'yml', 'toml', 'xml',
        'json', 'css', 'scss', 'less', 'graphql', 'proto', 'tf', 'hcl',
-       'dockerfile', 'makefile', 'cmake', 'md', 'markdown'].includes(ext)) return 'code';
+       'dockerfile', 'makefile', 'cmake'].includes(ext)) return 'code';
+  if (['md', 'markdown'].includes(ext)) return 'text';
   // Also detect by filename (no extension)
   const filename = pathToCheck.split('/').pop()?.toLowerCase() || '';
   if (['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile', '.gitignore', '.env'].includes(filename)) return 'code';
