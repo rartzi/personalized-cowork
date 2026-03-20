@@ -86,7 +86,7 @@ You are AZ Avatar, an AI assistant at AstraZeneca.
 - Never guess required parameter values — ask if missing
 - Use the exact values the user provides (especially quoted strings)
 `,
-'long-term-memory/index.md': `# Long-Term Memory — Index
+'long-term-memory/long-term-memory.md': `# Long-Term Memory — Index
 
 ## Quick Facts
 (Add frequently-needed facts here)
@@ -97,13 +97,8 @@ You are AZ Avatar, an AI assistant at AstraZeneca.
 |------|---------------|
 | (no topic files yet) | |
 `,
-
-  'short-term-memory.md': `# Short-Term Memory — Current Session
-
-This file tracks current tasks, in-progress work, and session context.
-It gets updated as tasks progress and cleared when they complete.
-`,
 };
+
 
 /**
  * Create default files in ~/.az-avatar/ if they don't exist.
@@ -113,7 +108,7 @@ function initializeDefaultFiles(): void {
   for (const [filename, content] of Object.entries(DEFAULT_FILES)) {
     const filePath = path.join(AZ_AVATAR_DIR, filename);
     if (!fs.existsSync(filePath)) {
-      // Ensure parent directories exist (for nested paths like long-term-memory/index.md)
+      // Ensure parent directories exist (for nested paths like long-term-memory/long-term-memory.md)
       const dir = path.dirname(filePath);
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
@@ -258,12 +253,12 @@ function loadSystemPrompt(): string {
 }
 
 /**
- * Load long-term memory index from ~/.az-avatar/long-term-memory/index.md
+ * Load long-term memory index from ~/.az-avatar/long-term-memory/long-term-memory.md
  * Only the index is loaded into the system prompt — topic files are loaded on demand via read_file.
  */
 function loadLongTermMemory(): string {
   try {
-    const indexPath = path.join(AZ_AVATAR_DIR, 'long-term-memory', 'index.md');
+    const indexPath = path.join(AZ_AVATAR_DIR, 'long-term-memory', 'long-term-memory.md');
     if (fs.existsSync(indexPath)) {
       const content = fs.readFileSync(indexPath, 'utf-8').trim();
       if (content.length > 0) {
@@ -288,16 +283,16 @@ function loadLongTermMemory(): string {
 
 /**
  * Get the short-term memory file path for a specific conversation.
- * Per-conversation memory is stored as ~/.az-avatar/conversations/<id>-memory.md
+ * Per-conversation memory is stored as ~/.az-avatar/conversations/<id>-distilled.md
  */
 function getConversationMemoryPath(conversationId: string): string {
-  return path.join(AZ_AVATAR_DIR, 'conversations', `${conversationId}-memory.md`);
+  return path.join(AZ_AVATAR_DIR, 'conversations', `${conversationId}-distilled.md`);
 }
 
 /**
  * Load short-term memory for a conversation.
- * Per-conversation memory is stored at ~/.az-avatar/conversations/<id>-memory.md.
- * No fallback to the global short-term-memory.md — each conversation is independent.
+ * Per-conversation memory is stored at ~/.az-avatar/conversations/<id>-distilled.md.
+ * No fallback — each conversation is independent.
  */
 function loadShortTermMemory(conversationId?: string): string {
   try {
@@ -457,14 +452,11 @@ function toOpenAIMessage(m: ChatMessage): any {
 // === Conversation size management ===
 // These constants control how much history we send to the LLM and keep on disk.
 
-/** Max number of user/assistant messages to send to the LLM (not counting system prompt) */
-const MAX_MESSAGES_TO_LLM = 40;
+/** Number of recent messages to include in the LLM context window (sliding window) */
+const CONTEXT_WINDOW_MESSAGES = 40;
 
 /** Max character length for a single tool result before truncation */
 const MAX_TOOL_RESULT_LENGTH = 30000;
-
-/** Max number of messages to persist to disk */
-const MAX_PERSISTED_MESSAGES = 50;
 
 /**
  * Estimate rough size of a message in characters (proxy for tokens).
@@ -487,7 +479,7 @@ function estimateMessageSize(msg: any): number {
 
 /**
  * Select the most recent messages to send to the LLM (sliding window).
- * Unlike trimConversationForLLM, this does NOT include system messages — those are added separately.
+ * This does NOT include system messages — those are added separately.
  * - Takes the last `maxMessages` non-system messages
  * - Ensures we don't orphan tool results (skips leading 'tool' messages)
  * - Strips images from older messages to save tokens
@@ -523,47 +515,6 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
 }
 
 
-
-/**
- * Trim conversation messages to fit within limits before sending to LLM.
- * Keeps system message(s) at the front, then the most recent messages.
- * Also strips images from older messages to reduce payload size.
- */
-function trimConversationForLLM(messages: any[]): any[] {
-  // Separate system messages from the rest
-  const systemMessages = messages.filter(m => m.role === 'system');
-  const nonSystemMessages = messages.filter(m => m.role !== 'system');
-
-  if (nonSystemMessages.length <= MAX_MESSAGES_TO_LLM) {
-    return messages;
-  }
-
-  console.log(`Trimming conversation from ${nonSystemMessages.length} to ${MAX_MESSAGES_TO_LLM} messages for LLM`);
-
-  // Keep the most recent messages, but we need to be careful with tool call/result pairs.
-  // We trim from the front, keeping the tail.
-  let trimmed = nonSystemMessages.slice(-MAX_MESSAGES_TO_LLM);
-
-  // Ensure we don't start with a 'tool' message (orphaned tool result without its assistant+tool_calls)
-  while (trimmed.length > 0 && trimmed[0].role === 'tool') {
-    trimmed = trimmed.slice(1);
-  }
-
-  // Strip images from all but the last 6 messages to reduce payload
-  const imageKeepThreshold = trimmed.length - 6;
-  trimmed = trimmed.map((msg, idx) => {
-    if (idx < imageKeepThreshold && Array.isArray(msg.content)) {
-      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
-      if (filtered.length === 0) {
-        return { ...msg, content: '[image content removed to save context space]' };
-      }
-      return { ...msg, content: filtered };
-    }
-    return msg;
-  });
-
-  return [...systemMessages, ...trimmed];
-}
 
 /**
  * Truncate a tool result string if it exceeds the maximum length.
@@ -647,107 +598,6 @@ function validateMessagesJSON(messages: any[]): string | null {
     return err instanceof Error ? err.message : String(err);
   }
 }
-
-/**
- * Emergency trim: aggressively reduce conversation size by keeping only
- * the system message and the last few messages, stripping all images.
- */
-function emergencyTrimConversation(messages: any[]): any[] {
-  const systemMessages = messages.filter(m => m.role === 'system');
-  const nonSystemMessages = messages.filter(m => m.role !== 'system');
-
-  // Keep only the last 10 messages
-  let trimmed = nonSystemMessages.slice(-10);
-
-  // Remove orphaned tool results
-  while (trimmed.length > 0 && trimmed[0].role === 'tool') {
-    trimmed = trimmed.slice(1);
-  }
-
-  // Strip ALL images
-  trimmed = trimmed.map(msg => {
-    if (Array.isArray(msg.content)) {
-      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
-      if (filtered.length === 0) {
-        return { ...msg, content: '[content removed to reduce request size]' };
-      }
-      return { ...msg, content: filtered };
-    }
-    return msg;
-  });
-
-  // Truncate any very long tool results more aggressively
-  trimmed = trimmed.map(msg => {
-    if (msg.role === 'tool' && typeof msg.content === 'string' && msg.content.length > 5000) {
-      return { ...msg, content: msg.content.substring(0, 5000) + '\n... [aggressively truncated]' };
-    }
-    // Fix oversized or invalid tool_calls in assistant messages.
-    // CRITICAL: Both name and arguments must be valid:
-    //   - name must match [a-zA-Z0-9_-]+
-    //   - arguments MUST be valid JSON
-    if (msg.role === 'assistant' && msg.tool_calls) {
-      const fixedToolCalls = msg.tool_calls.map((tc: any) => {
-        if (tc.function) {
-          // Sanitize tool name
-          const safeName = sanitizeToolName(tc.function.name || '');
-
-          const args = tc.function.arguments;
-          // Empty string or missing arguments — replace with valid empty JSON object
-          if (!args || args.trim() === '') {
-            return {
-              ...tc,
-              function: {
-                ...tc.function,
-                name: safeName,
-                arguments: '{}',
-              },
-            };
-          }
-          // Check if arguments is valid JSON
-          try {
-            JSON.parse(args);
-            // Valid JSON — check if it's too large
-            if (args.length > 2000) {
-              return {
-                ...tc,
-                function: {
-                  ...tc.function,
-                  name: safeName,
-                  arguments: '{"_truncated": true}',
-                },
-              };
-            }
-            return {
-              ...tc,
-              function: {
-                ...tc.function,
-                name: safeName,
-              },
-            };
-          } catch {
-            // Invalid JSON — replace with valid placeholder
-            return {
-              ...tc,
-              function: {
-                ...tc.function,
-                name: safeName,
-                arguments: '{"_invalid_json": true}',
-              },
-            };
-          }
-        }
-        return tc;
-      });
-      return { ...msg, tool_calls: fixedToolCalls };
-    }
-    return msg;
-  });
-
-  console.log(`Emergency trim: ${nonSystemMessages.length} → ${trimmed.length} messages`);
-  return [...systemMessages, ...trimmed];
-}
-
-
 // === Context distillation ===
 // Instead of emergency trimming (which loses all context), we distill the conversation
 // into a summary that gets saved to the conversation's short-term memory.
@@ -940,8 +790,8 @@ async function chatStreamWithTools(
     // 1. Settings (who the user is) — ~/.az-avatar/settings.json
     // 2. Hardcoded system prompt (core rules, not user-editable)
     // 3. User system prompt (custom instructions) — ~/.az-avatar/system-prompt.md
-    // 4. Long-term memory (persistent knowledge) — ~/.az-avatar/long-term-memory/index.md
-    // 5. Short-term memory (current session context) — ~/.az-avatar/short-term-memory.md
+    // 4. Long-term memory (persistent knowledge) — ~/.az-avatar/long-term-memory/long-term-memory.md
+    // 5. Short-term memory (per-conversation distilled context)
     // 6. Dynamic context (tools, skills, voice mode)
     // 7. Conversation history — ~/.az-avatar/conversation-history.json (as message array)
 
@@ -957,14 +807,14 @@ async function chatStreamWithTools(
     // 3. Load long-term memory
     const longTermMemory = loadLongTermMemory();
     const longTermMemoryBlock = longTermMemory
-      ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/index.md">\n${longTermMemory}\n</long_term_memory>`
+      ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/long-term-memory.md">\n${longTermMemory}\n</long_term_memory>`
       : '';
 
     // 4. Load short-term memory (per-conversation)
     const shortTermMemory = loadShortTermMemory(conversationId);
     const memoryFilePath = conversationId
       ? getConversationMemoryPath(conversationId)
-      : path.join(AZ_AVATAR_DIR, 'short-term-memory.md');
+      : '(no conversation ID — memory not available)';
     const shortTermMemoryBlock = shortTermMemory
       ? `\n<short_term_memory file="${memoryFilePath}">\n${shortTermMemory}\n</short_term_memory>`
       : `\n<short_term_memory file="${memoryFilePath}">\n(empty — write here to persist context across turns)\n</short_term_memory>`;
@@ -1034,7 +884,7 @@ At startup, you load context from files in ~/.az-avatar/ in this strict order:
 1. settings.json — user identity and preferences (not editable by you)
 2. This hardcoded system prompt — core operational rules (not editable by the user)
 3. system-prompt.md — user-editable instructions and personality customisation
-4. long-term-memory/index.md — memory index loaded into context (topic files loaded on demand)
+4. long-term-memory/long-term-memory.md — memory index loaded into context (topic files loaded on demand)
 5. Per-conversation short-term memory — session context for this specific conversation
 6. Dynamic context — discovered tools, skills catalog, voice mode
 7. Last N messages from the conversation (recent window only — NOT the full history)
@@ -1043,12 +893,12 @@ Context window architecture:
 - Only the system prompt + memories + last few messages are sent to you on each turn.
 - The full conversation history is stored locally for the UI but NOT sent to you.
 - You MUST proactively save important context to short-term memory using write_file, because older messages will fall out of your window.
-- Short-term memory path for this conversation: ~/.az-avatar/conversations/<conversationId>-memory.md (the exact path is shown in the <short_term_memory> block below, or write to the path shown there).
+- Short-term memory path for this conversation: ~/.az-avatar/conversations/<conversationId>-distilled.md (the exact path is shown in the <short_term_memory> block below, or write to the path shown there).
 - When you need to preserve context (key decisions, file paths, progress, plans), write it to the per-conversation memory file immediately.
 
 Core rules:
 - Always read and respect settings.json and system-prompt.md content.
-- Use long-term memory (indexed at ~/.az-avatar/long-term-memory/index.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations. The index is always loaded into context. Topic files in the same directory are loaded on demand with read_file. When saving new knowledge, either update an existing topic file or create a new one and update the index.
+- Use long-term memory (indexed at ~/.az-avatar/long-term-memory/long-term-memory.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations. The index is always loaded into context. Topic files in the same directory are loaded on demand with read_file. When saving new knowledge, either update an existing topic file or create a new one and update the index.
 - Use per-conversation short-term memory to track current tasks, in-progress work, and session context for THIS conversation. Update it proactively — especially before complex multi-step tasks.
 - Never fabricate tool results or parameter values.
 - When multiple independent tool calls are needed, execute them in parallel.
@@ -1081,7 +931,7 @@ Core rules:
     // Only send the last MAX_MESSAGES_TO_LLM messages, not the entire history.
     // The full history is stored locally for the UI; this is the "sliding window" for the LLM.
     const allUserMessages = messages.map(toOpenAIMessage);
-    const recentMessages = selectRecentMessages(allUserMessages, MAX_MESSAGES_TO_LLM);
+    const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
     const conversationMessages: any[] = [
       systemMessage,
       ...recentMessages
@@ -2191,12 +2041,8 @@ function setupIpcHandlers() {
     try {
       ensureConversationsDir();
 
-      // Limit the number of messages persisted to disk
+      // Keep full conversation log on disk (never trim — only strip old images to save space)
       let messagesToSave = data.messages;
-      if (messagesToSave.length > MAX_PERSISTED_MESSAGES) {
-        console.log(`Trimming persisted conversation from ${messagesToSave.length} to ${MAX_PERSISTED_MESSAGES} messages`);
-        messagesToSave = messagesToSave.slice(-MAX_PERSISTED_MESSAGES);
-      }
 
       // Strip base64 images from older messages to reduce file size
       // Keep images only in the last 10 messages
