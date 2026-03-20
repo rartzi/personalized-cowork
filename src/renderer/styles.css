@@ -2745,10 +2745,33 @@ body {
 .mermaid-fullscreen-content {
   max-width: 90vw;
   max-height: 85vh;
-  overflow: auto;
+  overflow: hidden;
   text-align: center;
   padding: 24px;
   animation: mermaid-scale-in 0.25s ease-out;
+}
+
+.mermaid-fullscreen-content.mermaid-zoomable {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 90vw;
+  height: 85vh;
+  user-select: none;
+}
+
+.mermaid-zoom-wrapper {
+  transition: none;
+  will-change: transform;
+}
+
+.mermaid-zoom-wrapper svg {
+  max-width: none;
+  max-height: none;
+  height: auto !important;
+  shape-rendering: geometricPrecision;
+  text-rendering: optimizeLegibility;
 }
 
 @keyframes mermaid-scale-in {
@@ -2763,5 +2786,42 @@ body {
   height: auto !important;
   shape-rendering: geometricPrecision;
   text-rendering: optimizeLegibility;
+}
+
+/* Zoom controls */
+.mermaid-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background-color: rgba(40, 30, 55, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 2px 4px;
+  backdrop-filter: blur(8px);
+}
+
+.mermaid-zoom-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0 !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px !important;
+  font-weight: bold;
+  border: none !important;
+  background: transparent !important;
+}
+
+.mermaid-zoom-btn:hover {
+  background-color: var(--az-purple) !important;
+}
+
+.mermaid-zoom-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: 'SF Mono', monospace;
+  min-width: 42px;
+  text-align: center;
 }
 

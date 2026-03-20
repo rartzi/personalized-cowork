@@ -25,10 +25,6 @@ let mermaidCounter = 0;
 
 /**
  * Copy the rendered Mermaid diagram as a high-res PNG image to the clipboard.
- *
- * Mermaid with htmlLabels uses <foreignObject> in SVGs, which taints canvas
- * and makes toDataURL/toBlob throw SecurityError. So we use Electron's
- * offscreen BrowserWindow via IPC to render the SVG at high DPI and capture it.
  */
 async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
   const result = await (window as any).api.copySvgToClipboard(svgString, scale);
@@ -40,42 +36,32 @@ async function copySvgAsPng(svgString: string, scale = 3): Promise<void> {
 
 /**
  * Get the live SVG string from the DOM container.
- * This is more reliable than the string from mermaid.render() because the DOM
- * contains the fully-rendered content (dagre-wrapper nodes, foreignObject labels, etc.)
- * which may not be present in the initial render string.
  */
 function getLiveSvgFromContainer(container: HTMLElement): string | null {
   const svgEl = container.querySelector('svg');
   if (!svgEl) return null;
 
-  // Clone the SVG so we don't modify the live DOM
   const clone = svgEl.cloneNode(true) as SVGSVGElement;
-
-  // Ensure the SVG has explicit pixel dimensions (not %) for offscreen rendering
   const bbox = svgEl.getBBox();
   const width = Math.ceil(bbox.x + bbox.width + 20);
   const height = Math.ceil(bbox.y + bbox.height + 20);
 
-  // If the SVG has width="100%" or no explicit pixel width, set it
   const currentWidth = clone.getAttribute('width');
   if (!currentWidth || currentWidth.includes('%') || parseFloat(currentWidth) < 10) {
     clone.setAttribute('width', `${width}`);
     clone.setAttribute('height', `${height}`);
   }
 
-  // Ensure there's a viewBox if there isn't one
   if (!clone.getAttribute('viewBox')) {
     clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
   }
 
-  // Add xmlns if missing (needed for standalone SVG rendering)
   if (!clone.getAttribute('xmlns')) {
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   }
   if (!clone.getAttribute('xmlns:xlink')) {
     clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
   }
-  // Ensure xmlns:xhtml for foreignObject content
   if (!clone.getAttribute('xmlns:xhtml')) {
     clone.setAttribute('xmlns:fo', 'http://www.w3.org/1999/xhtml');
   }
@@ -83,14 +69,35 @@ function getLiveSvgFromContainer(container: HTMLElement): string | null {
   return clone.outerHTML;
 }
 
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 5;
+const ZOOM_STEP = 0.15;
+
 export default function MermaidBlock({ code }: { code: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const diagramRef = useRef<HTMLDivElement>(null);
+  const fullscreenContentRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [fullscreen, setFullscreen] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'done' | 'error'>('idle');
   const idRef = useRef(`mermaid-${Date.now()}-${mermaidCounter++}`);
+
+  // Zoom & pan state for fullscreen
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const isPanning = useRef(false);
+  const panStart = useRef({ x: 0, y: 0 });
+  const panOffset = useRef({ x: 0, y: 0 });
+
+  // Reset zoom/pan when entering fullscreen
+  useEffect(() => {
+    if (fullscreen) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      panOffset.current = { x: 0, y: 0 };
+    }
+  }, [fullscreen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -107,7 +114,6 @@ export default function MermaidBlock({ code }: { code: string }) {
           setError(err?.message || 'Failed to render diagram');
           setSvg('');
         }
-        // Mermaid leaves error elements in the DOM — clean up
         const errorEl = document.getElementById('d' + idRef.current);
         if (errorEl) errorEl.remove();
       }
@@ -127,14 +133,76 @@ export default function MermaidBlock({ code }: { code: string }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [fullscreen]);
 
+  // Mouse wheel zoom in fullscreen
+  useEffect(() => {
+    if (!fullscreen) return;
+    const el = fullscreenContentRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = -e.deltaY * 0.002;
+      setZoom(prev => {
+        const next = prev * (1 + delta * 3);
+        return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next));
+      });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [fullscreen]);
+
+  // Pan handlers
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    if (!fullscreen) return;
+    isPanning.current = true;
+    panStart.current = { x: e.clientX - panOffset.current.x, y: e.clientY - panOffset.current.y };
+    e.preventDefault();
+  }, [fullscreen]);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!isPanning.current) return;
+    const newX = e.clientX - panStart.current.x;
+    const newY = e.clientY - panStart.current.y;
+    panOffset.current = { x: newX, y: newY };
+    setPan({ x: newX, y: newY });
+  }, []);
+
+  const handleMouseUp = useCallback(() => {
+    isPanning.current = false;
+  }, []);
+
+  const handleZoomIn = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    setZoom(prev => Math.min(MAX_ZOOM, prev + ZOOM_STEP));
+  }, []);
+
+  const handleZoomOut = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    setZoom(prev => Math.max(MIN_ZOOM, prev - ZOOM_STEP));
+  }, []);
+
+  const handleZoomReset = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    panOffset.current = { x: 0, y: 0 };
+  }, []);
+
+  const handleZoomFit = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    // Reset to fit view
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    panOffset.current = { x: 0, y: 0 };
+  }, []);
+
   const handleCopyImage = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
     setCopyState('copying');
     try {
-      // Grab the live SVG from the DOM — much more reliable than the state string
-      // because the DOM has the fully-rendered content with dagre nodes
       const sourceContainer = diagramRef.current || containerRef.current;
-      let svgToExport = svg; // fallback to state
+      let svgToExport = svg;
 
       if (sourceContainer) {
         const liveSvg = getLiveSvgFromContainer(sourceContainer);
@@ -146,7 +214,7 @@ export default function MermaidBlock({ code }: { code: string }) {
         }
       }
 
-      await copySvgAsPng(svgToExport, 3); // 3x scale for crisp pasting
+      await copySvgAsPng(svgToExport, 3);
       setCopyState('done');
       setTimeout(() => setCopyState('idle'), 2000);
     } catch (err) {
@@ -177,6 +245,8 @@ export default function MermaidBlock({ code }: { code: string }) {
   if (!svg) {
     return <div className="mermaid-loading">Rendering diagram...</div>;
   }
+
+  const zoomPercent = Math.round(zoom * 100);
 
   return (
     <>
@@ -210,10 +280,17 @@ export default function MermaidBlock({ code }: { code: string }) {
         />
       </div>
 
-      {/* Fullscreen modal */}
+      {/* Fullscreen modal with zoom & pan */}
       {fullscreen && (
         <div className="mermaid-fullscreen-overlay" onClick={handleCloseFullscreen}>
           <div className="mermaid-fullscreen-toolbar">
+            {/* Zoom controls */}
+            <div className="mermaid-zoom-controls" onClick={(e) => e.stopPropagation()}>
+              <button className="mermaid-fullscreen-btn mermaid-zoom-btn" onClick={handleZoomOut} title="Zoom out (−)">−</button>
+              <span className="mermaid-zoom-label">{zoomPercent}%</span>
+              <button className="mermaid-fullscreen-btn mermaid-zoom-btn" onClick={handleZoomIn} title="Zoom in (+)">+</button>
+              <button className="mermaid-fullscreen-btn" onClick={handleZoomReset} title="Reset zoom">↺ Reset</button>
+            </div>
             <button
               className="mermaid-fullscreen-btn"
               onClick={handleCopyImage}
@@ -230,10 +307,24 @@ export default function MermaidBlock({ code }: { code: string }) {
             </button>
           </div>
           <div
-            className="mermaid-fullscreen-content"
+            className="mermaid-fullscreen-content mermaid-zoomable"
+            ref={fullscreenContentRef}
             onClick={(e) => e.stopPropagation()}
-            dangerouslySetInnerHTML={{ __html: svg }}
-          />
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            style={{ cursor: isPanning.current ? 'grabbing' : 'grab' }}
+          >
+            <div
+              className="mermaid-zoom-wrapper"
+              style={{
+                transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                transformOrigin: 'center center',
+              }}
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
+          </div>
         </div>
       )}
     </>
