@@ -208,7 +208,7 @@ declare global {
   interface Window {
     api: {
       chat: (messages: Message[]) => Promise<{ success: boolean; content?: string; error?: string }>;
-      chatStream: (messages: Message[], options?: { voiceMode?: boolean }) => void;
+      chatStream: (messages: Message[], options?: { voiceMode?: boolean; conversationId?: string }) => void;
       abortStream: () => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
@@ -1236,8 +1236,8 @@ function App() {
     isNearBottomRef.current = true;
 
     // Use streaming
-    window.api.chatStream(messagesToSend, voiceMode ? { voiceMode: true } : undefined);
-  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode]);
+    window.api.chatStream(messagesToSend, { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
+  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode, activeConversationId]);
 
   // Auto-send voice transcripts: when VoiceInput triggers onAutoSend,
   // set the input and flag, then this effect fires handleSubmit on the next render.
@@ -1945,7 +1945,7 @@ function App() {
                 setStreamingContent('');
                 setActiveTools([]);
                 isNearBottomRef.current = true;
-                window.api.chatStream([tutorialMessage], voiceMode ? { voiceMode: true } : undefined);
+                window.api.chatStream([tutorialMessage], { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
               }}
             >
               🚀 Start here

@@ -266,16 +266,37 @@ function loadLongTermMemory(): string {
 }
 
 /**
- * Load short-term memory from ~/.az-avatar/short-term-memory.md
- * Current session/task context that may change frequently.
+ * Get the short-term memory file path for a specific conversation.
+ * Per-conversation memory is stored as ~/.az-avatar/conversations/<id>-memory.md
  */
-function loadShortTermMemory(): string {
+function getConversationMemoryPath(conversationId: string): string {
+  return path.join(AZ_AVATAR_DIR, 'conversations', `${conversationId}-memory.md`);
+}
+
+/**
+ * Load short-term memory. If a conversationId is provided, loads per-conversation
+ * memory from ~/.az-avatar/conversations/<id>-memory.md.
+ * Falls back to the global ~/.az-avatar/short-term-memory.md if no per-conversation file exists.
+ */
+function loadShortTermMemory(conversationId?: string): string {
   try {
+    // Try per-conversation memory first
+    if (conversationId) {
+      const perConvPath = getConversationMemoryPath(conversationId);
+      if (fs.existsSync(perConvPath)) {
+        const content = fs.readFileSync(perConvPath, 'utf-8').trim();
+        if (content.length > 0) {
+          console.log('Loaded per-conversation memory from', perConvPath);
+          return content;
+        }
+      }
+    }
+    // Fall back to global short-term memory
     const memoryPath = path.join(AZ_AVATAR_DIR, 'short-term-memory.md');
     if (fs.existsSync(memoryPath)) {
       const content = fs.readFileSync(memoryPath, 'utf-8').trim();
       if (content.length > 0) {
-        console.log('Loaded short-term memory from', memoryPath);
+        console.log('Loaded global short-term memory from', memoryPath);
         return content;
       }
     }
@@ -677,6 +698,133 @@ function emergencyTrimConversation(messages: any[]): any[] {
 }
 
 
+// === Context distillation ===
+// Instead of emergency trimming (which loses all context), we distill the conversation
+// into a summary that gets saved to the conversation's short-term memory.
+
+/** Approximate chars-per-token ratio for Claude models */
+const CHARS_PER_TOKEN = 4;
+
+/** Context window size for the model (Claude Opus 4 = 200K tokens) */
+const MODEL_CONTEXT_WINDOW = 200000;
+
+/** Trigger distillation when context reaches this percentage of the window */
+const DISTILLATION_THRESHOLD = 0.80;
+
+/** Max chars before we trigger distillation (80% of 200K tokens × 4 chars/token) */
+const MAX_CONTEXT_CHARS = Math.floor(MODEL_CONTEXT_WINDOW * DISTILLATION_THRESHOLD * CHARS_PER_TOKEN);
+
+/**
+ * Estimate total character count for an array of messages (proxy for token count).
+ */
+function estimateTotalContextChars(messages: any[]): number {
+  let total = 0;
+  for (const msg of messages) {
+    total += estimateMessageSize(msg);
+  }
+  return total;
+}
+
+/**
+ * Distill a conversation: ask the LLM to summarize the conversation so far,
+ * then save the summary to the conversation's short-term memory file.
+ * Returns the summary text, or null if distillation failed.
+ */
+async function distillConversation(
+  conversationMessages: any[],
+  conversationId: string
+): Promise<string | null> {
+  if (!openai) return null;
+
+  try {
+    // Build a compact version of the conversation for the distillation request
+    const nonSystemMessages = conversationMessages.filter(m => m.role !== 'system');
+
+    // Create a text summary of all messages
+    const conversationText = nonSystemMessages.map(msg => {
+      const role = msg.role === 'assistant' ? 'Assistant' : msg.role === 'user' ? 'User' : 'Tool';
+      let content = '';
+      if (typeof msg.content === 'string') {
+        content = msg.content;
+      } else if (Array.isArray(msg.content)) {
+        content = msg.content
+          .filter((p: any) => p.type === 'text')
+          .map((p: any) => p.text)
+          .join('\n');
+      }
+      // Include tool calls summary
+      if (msg.tool_calls) {
+        const toolSummary = msg.tool_calls
+          .map((tc: any) => tc.function?.name || 'unknown')
+          .join(', ');
+        content += `\n[Called tools: ${toolSummary}]`;
+      }
+      // Truncate very long messages for the summary request
+      if (content.length > 2000) {
+        content = content.substring(0, 2000) + '... [truncated]';
+      }
+      return `${role}: ${content}`;
+    }).join('\n\n');
+
+    // Truncate the whole conversation text if it's too long for a summary request
+    const maxSummaryInput = 100000; // 100K chars should be plenty for summarization
+    const truncatedText = conversationText.length > maxSummaryInput
+      ? conversationText.substring(conversationText.length - maxSummaryInput)
+      : conversationText;
+
+    console.log(`Distilling conversation (${nonSystemMessages.length} messages, ~${(conversationText.length / 1024).toFixed(0)}KB)...`);
+
+    const response = await openai.chat.completions.create({
+      model: AZ_AVATAR_AI_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content: `You are a conversation summarizer. Given a conversation between a user and an AI assistant, produce a detailed summary that captures:
+1. What the user asked for and the overall goal
+2. Key decisions made and their rationale
+3. Important facts, file paths, code changes, and technical details discussed
+4. Current state of any in-progress work
+5. Any problems encountered and how they were resolved
+6. What still needs to be done (next steps)
+
+Be thorough but concise. Use bullet points. Include specific values (paths, names, numbers) — these are critical for continuity. The summary will be used as context for the AI to continue the conversation seamlessly.
+
+Format as Markdown with clear section headers.`
+        },
+        {
+          role: 'user',
+          content: `Please summarize this conversation:\n\n${truncatedText}`
+        }
+      ],
+      max_tokens: 4096,
+    });
+
+    const summary = response.choices[0]?.message?.content;
+    if (!summary) {
+      console.error('Distillation returned no content');
+      return null;
+    }
+
+    // Save the summary to the conversation's short-term memory
+    const memoryContent = `# Session Context (Auto-distilled)\n\n_This summary was auto-generated when the conversation context grew too large._\n_Distilled at: ${new Date().toISOString()}_\n\n${summary}`;
+
+    const memoryPath = getConversationMemoryPath(conversationId);
+    // Ensure conversations directory exists
+    const convDir = path.join(AZ_AVATAR_DIR, 'conversations');
+    if (!fs.existsSync(convDir)) {
+      fs.mkdirSync(convDir, { recursive: true });
+    }
+    fs.writeFileSync(memoryPath, memoryContent, 'utf-8');
+
+    console.log(`Distillation complete. Summary saved to ${memoryPath} (${summary.length} chars)`);
+    return summary;
+  } catch (error) {
+    console.error('Distillation failed:', error);
+    return null;
+  }
+}
+
+
 // Chat function using TrueFoundry gateway
 async function chat(messages: ChatMessage[]): Promise<{ success: boolean; content?: string; error?: string }> {
   if (!openai) return { success: false, error: 'AI Gateway not configured. Please complete setup first.' };
@@ -715,7 +863,7 @@ async function chatStreamWithTools(
   onError: (error: string) => void,
   onDone: () => void,
   abortSignal?: AbortSignal,
-  options?: { voiceMode?: boolean }
+  options?: { voiceMode?: boolean; conversationId?: string }
 ): Promise<void> {
   if (!openai || !toolDiscovery) {
     onError('AI Gateway not configured. Please complete setup first.');
@@ -725,6 +873,7 @@ async function chatStreamWithTools(
   try {
     // Set voice mode on local MCP server so it can show/hide the speak tool
     const voiceEnabled = options?.voiceMode ?? false;
+    const conversationId = options?.conversationId;
     getToolDiscovery().getLocalMcpServer().setVoiceMode(voiceEnabled);
 
     // Discover available tools
@@ -761,8 +910,8 @@ async function chatStreamWithTools(
       ? `\n<long_term_memory>\n${longTermMemory}\n</long_term_memory>`
       : '';
 
-    // 4. Load short-term memory
-    const shortTermMemory = loadShortTermMemory();
+    // 4. Load short-term memory (per-conversation if available)
+    const shortTermMemory = loadShortTermMemory(conversationId);
     const shortTermMemoryBlock = shortTermMemory
       ? `\n<short_term_memory>\n${shortTermMemory}\n</short_term_memory>`
       : '';
@@ -896,6 +1045,44 @@ Core rules:
         console.log('Agentic loop aborted by user before iteration');
         onDone();
         return;
+      }
+
+      // === Context distillation: if context is too large, distill instead of trimming ===
+      const contextChars = estimateTotalContextChars(conversationMessages);
+      if (contextChars > MAX_CONTEXT_CHARS && conversationId) {
+        console.log(`Context size (~${(contextChars / 1024).toFixed(0)}KB chars, ~${Math.floor(contextChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
+        onText('\n\n*[Context distillation in progress — summarizing conversation to stay within limits...]*\n\n');
+
+        const summary = await distillConversation(conversationMessages, conversationId);
+        if (summary) {
+          // Rebuild: keep only system message (which will reload with the new memory)
+          // and the most recent user message
+          const lastUserMsg = [...conversationMessages].reverse().find(m => m.role === 'user');
+
+          // Reload system prompt with the fresh distilled memory
+          const freshShortTermMemory = loadShortTermMemory(conversationId);
+          const freshShortTermMemoryBlock = freshShortTermMemory
+            ? `\n<short_term_memory>\n${freshShortTermMemory}\n</short_term_memory>`
+            : '';
+
+          // Rebuild system message (replace the short-term memory section)
+          const currentSystemContent = conversationMessages[0]?.content || '';
+          const updatedSystemContent = currentSystemContent.replace(
+            /<short_term_memory>[\s\S]*?<\/short_term_memory>/,
+            freshShortTermMemoryBlock.trim()
+          ) || currentSystemContent + freshShortTermMemoryBlock;
+
+          // Reset conversation messages
+          conversationMessages.length = 0;
+          conversationMessages.push({ role: 'system', content: updatedSystemContent });
+          if (lastUserMsg) {
+            conversationMessages.push(lastUserMsg);
+          }
+
+          console.log(`Distillation complete. Conversation reset to ${conversationMessages.length} messages.`);
+        } else {
+          console.warn('Distillation failed, falling back to emergency trim');
+        }
       }
 
       // Trim conversation to prevent context overflow
@@ -1521,7 +1708,7 @@ function setupIpcHandlers() {
   });
 
   // Handle streaming chat messages with tool support
-  ipcMain.on('chat-stream', async (event, messages: ChatMessage[], options?: { voiceMode?: boolean }) => {
+  ipcMain.on('chat-stream', async (event, messages: ChatMessage[], options?: { voiceMode?: boolean; conversationId?: string }) => {
     // Create a new AbortController for this stream session
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;

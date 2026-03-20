@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // Streaming chat
-  chatStream: (messages: ChatMessage[], options?: { voiceMode?: boolean }) => {
+  chatStream: (messages: ChatMessage[], options?: { voiceMode?: boolean; conversationId?: string }) => {
     ipcRenderer.send('chat-stream', messages, options);
   },
 
