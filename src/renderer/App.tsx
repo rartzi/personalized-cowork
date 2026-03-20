@@ -126,7 +126,7 @@ function detectLanguage(filePath?: string, title?: string): string {
 
 function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string, fileDataUrl?: string): EditorTab {
   const ext = filePath?.toLowerCase().split('.').pop() || '';
-  const defaultViewMode = (ext === 'md' || ext === 'markdown') ? 'preview' : 'edit';
+  const defaultViewMode = (ext === 'md' || ext === 'markdown' || ext === 'html' || ext === 'htm') ? 'preview' : 'edit';
   return { id: generateTabId(), title, content, viewMode: defaultViewMode, type, filePath, fileDataUrl };
 }
 
