@@ -274,13 +274,12 @@ function getConversationMemoryPath(conversationId: string): string {
 }
 
 /**
- * Load short-term memory. If a conversationId is provided, loads per-conversation
- * memory from ~/.az-avatar/conversations/<id>-memory.md.
- * Falls back to the global ~/.az-avatar/short-term-memory.md if no per-conversation file exists.
+ * Load short-term memory for a conversation.
+ * Per-conversation memory is stored at ~/.az-avatar/conversations/<id>-memory.md.
+ * No fallback to the global short-term-memory.md — each conversation is independent.
  */
 function loadShortTermMemory(conversationId?: string): string {
   try {
-    // Try per-conversation memory first
     if (conversationId) {
       const perConvPath = getConversationMemoryPath(conversationId);
       if (fs.existsSync(perConvPath)) {
@@ -289,15 +288,6 @@ function loadShortTermMemory(conversationId?: string): string {
           console.log('Loaded per-conversation memory from', perConvPath);
           return content;
         }
-      }
-    }
-    // Fall back to global short-term memory
-    const memoryPath = path.join(AZ_AVATAR_DIR, 'short-term-memory.md');
-    if (fs.existsSync(memoryPath)) {
-      const content = fs.readFileSync(memoryPath, 'utf-8').trim();
-      if (content.length > 0) {
-        console.log('Loaded global short-term memory from', memoryPath);
-        return content;
       }
     }
   } catch (error) {
@@ -473,6 +463,45 @@ function estimateMessageSize(msg: any): number {
   }
   return JSON.stringify(msg).length;
 }
+
+/**
+ * Select the most recent messages to send to the LLM (sliding window).
+ * Unlike trimConversationForLLM, this does NOT include system messages — those are added separately.
+ * - Takes the last `maxMessages` non-system messages
+ * - Ensures we don't orphan tool results (skips leading 'tool' messages)
+ * - Strips images from older messages to save tokens
+ */
+function selectRecentMessages(messages: any[], maxMessages: number): any[] {
+  if (messages.length <= maxMessages) {
+    return messages;
+  }
+
+  console.log(`Selecting last ${maxMessages} of ${messages.length} messages for LLM (sliding window)`);
+
+  let recent = messages.slice(-maxMessages);
+
+  // Don't start with orphaned tool results
+  while (recent.length > 0 && recent[0].role === 'tool') {
+    recent = recent.slice(1);
+  }
+
+  // Strip images from all but the last 6 messages
+  const imageKeepThreshold = recent.length - 6;
+  recent = recent.map((msg, idx) => {
+    if (idx < imageKeepThreshold && Array.isArray(msg.content)) {
+      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
+      if (filtered.length === 0) {
+        return { ...msg, content: '[image content removed to save context space]' };
+      }
+      return { ...msg, content: filtered };
+    }
+    return msg;
+  });
+
+  return recent;
+}
+
+
 
 /**
  * Trim conversation messages to fit within limits before sending to LLM.
@@ -910,11 +939,14 @@ async function chatStreamWithTools(
       ? `\n<long_term_memory>\n${longTermMemory}\n</long_term_memory>`
       : '';
 
-    // 4. Load short-term memory (per-conversation if available)
+    // 4. Load short-term memory (per-conversation)
     const shortTermMemory = loadShortTermMemory(conversationId);
+    const memoryFilePath = conversationId
+      ? getConversationMemoryPath(conversationId)
+      : path.join(AZ_AVATAR_DIR, 'short-term-memory.md');
     const shortTermMemoryBlock = shortTermMemory
-      ? `\n<short_term_memory>\n${shortTermMemory}\n</short_term_memory>`
-      : '';
+      ? `\n<short_term_memory file="${memoryFilePath}">\n${shortTermMemory}\n</short_term_memory>`
+      : `\n<short_term_memory file="${memoryFilePath}">\n(empty — write here to persist context across turns)\n</short_term_memory>`;
 
     // 5. Build dynamic context (tools, skills, voice mode)
     const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
@@ -982,14 +1014,21 @@ At startup, you load context from files in ~/.az-avatar/ in this strict order:
 2. This hardcoded system prompt — core operational rules (not editable by the user)
 3. system-prompt.md — user-editable instructions and personality customisation
 4. long-term-memory.md — persistent knowledge you maintain across sessions
-5. short-term-memory.md — current session/task context you maintain
+5. Per-conversation short-term memory — session context for this specific conversation
 6. Dynamic context — discovered tools, skills catalog, voice mode
-7. conversation-history.json — previous messages in the current conversation (as the message array)
+7. Last N messages from the conversation (recent window only — NOT the full history)
+
+Context window architecture:
+- Only the system prompt + memories + last few messages are sent to you on each turn.
+- The full conversation history is stored locally for the UI but NOT sent to you.
+- You MUST proactively save important context to short-term memory using write_file, because older messages will fall out of your window.
+- Short-term memory path for this conversation: ~/.az-avatar/conversations/<conversationId>-memory.md (the exact path is shown in the <short_term_memory> block below, or write to the path shown there).
+- When you need to preserve context (key decisions, file paths, progress, plans), write it to the per-conversation memory file immediately.
 
 Core rules:
 - Always read and respect settings.json and system-prompt.md content.
-- Use long-term-memory.md to store important facts, decisions, and knowledge that should persist across sessions. Update it proactively when you learn something important.
-- Use short-term-memory.md to track current tasks, in-progress work, and session context. Clear or update it as tasks complete.
+- Use long-term-memory.md (~/.az-avatar/long-term-memory.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations.
+- Use per-conversation short-term memory to track current tasks, in-progress work, and session context for THIS conversation. Update it proactively — especially before complex multi-step tasks.
 - Never fabricate tool results or parameter values.
 - When multiple independent tool calls are needed, execute them in parallel.
 - If a user provides a specific value for a parameter, use it exactly as given.`;
@@ -1017,10 +1056,14 @@ Core rules:
       ].filter(Boolean).join('\n'),
     };
 
-    // 7. Initialize conversation with system message + conversation history (from conversation-history.json)
+    // 7. Initialize conversation with system message + recent message window
+    // Only send the last MAX_MESSAGES_TO_LLM messages, not the entire history.
+    // The full history is stored locally for the UI; this is the "sliding window" for the LLM.
+    const allUserMessages = messages.map(toOpenAIMessage);
+    const recentMessages = selectRecentMessages(allUserMessages, MAX_MESSAGES_TO_LLM);
     const conversationMessages: any[] = [
       systemMessage,
-      ...messages.map(toOpenAIMessage)
+      ...recentMessages
     ];
 
     const toolDefinitions = tools.map(t => ({
@@ -1061,14 +1104,15 @@ Core rules:
 
           // Reload system prompt with the fresh distilled memory
           const freshShortTermMemory = loadShortTermMemory(conversationId);
+          const freshMemoryPath = getConversationMemoryPath(conversationId);
           const freshShortTermMemoryBlock = freshShortTermMemory
-            ? `\n<short_term_memory>\n${freshShortTermMemory}\n</short_term_memory>`
-            : '';
+            ? `\n<short_term_memory file="${freshMemoryPath}">\n${freshShortTermMemory}\n</short_term_memory>`
+            : `\n<short_term_memory file="${freshMemoryPath}">\n(empty — write here to persist context across turns)\n</short_term_memory>`;
 
           // Rebuild system message (replace the short-term memory section)
           const currentSystemContent = conversationMessages[0]?.content || '';
           const updatedSystemContent = currentSystemContent.replace(
-            /<short_term_memory>[\s\S]*?<\/short_term_memory>/,
+            /<short_term_memory[^>]*>[\s\S]*?<\/short_term_memory>/,
             freshShortTermMemoryBlock.trim()
           ) || currentSystemContent + freshShortTermMemoryBlock;
 
@@ -1085,8 +1129,8 @@ Core rules:
         }
       }
 
-      // Trim conversation to prevent context overflow
-      let trimmedMessages = trimConversationForLLM(conversationMessages);
+      // No trimming needed — we already selected only recent messages in the sliding window
+      let trimmedMessages = conversationMessages;
 
       // Sanitize all messages to prevent broken JSON serialization
       trimmedMessages = trimmedMessages.map(sanitizeMessage);
@@ -1149,11 +1193,14 @@ Core rules:
       const jsonError = validateMessagesJSON(trimmedMessages);
       if (jsonError) {
         console.error(`JSON validation failed before API call: ${jsonError}`);
-        console.log('Attempting emergency trim...');
-        trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+        console.log('Attempting minimal context recovery...');
+        // Keep only system message + last 10 messages
+        const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
+        const nonSys = trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10);
+        trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
         const retryError = validateMessagesJSON(trimmedMessages);
         if (retryError) {
-          console.error(`JSON validation still failing after emergency trim: ${retryError}`);
+          console.error(`JSON validation still failing after recovery: ${retryError}`);
           onError(`Request could not be serialized to JSON. Try starting a new chat. (${retryError})`);
           onDone();
           return;
@@ -1164,14 +1211,15 @@ Core rules:
       const payloadSize = estimatePayloadSize(trimmedMessages);
       console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
 
-      // Proactive size guard: if payload is too large, emergency trim before sending
-      // The TrueFoundry gateway / OpenAI has limits; payloads over ~200KB are risky
+      // Proactive size guard: if payload is still too large, reduce further
       const MAX_PAYLOAD_SIZE = 200 * 1024; // 200KB
       if (payloadSize > MAX_PAYLOAD_SIZE) {
-        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — proactive emergency trim`);
-        trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — reducing context`);
+        const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
+        const nonSys = trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10);
+        trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
         const newSize = estimatePayloadSize(trimmedMessages);
-        console.log(`After proactive trim: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+        console.log(`After reduction: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
       }
 
       // Make the API call with retry on JSON/request errors
@@ -1254,9 +1302,11 @@ Core rules:
         // Check if it's a JSON/size/request error that might be recoverable
         const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
         if (isRecoverable) {
-          console.log('Recoverable API error detected — attempting emergency trim and retry...');
-          // Emergency trim: keep much less context
-          trimmedMessages = emergencyTrimConversation(conversationMessages).map(sanitizeMessage);
+          console.log('Recoverable API error detected — reducing context and retrying...');
+          // Keep system messages + last 10 messages
+          const sysMsg = conversationMessages.filter((m: any) => m.role === 'system');
+          const nonSys = conversationMessages.filter((m: any) => m.role !== 'system').slice(-10);
+          trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
           const retryPayloadSize = estimatePayloadSize(trimmedMessages);
           console.log(`Retry payload: ~${(retryPayloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
           try {
