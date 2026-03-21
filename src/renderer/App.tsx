@@ -391,7 +391,25 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </>
       );
     }
-    // Inline HTML content: render via srcdoc
+    // Inline HTML content: check if it's just a single iframe tag pointing to a URL
+    // If so, use src directly (srcdoc creates a nested iframe which gets blocked)
+    const iframeSrcMatch = tab.content.trim().match(/^<iframe\s[^>]*src=["']([^"']+)["'][^>]*>/i);
+    if (iframeSrcMatch) {
+      return (
+        <>
+          <div className="editor-header">
+            <span className="editor-title-label">{tab.title}</span>
+          </div>
+          <iframe
+            className="editor-file-viewer"
+            src={iframeSrcMatch[1]}
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            title={tab.title}
+          />
+        </>
+      );
+    }
+    // Complex HTML content: render via srcdoc
     return (
       <>
         <div className="editor-header">
