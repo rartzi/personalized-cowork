@@ -119,7 +119,15 @@ function detectLanguage(filePath?: string, title?: string): string {
 
 function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string, fileDataUrl?: string): EditorTab {
   const ext = filePath?.toLowerCase().split('.').pop() || '';
-  const defaultViewMode = (ext === 'md' || ext === 'markdown' || ext === 'html' || ext === 'htm') ? 'preview' : 'edit';
+  // Default to preview for markdown/HTML files, or when content looks like markdown
+  const isMarkdownExt = ext === 'md' || ext === 'markdown' || ext === 'html' || ext === 'htm';
+  const looksLikeMarkdown = !filePath && content && (
+    /^#{1,6}\s/m.test(content) ||   // Markdown headings
+    /```mermaid/i.test(content) ||    // Mermaid diagrams
+    /```\w+\n/m.test(content) ||      // Fenced code blocks
+    /^\|.*\|$/m.test(content)         // Markdown tables
+  );
+  const defaultViewMode = (isMarkdownExt || looksLikeMarkdown) ? 'preview' : 'edit';
   return { id: generateTabId(), title, content, viewMode: defaultViewMode, type, filePath, fileDataUrl };
 }
 
