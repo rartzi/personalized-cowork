@@ -308,17 +308,17 @@ export default function MermaidBlock({ code }: { code: string }) {
           </div>
           <div
             className="mermaid-fullscreen-content mermaid-zoomable"
-            ref={fullscreenContentRef}
-            onClick={(e) => e.stopPropagation()}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
-            style={{ cursor: isPanning.current ? 'grabbing' : 'grab' }}
           >
             <div
               className="mermaid-zoom-wrapper"
+              ref={fullscreenContentRef}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={handleMouseDown}
+              onMouseMove={handleMouseMove}
+              onMouseUp={handleMouseUp}
+              onMouseLeave={handleMouseUp}
               style={{
+                cursor: isPanning.current ? 'grabbing' : 'grab',
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                 transformOrigin: 'center center',
               }}
