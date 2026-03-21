@@ -64,6 +64,7 @@ export class JupyterService extends EventEmitter {
   private wsConnections = new Map<string, WebSocket>();
   private starting = false;
   private jupyterPath = '/opt/homebrew/bin/jupyter';
+  private port = 0; // Will be assigned dynamically
 
   /** Returns true if the server is running and reachable. */
   get isRunning(): boolean {
@@ -89,12 +90,14 @@ export class JupyterService extends EventEmitter {
 
     this.starting = true;
     this.token = uuidv4().replace(/-/g, '');
+    // Pick a random port in the ephemeral range (49152–65535)
+    this.port = 49152 + Math.floor(Math.random() * 16383);
 
     return new Promise((resolve, reject) => {
       const proc = spawn(this.jupyterPath, [
         'server',
         '--no-browser',
-        '--port=0',                    // auto-pick port
+        `--port=${this.port}`,
         `--IdentityProvider.token=${this.token}`,
         '--ServerApp.disable_check_xsrf=True',
       ], {
@@ -119,10 +122,10 @@ export class JupyterService extends EventEmitter {
       let output = '';
       const onData = (chunk: Buffer) => {
         output += chunk.toString();
-        // Jupyter prints the URL to stderr, e.g. "http://localhost:8889/?token=..."
-        const match = output.match(/http:\/\/localhost:(\d+)\//);
-        if (match) {
-          this.baseUrl = `http://localhost:${match[1]}`;
+        // Jupyter prints a "running at" message when ready
+        const ready = output.includes('Jupyter Server') && output.includes('is running at');
+        if (ready && !this.baseUrl) {
+          this.baseUrl = `http://localhost:${this.port}`;
           this.starting = false;
           console.log(`[JupyterService] Server started at ${this.baseUrl}`);
           resolve(this.baseUrl);
