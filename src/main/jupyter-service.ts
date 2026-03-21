@@ -201,16 +201,38 @@ export class JupyterService extends EventEmitter {
   // Kernel specs
   // -------------------------------------------------------------------------
 
-  /** List available kernel specs (runtimes). */
+  /** List available kernel specs (runtimes), with retry for server startup race. */
   async listKernelSpecs(): Promise<KernelSpec[]> {
-    const res = await this.api('/api/kernelspecs');
-    if (!res.ok) throw new Error(`Failed to list kernel specs: ${res.statusText}`);
-    const data = await res.json() as { kernelspecs: Record<string, { spec: { display_name: string; language: string } }> };
-    return Object.entries(data.kernelspecs).map(([name, ks]) => ({
-      name,
-      displayName: ks.spec.display_name,
-      language: ks.spec.language,
-    }));
+    const maxRetries = 5;
+    const retryDelay = 500; // ms
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        console.log(`[JupyterService] listKernelSpecs attempt ${attempt}/${maxRetries} → ${this.baseUrl}/api/kernelspecs`);
+        const res = await this.api('/api/kernelspecs');
+        if (!res.ok) {
+          console.warn(`[JupyterService] listKernelSpecs HTTP ${res.status}: ${res.statusText}`);
+          if (attempt < maxRetries) { await this.delay(retryDelay); continue; }
+          throw new Error(`Failed to list kernel specs: ${res.status} ${res.statusText}`);
+        }
+        const data = await res.json() as { kernelspecs: Record<string, { spec: { display_name: string; language: string } }> };
+        const specs = Object.entries(data.kernelspecs).map(([name, ks]) => ({
+          name,
+          displayName: ks.spec.display_name,
+          language: ks.spec.language,
+        }));
+        console.log(`[JupyterService] Found ${specs.length} kernel specs:`, specs.map(s => s.name));
+        return specs;
+      } catch (err: any) {
+        console.warn(`[JupyterService] listKernelSpecs attempt ${attempt} failed:`, err.message);
+        if (attempt < maxRetries) { await this.delay(retryDelay); continue; }
+        throw err;
+      }
+    }
+    return []; // Should not reach here
+  }
+
+  private delay(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
   }
 
   // -------------------------------------------------------------------------

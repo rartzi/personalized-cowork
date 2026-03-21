@@ -168,24 +168,34 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     setConnecting(true);
     setStatusMsg('Starting Jupyter server...');
     try {
+      console.log('[Notebook] Calling jupyterEnsureServer...');
       const result = await api.jupyterEnsureServer();
+      console.log('[Notebook] ensureServer result:', JSON.stringify(result));
       if (result.success) {
         setServerRunning(true);
         setStatusMsg('Server started. Fetching kernels...');
+        // Brief pause to let the HTTP API become fully ready
+        await new Promise(r => setTimeout(r, 500));
+        console.log('[Notebook] Calling jupyterListKernelSpecs...');
         const specsResult = await api.jupyterListKernelSpecs();
-        if (specsResult.success && specsResult.specs.length > 0) {
+        console.log('[Notebook] kernelSpecs result:', JSON.stringify(specsResult));
+        if (specsResult.success && specsResult.specs && specsResult.specs.length > 0) {
           setKernelSpecs(specsResult.specs);
           const nbKernel = doc.metadata.kernelspec?.name || 'python3';
           const match = specsResult.specs.find((s: KernelSpec) => s.name === nbKernel);
+          console.log('[Notebook] Looking for kernel:', nbKernel, 'match:', match?.name);
           if (match) {
             await startKernel(match.name);
           } else {
             setStatusMsg(`Kernel "${nbKernel}" not found. Select one manually.`);
           }
         } else {
-          setStatusMsg('No kernel specs found. Check Jupyter installation.');
+          const errMsg = specsResult.error || 'No kernel specs returned';
+          console.warn('[Notebook] No kernel specs:', errMsg, specsResult);
+          setStatusMsg(`Kernel specs failed: ${errMsg}`);
         }
       } else {
+        console.error('[Notebook] Server failed:', result.error);
         setStatusMsg(`Server failed: ${result.error || 'unknown error'}`);
       }
     } catch (err: any) {
