@@ -763,6 +763,12 @@ function App() {
   });
   const [activeTabId, setActiveTabId] = useState(() => (window as any).__initialEditorTabId || '');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
+  // Horizontal resize state for editor panel
+  const [editorWidthPercent, setEditorWidthPercent] = useState(50);
+  const isResizingRef = useRef(false);
+  const mainContentRef = useRef<HTMLDivElement>(null);
+
+
 
   // Skills modal state
   const [showSkills, setShowSkills] = useState(false);
@@ -1622,6 +1628,38 @@ function App() {
     setActiveTabId(newTab.id);
   }, []);
 
+
+  // ─── Horizontal resize handlers ─────────────────────────────────────
+  const handleResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if (!isResizingRef.current || !mainContentRef.current) return;
+      const rect = mainContentRef.current.getBoundingClientRect();
+      const totalWidth = rect.width;
+      const mouseX = moveEvent.clientX - rect.left;
+      // Editor is on the right, so editor width = total - mouseX
+      const editorPx = totalWidth - mouseX;
+      const percent = Math.min(80, Math.max(20, (editorPx / totalWidth) * 100));
+      setEditorWidthPercent(percent);
+    };
+
+    const onMouseUp = () => {
+      isResizingRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }, []);
+
+
   // ─── Setup screen ─────────────────────────────────────────────────
   if (needsSetup === null) {
     // Still checking setup status — show a minimal loading state
@@ -2077,7 +2115,7 @@ function App() {
       )}
 
 
-      <div className={`main-content ${editorVisible ? 'split-view' : ''}`}>
+      <div className={`main-content ${editorVisible ? 'split-view' : ''}`} ref={mainContentRef}>
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
@@ -2127,7 +2165,13 @@ function App() {
         </div>
 
         {editorVisible && (
-          <div className="artifact-editor">
+          <div
+            className="resize-handle"
+            onMouseDown={handleResizeMouseDown}
+          />
+        )}
+        {editorVisible && (
+          <div className="artifact-editor" style={{ width: `${editorWidthPercent}%`, flex: 'none' }}>
             <div className="editor-toolbar">
               <TabBar
                 tabs={editorTabs}

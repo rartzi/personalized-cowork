@@ -135,7 +135,7 @@ body {
 }
 
 .split-view .chat-container {
-  border-right: 1px solid var(--border);
+  border-right: none;
 }
 
 /* Messages */
@@ -1455,6 +1455,46 @@ body {
   font-size: 11px;
   color: var(--az-gold);
 }
+
+/* Resize Handle (between chat and editor) */
+.resize-handle {
+  width: 8px;
+  cursor: col-resize;
+  background-color: var(--bg-tertiary);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  position: relative;
+  flex-shrink: 0;
+  z-index: 10;
+  transition: background-color 0.2s;
+}
+
+.resize-handle:hover,
+.resize-handle.dragging {
+  background-color: var(--az-purple);
+  border-color: var(--az-purple);
+}
+
+.resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px;
+  height: 32px;
+  background-color: var(--text-secondary);
+  border-radius: 2px;
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.resize-handle:hover::after,
+.resize-handle.dragging::after {
+  opacity: 1;
+  background-color: #fff;
+}
+
 
 /* Artifact Editor */
 .artifact-editor {
