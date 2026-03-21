@@ -73,6 +73,24 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   const [doc, setDoc] = useState<NotebookDocument>(() => parseNotebook(content));
   const [selectedCell, setSelectedCell] = useState<string>(doc.cells[0]?.id || '');
   const [dirty, setDirty] = useState(false);
+
+  // Re-parse when content prop changes (e.g. file read completes after initial mount)
+  const prevContentRef = useRef(content);
+  useEffect(() => {
+    if (content !== prevContentRef.current) {
+      prevContentRef.current = content;
+      try {
+        const newDoc = parseNotebook(content);
+        if (newDoc.cells.length > 0) {
+          setDoc(newDoc);
+          setSelectedCell(newDoc.cells[0]?.id || '');
+          setDirty(false);
+        }
+      } catch (e) {
+        console.error('[NotebookEditor] Failed to re-parse content:', e);
+      }
+    }
+  }, [content]);
   const [serverRunning, setServerRunning] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [kernelSpecs, setKernelSpecs] = useState<KernelSpec[]>([]);

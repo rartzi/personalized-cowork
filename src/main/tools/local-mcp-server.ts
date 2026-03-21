@@ -1142,17 +1142,14 @@ export class LocalMcpServer {
         fileDataUrl = `data:text/html;base64,${fileBuffer.toString('base64')}`;
       }
 
-      // For text files: if the LLM passed trivial/placeholder content, read from disk.
-      // This handles e.g. set_editor_content({content: "{}", filePath: "notebook.ipynb"})
-      if (!fileDataUrl) {
-        const isTrivial = !content || content.trim().length <= 2;
-        if (isTrivial) {
-          try {
-            resolvedContent = await fs.readFile(resolvedPath, 'utf-8');
-            console.log(`[setEditorContent] Content was trivial, read ${resolvedContent.length} chars from disk: ${resolvedPath}`);
-          } catch {
-            console.log(`[setEditorContent] File not readable, using provided content: ${resolvedPath}`);
-          }
+      // For text-based file tabs: always prefer reading from disk when filePath is provided.
+      // The LLM often passes trivial placeholders like "{}" for notebooks.
+      if (!fileDataUrl && resolvedPath) {
+        try {
+          resolvedContent = await fs.readFile(resolvedPath, 'utf-8');
+          console.log(`[setEditorContent] Read ${resolvedContent.length} chars from disk: ${resolvedPath}`);
+        } catch {
+          console.log(`[setEditorContent] File not readable, using provided content: ${resolvedPath}`);
         }
       }
     }
