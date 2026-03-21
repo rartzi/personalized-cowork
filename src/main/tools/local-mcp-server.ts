@@ -1114,7 +1114,7 @@ export class LocalMcpServer {
       throw new Error('No editor window available');
     }
 
-    // For file-backed tabs, resolve absolute path and read content if it's a text file
+    // For file-backed tabs, resolve absolute path
     let resolvedPath = filePath;
     if (filePath) {
       resolvedPath = filePath.startsWith('/') || filePath.startsWith('~')
@@ -1122,10 +1122,14 @@ export class LocalMcpServer {
         : path.resolve(filePath);
     }
 
-    // For binary files (PDFs, images), read as base64 and send inline
+    // Determine the actual content to send to the editor
+    let resolvedContent = content;
     let fileDataUrl: string | undefined;
+
     if (resolvedPath) {
       const ext = path.extname(resolvedPath).toLowerCase().slice(1);
+
+      // For binary files (PDFs, images), read as base64 data URL
       if (ext === 'pdf') {
         const fileBuffer = await fs.readFile(resolvedPath);
         fileDataUrl = `data:application/pdf;base64,${fileBuffer.toString('base64')}`;
@@ -1137,10 +1141,24 @@ export class LocalMcpServer {
         const fileBuffer = await fs.readFile(resolvedPath);
         fileDataUrl = `data:text/html;base64,${fileBuffer.toString('base64')}`;
       }
+
+      // For text files: if the LLM passed trivial/placeholder content, read from disk.
+      // This handles e.g. set_editor_content({content: "{}", filePath: "notebook.ipynb"})
+      if (!fileDataUrl) {
+        const isTrivial = !content || content.trim().length <= 2;
+        if (isTrivial) {
+          try {
+            resolvedContent = await fs.readFile(resolvedPath, 'utf-8');
+            console.log(`[setEditorContent] Content was trivial, read ${resolvedContent.length} chars from disk: ${resolvedPath}`);
+          } catch {
+            console.log(`[setEditorContent] File not readable, using provided content: ${resolvedPath}`);
+          }
+        }
+      }
     }
 
     const payload = {
-      content,
+      content: resolvedContent,
       title: title || (resolvedPath ? path.basename(resolvedPath) : 'Untitled'),
       tabIndex: tabIndex !== undefined ? tabIndex : undefined,
       filePath: resolvedPath,
@@ -1149,10 +1167,10 @@ export class LocalMcpServer {
     target.webContents.send('editor-set-content', payload);
     // Also notify main window to update its state if editor is popped out
     if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {
-      this.mainWindow.webContents.send('editor-external-content-updated', { content, title: title || 'Untitled' });
+      this.mainWindow.webContents.send('editor-external-content-updated', { content: resolvedContent, title: title || 'Untitled' });
     }
     const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
-    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
+    return `Editor content set (${resolvedContent.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
   }
 
   private async getEditorContent(): Promise<any> {
