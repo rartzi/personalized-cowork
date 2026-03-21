@@ -18,6 +18,15 @@ import {
 const execAsync = promisify(exec);
 
 /** Build exec options with a full PATH (macOS Electron inherits a minimal PATH when launched from Finder) */
+/** Expand ~ to home directory and resolve relative paths */
+function resolvePath(filePath: string): string {
+  if (filePath.startsWith('~')) {
+    return path.resolve(filePath.replace(/^~/, process.env.HOME || ''));
+  }
+  return path.resolve(filePath);
+}
+
+
 function shellOptions(cwd?: string): Record<string, unknown> {
   const fullPath = [
     '/usr/local/bin',
@@ -1030,7 +1039,8 @@ export class LocalMcpServer {
   // Tool implementations
   private async readFile(filePath: string): Promise<string> {
     try {
-      const content = await fs.readFile(filePath, 'utf-8');
+      const resolved = resolvePath(filePath);
+      const content = await fs.readFile(resolved, 'utf-8');
       return content;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -1040,10 +1050,11 @@ export class LocalMcpServer {
 
   private async writeFile(filePath: string, content: string): Promise<string> {
     try {
-      const dir = path.dirname(filePath);
+      const resolved = resolvePath(filePath);
+      const dir = path.dirname(resolved);
       await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(filePath, content, 'utf-8');
-      return `Successfully wrote ${content.length} characters to ${filePath}`;
+      await fs.writeFile(resolved, content, 'utf-8');
+      return `Successfully wrote ${content.length} characters to ${resolved}`;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Failed to write file: ${message}`);
@@ -1052,14 +1063,15 @@ export class LocalMcpServer {
 
   private async listDirectory(dirPath: string = '.'): Promise<any> {
     try {
-      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+      const resolved = resolvePath(dirPath);
+      const entries = await fs.readdir(resolved, { withFileTypes: true });
       const items = entries.map(entry => ({
         name: entry.name,
         type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : 'other',
-        path: path.join(dirPath, entry.name),
+        path: path.join(resolved, entry.name),
       }));
       return {
-        path: path.resolve(dirPath),
+        path: resolved,
         items,
         count: items.length,
       };
@@ -1092,9 +1104,10 @@ export class LocalMcpServer {
 
   private async getFileInfo(filePath: string): Promise<any> {
     try {
-      const stats = await fs.stat(filePath);
+      const resolved = resolvePath(filePath);
+      const stats = await fs.stat(resolved);
       return {
-        path: path.resolve(filePath),
+        path: resolved,
         size: stats.size,
         type: stats.isDirectory() ? 'directory' : stats.isFile() ? 'file' : 'other',
         created: stats.birthtime.toISOString(),
@@ -1115,12 +1128,7 @@ export class LocalMcpServer {
     }
 
     // For file-backed tabs, resolve absolute path
-    let resolvedPath = filePath;
-    if (filePath) {
-      resolvedPath = filePath.startsWith('/') || filePath.startsWith('~')
-        ? filePath.replace(/^~/, process.env.HOME || '')
-        : path.resolve(filePath);
-    }
+    let resolvedPath = filePath ? resolvePath(filePath) : undefined;
 
     // Determine the actual content to send to the editor
     let resolvedContent = content;
@@ -1221,6 +1229,7 @@ export class LocalMcpServer {
     if (!target) {
       throw new Error('No editor window available');
     }
+    const resolved = resolvePath(filePath);
 
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -1231,11 +1240,10 @@ export class LocalMcpServer {
       ipcMain.once('editor-content-response', async (_event, data: { content: string; title: string }) => {
         clearTimeout(timeout);
         try {
-          const dir = path.dirname(filePath);
+          const dir = path.dirname(resolved);
           await fs.mkdir(dir, { recursive: true });
-          await fs.writeFile(filePath, data.content, 'utf-8');
-          const resolvedPath = path.resolve(filePath);
-          resolve(`Successfully saved editor content to ${resolvedPath}\nTitle: ${data.title}\nSize: ${data.content.length} characters`);
+          await fs.writeFile(resolved, data.content, 'utf-8');
+          resolve(`Successfully saved editor content to ${resolved}\nTitle: ${data.title}\nSize: ${data.content.length} characters`);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Unknown error';
           reject(new Error(`Failed to save file: ${message}`));
@@ -1401,7 +1409,8 @@ export class LocalMcpServer {
   // Code editing operations
   private async searchInFile(filePath: string, pattern: string, caseSensitive?: boolean): Promise<any> {
     try {
-      const content = await fs.readFile(filePath, 'utf-8');
+      const resolved = resolvePath(filePath);
+      const content = await fs.readFile(resolved, 'utf-8');
       const lines = content.split('\n');
 
       const flags = caseSensitive ? 'g' : 'gi';
@@ -1421,7 +1430,7 @@ export class LocalMcpServer {
       });
 
       return {
-        path: path.resolve(filePath),
+        path: resolved,
         pattern,
         totalMatches: matches.length,
         matches,
@@ -1440,7 +1449,8 @@ export class LocalMcpServer {
     all?: boolean
   ): Promise<any> {
     try {
-      const content = await fs.readFile(filePath, 'utf-8');
+      const resolved = resolvePath(filePath);
+      const content = await fs.readFile(resolved, 'utf-8');
 
       let newContent: string;
       let count = 0;
@@ -1469,10 +1479,10 @@ export class LocalMcpServer {
         }
       }
 
-      await fs.writeFile(filePath, newContent, 'utf-8');
+      await fs.writeFile(resolved, newContent, 'utf-8');
 
       return {
-        path: path.resolve(filePath),
+        path: resolved,
         replacements: count,
         message: `Replaced ${count} occurrence(s)`,
       };
@@ -1484,7 +1494,8 @@ export class LocalMcpServer {
 
   private async insertAtLine(filePath: string, lineNumber: number, content: string): Promise<string> {
     try {
-      const fileContent = await fs.readFile(filePath, 'utf-8');
+      const resolved = resolvePath(filePath);
+      const fileContent = await fs.readFile(resolved, 'utf-8');
       const lines = fileContent.split('\n');
 
       if (lineNumber < 1 || lineNumber > lines.length + 1) {
@@ -1495,9 +1506,9 @@ export class LocalMcpServer {
       lines.splice(lineNumber - 1, 0, content);
 
       const newContent = lines.join('\n');
-      await fs.writeFile(filePath, newContent, 'utf-8');
+      await fs.writeFile(resolved, newContent, 'utf-8');
 
-      return `Successfully inserted content at line ${lineNumber} in ${path.resolve(filePath)}`;
+      return `Successfully inserted content at line ${lineNumber} in ${resolved}`;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Insert at line failed: ${message}`);
@@ -1506,7 +1517,8 @@ export class LocalMcpServer {
 
   private async deleteLines(filePath: string, startLine: number, endLine: number): Promise<string> {
     try {
-      const content = await fs.readFile(filePath, 'utf-8');
+      const resolved = resolvePath(filePath);
+      const content = await fs.readFile(resolved, 'utf-8');
       const lines = content.split('\n');
 
       if (startLine < 1 || endLine > lines.length || startLine > endLine) {
@@ -1518,9 +1530,9 @@ export class LocalMcpServer {
       lines.splice(startLine - 1, deleteCount);
 
       const newContent = lines.join('\n');
-      await fs.writeFile(filePath, newContent, 'utf-8');
+      await fs.writeFile(resolved, newContent, 'utf-8');
 
-      return `Successfully deleted lines ${startLine}-${endLine} (${deleteCount} lines) from ${path.resolve(filePath)}`;
+      return `Successfully deleted lines ${startLine}-${endLine} (${deleteCount} lines) from ${resolved}`;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
       throw new Error(`Delete lines failed: ${message}`);
