@@ -2644,6 +2644,17 @@ body {
   color: var(--text-primary);
 }
 
+.streaming-indicator {
+  display: inline-block;
+  animation: spin 1s linear infinite;
+  color: var(--accent-color, #e0712c);
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .conversation-item-date {
   font-size: 11px;
   color: var(--text-secondary);

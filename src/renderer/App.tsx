@@ -643,6 +643,8 @@ function App() {
   const [activeConversationId, setActiveConversationId] = useState<string>('');
   const [conversationList, setConversationList] = useState<ConversationMeta[]>([]);
   const [showConversationList, setShowConversationList] = useState(false);
+  // Tracks which conversations are actively streaming (for UI indicators)
+  const [streamingConversationIds, setStreamingConversationIds] = useState<Set<string>>(new Set());
 
   // Setup / first-run state
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null); // null = loading
@@ -702,6 +704,11 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamingContentRef = useRef('');
   const activeConversationIdRef = useRef('');
+  // Per-conversation streaming state (allows background streaming when user switches chats)
+  const streamingContentMapRef = useRef<Map<string, string>>(new Map());
+  const activeToolsMapRef = useRef<Map<string, ToolExecution[]>>(new Map());
+  const streamingConversationsRef = useRef<Set<string>>(new Set());
+  const messagesMapRef = useRef<Map<string, Message[]>>(new Map());
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
   const pendingActiveTabIdRef = useRef<string | null>(null);
@@ -778,9 +785,11 @@ function App() {
     }
   }, [messages, streamingContent]);
 
-  // Auto-save conversation whenever messages change
+  // Auto-save conversation whenever messages change, and keep messagesMapRef in sync
   useEffect(() => {
     if (messages.length > 0 && activeConversationId) {
+      // Keep the map in sync so background streaming has the latest messages
+      messagesMapRef.current.set(activeConversationId, messages);
       window.api.saveConversation({
         id: activeConversationId,
         messages,
@@ -791,56 +800,106 @@ function App() {
     }
   }, [messages, activeConversationId]);
 
-  // Handle streaming responses
+  // Handle streaming responses — routes chunks to the correct conversation
+  // even if the user is viewing a different conversation (background streaming)
   useEffect(() => {
     const unsubscribe = window.api.onStreamChunk((chunk: StreamChunk) => {
-      // Discard chunks from a different conversation (cross-contamination guard)
-      if (chunk.conversationId && chunk.conversationId !== activeConversationIdRef.current) {
-        return;
-      }
+      const chunkConvId = chunk.conversationId || activeConversationIdRef.current;
+      const isActiveConv = chunkConvId === activeConversationIdRef.current;
+
       if (chunk.type === 'text' && chunk.content) {
-        streamingContentRef.current += chunk.content;
-        setStreamingContent(streamingContentRef.current);
+        // Accumulate text in the per-conversation map
+        const prev = streamingContentMapRef.current.get(chunkConvId) || '';
+        streamingContentMapRef.current.set(chunkConvId, prev + chunk.content);
+        // Also update the legacy ref (used by active conversation)
+        if (isActiveConv) {
+          streamingContentRef.current = streamingContentMapRef.current.get(chunkConvId) || '';
+          setStreamingContent(streamingContentRef.current);
+        }
       } else if (chunk.type === 'tool_use' && chunk.tool) {
-        setActiveTools(prev => [...prev, {
+        const prevTools = activeToolsMapRef.current.get(chunkConvId) || [];
+        const newTool: ToolExecution = {
           id: chunk.tool!.id,
           name: chunk.tool!.name,
           input: chunk.tool!.input,
           status: 'executing'
-        }]);
+        };
+        activeToolsMapRef.current.set(chunkConvId, [...prevTools, newTool]);
+        if (isActiveConv) {
+          setActiveTools(activeToolsMapRef.current.get(chunkConvId) || []);
+        }
       } else if (chunk.type === 'tool_result' && chunk.tool_result) {
-        setActiveTools(prev => prev.map(t =>
+        const prevTools = activeToolsMapRef.current.get(chunkConvId) || [];
+        const updatedTools = prevTools.map(t =>
           t.id === chunk.tool_result!.tool_use_id
             ? {
                 ...t,
-                status: chunk.tool_result!.is_error ? 'failed' : 'completed',
+                status: (chunk.tool_result!.is_error ? 'failed' : 'completed') as ToolExecution['status'],
                 result: chunk.tool_result!.content,
                 error: chunk.tool_result!.is_error ? String(chunk.tool_result!.content) : undefined
               }
             : t
-        ));
-      } else if (chunk.type === 'error') {
-        setError(chunk.error || 'An error occurred');
-        setIsLoading(false);
-        streamingContentRef.current = '';
-        setStreamingContent('');
-        // Keep activeTools visible so user can see what failed
-        // Don't clear them here - they'll be cleared on next message
-      } else if (chunk.type === 'done') {
-        const finalContent = streamingContentRef.current;
-        if (finalContent) {
-          setMessages(prev => [
-            ...prev,
-            { role: 'assistant', content: finalContent }
-          ]);
+        );
+        activeToolsMapRef.current.set(chunkConvId, updatedTools);
+        if (isActiveConv) {
+          setActiveTools(updatedTools);
         }
-        streamingContentRef.current = '';
-        setStreamingContent('');
-        // Keep tools visible briefly, then clear after a delay
-        setTimeout(() => {
-          setActiveTools([]);
-        }, 2000);
-        setIsLoading(false);
+      } else if (chunk.type === 'error') {
+        streamingConversationsRef.current.delete(chunkConvId);
+        streamingContentMapRef.current.delete(chunkConvId);
+        activeToolsMapRef.current.delete(chunkConvId);
+        setStreamingConversationIds(prev => {
+          const next = new Set(prev);
+          next.delete(chunkConvId);
+          return next;
+        });
+        if (isActiveConv) {
+          setError(chunk.error || 'An error occurred');
+          setIsLoading(false);
+          streamingContentRef.current = '';
+          setStreamingContent('');
+        }
+      } else if (chunk.type === 'done') {
+        const finalContent = streamingContentMapRef.current.get(chunkConvId) || '';
+        // Clean up streaming state for this conversation
+        streamingConversationsRef.current.delete(chunkConvId);
+        streamingContentMapRef.current.delete(chunkConvId);
+        setStreamingConversationIds(prev => {
+          const next = new Set(prev);
+          next.delete(chunkConvId);
+          return next;
+        });
+
+        if (isActiveConv) {
+          // Active conversation — update UI state directly
+          if (finalContent) {
+            setMessages(prev => [
+              ...prev,
+              { role: 'assistant', content: finalContent }
+            ]);
+          }
+          streamingContentRef.current = '';
+          setStreamingContent('');
+          setTimeout(() => {
+            setActiveTools([]);
+            activeToolsMapRef.current.delete(chunkConvId);
+          }, 2000);
+          setIsLoading(false);
+        } else {
+          // Background conversation — append message to cached messages and save to disk
+          const cachedMessages = messagesMapRef.current.get(chunkConvId) || [];
+          if (finalContent) {
+            const updatedMessages = [...cachedMessages, { role: 'assistant' as const, content: finalContent }];
+            messagesMapRef.current.set(chunkConvId, updatedMessages);
+            // Persist to disk so it's there when user switches back
+            window.api.saveConversation({
+              id: chunkConvId,
+              messages: updatedMessages,
+              timestamp: new Date().toISOString(),
+            }).catch(err => console.error('Failed to save background conversation:', err));
+          }
+          activeToolsMapRef.current.delete(chunkConvId);
+        }
       }
     });
 
@@ -1166,6 +1225,16 @@ function App() {
     setStreamingContent('');
     setActiveTools([]); // Clear previous tool executions
 
+    // Register this conversation as actively streaming
+    const convId = activeConversationId || '';
+    if (convId) {
+      streamingConversationsRef.current.add(convId);
+      streamingContentMapRef.current.set(convId, '');
+      activeToolsMapRef.current.set(convId, []);
+      messagesMapRef.current.set(convId, newMessages);
+      setStreamingConversationIds(prev => new Set(prev).add(convId));
+    }
+
     // Trim messages sent to backend to prevent context overflow
     // Keep only the most recent messages; the backend will further trim for the LLM
     const MAX_MESSAGES_TO_SEND = 50;
@@ -1222,25 +1291,38 @@ function App() {
 
   const handleSwitchConversation = useCallback(async (id: string) => {
     try {
-      // Abort any in-flight stream to prevent cross-contamination
-      if (isLoading) {
-        window.api.abortStream();
-        setIsLoading(false);
+      // Before switching away, cache current conversation's messages for background streaming
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId && streamingConversationsRef.current.has(currentConvId)) {
+        // Stream is in-flight — do NOT abort. Cache current messages so background
+        // streaming can append the final assistant message when done.
+        messagesMapRef.current.set(currentConvId, [...(messagesMapRef.current.get(currentConvId) || messages)]);
       }
+
       const result = await window.api.switchConversation(id);
       if (result.success && result.data) {
         setActiveConversationId(id);
         setMessages(result.data.messages || []);
         setShowConversationList(false);
         setError(null);
-        setStreamingContent('');
-        streamingContentRef.current = '';
-        setActiveTools([]);
+
+        // Restore streaming state if the target conversation has a background stream
+        if (streamingConversationsRef.current.has(id)) {
+          streamingContentRef.current = streamingContentMapRef.current.get(id) || '';
+          setStreamingContent(streamingContentRef.current);
+          setActiveTools(activeToolsMapRef.current.get(id) || []);
+          setIsLoading(true);
+        } else {
+          streamingContentRef.current = '';
+          setStreamingContent('');
+          setActiveTools([]);
+          setIsLoading(false);
+        }
       }
     } catch (err) {
       console.error('Failed to switch conversation:', err);
     }
-  }, [isLoading]);
+  }, [messages]);
 
   const handleDeleteConversation = useCallback(async (id: string) => {
     try {
@@ -1861,7 +1943,10 @@ function App() {
                 className={`conversation-item${conv.id === activeConversationId ? ' active' : ''}`}
                 onClick={() => handleSwitchConversation(conv.id)}
               >
-                <div className="conversation-item-title">{conv.title}</div>
+                <div className="conversation-item-title">
+                  {streamingConversationIds.has(conv.id) && <span className="streaming-indicator" title="Streaming in progress">⟳ </span>}
+                  {conv.title}
+                </div>
                 <div className="conversation-item-date">
                   {new Date(conv.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                 </div>
