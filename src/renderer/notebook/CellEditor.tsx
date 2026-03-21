@@ -1,5 +1,6 @@
 /**
  * CellEditor.tsx — A single notebook cell with editable source and outputs.
+ * Markdown cells show rendered preview unless in edit mode (double-click to edit).
  */
 import React, { useCallback, useRef, useEffect } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -10,7 +11,9 @@ interface CellEditorProps {
   cell: NotebookCell;
   index: number;
   isSelected: boolean;
+  isEditing: boolean;
   onSelect: (id: string) => void;
+  onDoubleClick: (id: string) => void;
   onSourceChange: (id: string, source: string[]) => void;
   onRun: (id: string) => void;
   onDelete: (id: string) => void;
@@ -20,7 +23,7 @@ interface CellEditorProps {
 }
 
 const CellEditor: React.FC<CellEditorProps> = ({
-  cell, index, isSelected, onSelect, onSourceChange,
+  cell, index, isSelected, isEditing, onSelect, onDoubleClick, onSourceChange,
   onRun, onDelete, onMoveUp, onMoveDown, onTypeChange,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -32,6 +35,13 @@ const CellEditor: React.FC<CellEditorProps> = ({
   }, []);
 
   useEffect(() => { adjustHeight(); }, [source, adjustHeight]);
+
+  // Auto-focus textarea when entering edit mode
+  useEffect(() => {
+    if (isEditing && textareaRef.current) {
+      textareaRef.current.focus();
+    }
+  }, [isEditing]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const lines = e.target.value.split('\n').map((line, i, arr) =>
@@ -63,12 +73,17 @@ const CellEditor: React.FC<CellEditorProps> = ({
   }, [cell.id, onRun, onSourceChange]);
 
   const execLabel = cell.executing ? '*' : (cell.execution_count ?? ' ');
-  // Show markdown preview when: not selected, OR selected but rendered (double-click to edit)
-  const isMarkdownRendered = cell.cell_type === 'markdown' && !isSelected;
+
+  // Markdown cells: show rendered preview unless in edit mode (double-click)
+  // Code cells: always show textarea
+  const showMarkdownPreview = cell.cell_type === 'markdown' && !isEditing;
 
   return (
-    <div className={`nb-cell ${isSelected ? 'nb-cell-selected' : ''} nb-cell-${cell.cell_type}`}
-         onClick={() => onSelect(cell.id)}>
+    <div
+      className={`nb-cell ${isSelected ? 'nb-cell-selected' : ''} nb-cell-${cell.cell_type}`}
+      onClick={() => onSelect(cell.id)}
+      onDoubleClick={() => onDoubleClick(cell.id)}
+    >
       <div className="nb-cell-gutter">
         {cell.cell_type === 'code' && <span className="nb-exec-count">[{execLabel}]</span>}
         {cell.cell_type === 'markdown' && <span className="nb-cell-type-badge">MD</span>}
@@ -89,7 +104,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
             <button onClick={(e) => { e.stopPropagation(); onDelete(cell.id); }} title="Delete" className="nb-btn-danger">✕</button>
           </div>
         )}
-        {isMarkdownRendered ? (
+        {showMarkdownPreview ? (
           <div className="nb-markdown-preview">
             <ReactMarkdown>{source || '*empty markdown cell*'}</ReactMarkdown>
           </div>

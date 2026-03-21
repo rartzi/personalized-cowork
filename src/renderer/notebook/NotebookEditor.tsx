@@ -72,6 +72,7 @@ function convertOutput(output: CellOutputEvent['output'], execCount: number): an
 const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) => {
   const [doc, setDoc] = useState<NotebookDocument>(() => parseNotebook(content));
   const [selectedCell, setSelectedCell] = useState<string>(doc.cells[0]?.id || '');
+  const [editingCell, setEditingCell] = useState<string>('');
   const [dirty, setDirty] = useState(false);
 
   // Re-parse when content prop changes (e.g. file read completes after initial mount)
@@ -242,6 +243,23 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   }, []);
 
   // Cell Operations
+  // Select a cell (single click) — exits edit mode for markdown cells
+  const handleSelectCell = useCallback((cellId: string) => {
+    setSelectedCell(cellId);
+    // Don't exit edit mode if clicking the same cell that's already being edited
+    if (cellId !== editingCell) {
+      setEditingCell('');
+    }
+  }, [editingCell]);
+
+  // Double-click enters edit mode for markdown cells
+  const handleDoubleClick = useCallback((cellId: string) => {
+    const cell = docRef.current.cells.find(c => c.id === cellId);
+    if (cell?.cell_type === 'markdown') {
+      setEditingCell(cellId);
+    }
+  }, []);
+
   const updateCellSource = useCallback((cellId: string, source: string[]) => {
     setDoc(prev => ({ ...prev, cells: prev.cells.map(c => c.id === cellId ? { ...c, source } : c) }));
     setDirty(true);
@@ -263,15 +281,9 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       return;
     }
 
-    // Markdown/raw cells: mark as rendered and advance to next cell
+    // Markdown/raw cells: exit edit mode, render, and advance to next cell
     if (cell.cell_type !== 'code') {
-      // Toggle markdown rendering metadata (rendered state)
-      setDoc(prev => ({
-        ...prev,
-        cells: prev.cells.map(c =>
-          c.id === cellId ? { ...c, metadata: { ...c.metadata, rendered: true } } : c
-        ),
-      }));
+      setEditingCell('');
       advanceToNextCell(cellId);
       return;
     }
@@ -392,8 +404,11 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       )}
       <div className="nb-cells">
         {doc.cells.map((cell, index) => (
-          <CellEditor key={cell.id} cell={cell} index={index} isSelected={cell.id === selectedCell}
-            onSelect={setSelectedCell} onSourceChange={updateCellSource} onRun={runCell}
+          <CellEditor key={cell.id} cell={cell} index={index}
+            isSelected={cell.id === selectedCell}
+            isEditing={cell.cell_type === 'code' || cell.id === editingCell}
+            onSelect={handleSelectCell} onDoubleClick={handleDoubleClick}
+            onSourceChange={updateCellSource} onRun={runCell}
             onDelete={deleteCell} onMoveUp={(id) => moveCell(id, 'up')}
             onMoveDown={(id) => moveCell(id, 'down')} onTypeChange={changeCellType}
           />
