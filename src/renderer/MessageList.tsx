@@ -1,7 +1,9 @@
 import React, { useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
+import rehypeKatex from 'rehype-katex';
 import MermaidBlock from './MermaidBlock';
 
 // Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
@@ -166,7 +168,7 @@ const MessageList = React.memo(function MessageList({
                 ))}
               </div>
             )}
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
               {message.content}
             </ReactMarkdown>
             {/* A2A inline reply */}
@@ -195,7 +197,7 @@ const MessageList = React.memo(function MessageList({
         <div className="message assistant">
           <span className="message-role">{avatarName}</span>
           <div className="message-content">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
               {streamingContent}
             </ReactMarkdown>
             <span className="streaming-indicator" />

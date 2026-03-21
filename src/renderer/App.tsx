@@ -3,7 +3,9 @@ import PdfViewer from './PdfViewer';
 import NotebookEditor from './notebook/NotebookEditor';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
+import rehypeKatex from 'rehype-katex';
 import Prism from 'prismjs';
 import 'prismjs/themes/prism-tomorrow.css';
 // Prism language support — order matters! markup + markup-templating must come before php
@@ -538,7 +540,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
       ) : (
         <div className="editor-preview">
           {tab.content ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
+            <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
               {tab.content}
             </ReactMarkdown>
           ) : (

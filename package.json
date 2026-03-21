@@ -32,6 +32,7 @@
     "electron-updater": "^6.8.3",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.1",
+    "katex": "^0.16.40",
     "mermaid": "^11.13.0",
     "openai": "^6.25.0",
     "pdfjs-dist": "^4.4.168",
@@ -39,8 +40,10 @@
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "uuid": "^13.0.0",
     "ws": "^8.19.0",
     "yaml": "^2.8.2"
