@@ -1,8 +1,8 @@
 # AZ-Avatar
 
-**Your personal AI agent. Owned by you, not your company.**
+**Your personal AI agent. Owned by you.**
 
-AZ-Avatar is a local-first AI assistant built as an Electron desktop app. It connects to Claude (Anthropic) and gives you a personal agent with persistent memory, extensible skills, and deep integration with your desktop tools — all running on your machine.
+AZ-Avatar is a local-first AI assistant built as an Electron desktop app. It connects to Claude (Anthropic) via an AI Gateway and gives you a personal agent with persistent memory, extensible skills, and deep integration with your desktop tools — all running on your machine.
 
 > *"Chat is work. And the agent is yours."*
 
@@ -17,87 +17,65 @@ The company operates as a unified AI-native organization where all work — acro
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │                         THE ENTERPRISE                          │
-│                    (Agentic AI System)                          │
 │                                                                 │
 │   ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐          │
 │   │ Finance │  │   HR    │  │  Legal  │  │   Eng   │  ...     │
 │   │  Agent  │  │  Agent  │  │  Agent  │  │  Agent  │          │
 │   └────┬────┘  └────┬────┘  └────┬────┘  └────┬────┘          │
-│        └────────────┴────────────┴────────────┘                │
-│                          │                                      │
-│                    ┌─────┴─────┐                                │
-│                    │    AI     │                                │
-│                    │  Gateway  │                                │
-│                    └─────┬─────┘                                │
-└──────────────────────────┼──────────────────────────────────────┘
-                           │
-                    ┌──────┴──────┐
-                    │  AZ-Avatar  │
-                    │  (Human UI) │
-                    └──────┬──────┘
-                           │
-                      ┌────┴────┐
-                      │  Human  │
-                      │ Worker  │
-                      └─────────┘
+│        └────────────┴─────┬──────┴────────────┘                │
+│                     ┌─────┴─────┐                               │
+│                     │    A2A    │  (Agent-to-Agent Protocol)    │
+│                     └─────┬─────┘                               │
+└───────────────────────────┼─────────────────────────────────────┘
+                            │
+                     ┌──────┴──────┐
+                     │  AZ-Avatar  │
+                     │  (Your AI)  │
+                     └──────┬──────┘
+                            │
+                       ┌────┴────┐
+                       │  Human  │
+                       │ Worker  │
+                       └─────────┘
 ```
 
 ### Core Principles
 
 - **Chat is work** — every task, request, query, or collaboration happens through conversation
 - **The AI understands intent**, routes to the right agents, executes actions, and returns results as interactive artifacts
-- **Two UI elements**: the Chat Stream (conversation) and the Artifact Canvas (interactive work products)
+- **Two UI elements**: the Chat Stream (conversation) and the Artifact Editor (interactive work products)
 - **Transparent orchestration** — you see which agents are involved and what they're doing
-
-### What It Looks Like
-
-```
-User: "I need to onboard a new engineer starting Monday"
-
-Enterprise:
-  ● HR Agent: Creating employee record...
-  ✓ HR Agent: Employee record created (ID: EMP-2847)
-  ● IT Agent: Provisioning accounts...
-  ✓ IT Agent: Email, Slack, GitHub access ready
-  ● Facilities Agent: Assigning workspace...
-  ✓ Facilities Agent: Desk B-247 assigned
-
-  [Artifact: Onboarding Checklist]
-  [Artifact: First Week Schedule]
-  [Artifact: Team Introduction Email Draft]
-
-Would you like me to send the welcome email?
-```
-
----
-
-## Why AZ-Avatar?
-
-Most enterprise AI assistants are corporate tools. If you teach them your know-how, you become replaceable. AZ-Avatar flips that:
-
-- **You own your agent** — it runs locally, your data stays on your machine
-- **You own your memory** — conversations, decisions, and knowledge persist across sessions
-- **You own your skills** — the more you teach your avatar, the more valuable *you* become
-- **Your avatar is your representation** in the agentic world
+- **You own your agent** — it runs locally, your data stays on your machine, your skills make *you* more valuable
 
 ---
 
 ## Features
 
 ### 💬 AI Chat
-- Powered by Claude (Anthropic) with streaming responses
-- Persistent conversation history
-- Long-term and short-term memory that the AI maintains proactively
+- Powered by Claude (Anthropic) via AI Gateway with streaming responses
+- Persistent conversation history stored locally
+- Two-tier memory system (long-term + per-conversation distilled memory)
 
-### 📁 File System
-- Read, write, search, and modify files
-- Git operations (status, diff, commit, branch, checkout)
-- Line-level editing (insert, delete, replace, search)
+### 🧠 Memory System
+- **Long-term memory** — indexed knowledge base that persists across all sessions (`~/.az-avatar/long-term-memory/`)
+  - `long-term-memory.md` — index file, always loaded into context
+  - Topic files — loaded on demand via `read_file`
+- **Per-conversation distilled memory** — each conversation gets its own `<id>-distilled.md` file
+  - AI proactively saves key decisions, progress, and context
+  - Loaded automatically when conversation resumes
+- **Sliding window** — only last 40 messages sent to LLM (configurable via `CONTEXT_WINDOW_MESSAGES`)
+- **Full history preserved** — all messages stored locally in `<id>-history.json` for the UI
+
+### 📁 File & Code Tools
+- Read, write, search, and modify files with line-level precision
+- Execute shell commands
+- Full git operations (status, diff, add, commit, log, branch, checkout)
 
 ### 📄 Document Creation
-- **Word** (.docx) — headings, tables, lists, styled text, review comments
+- **Word** (.docx) — headings, tables, lists, styled text, images, review comments
 - **Excel** (.xlsx) — multi-sheet, formulas, formatting, auto-filters, cell comments
-- PDF and PowerPoint support via built-in skills
+- **PDF** — read, merge, split, watermark, encrypt, OCR (via skill)
+- **PowerPoint** (.pptx) — create and edit presentations (via skill)
 
 ### 📧 Outlook Integration
 - Read inbox, search emails
@@ -105,29 +83,34 @@ Most enterprise AI assistants are corporate tools. If you teach them your know-h
 - Create calendar events
 - Authenticated via Microsoft Graph API (device code flow)
 
-### 🌐 Web Access
-- Fetch and read web pages
-- Extract content from URLs
-
 ### 🗣️ Voice Mode
-- Text-to-speech narration
-- Useful for demos and presentations
+- Speech-to-text input (local Whisper model)
+- Text-to-speech output for responses
+- Conversational mode for hands-free operation
 
 ### 📝 Artifact Editor
-- Built-in editor panel for reviewing/editing content
-- Multi-tab support
-- Save directly to files
+- Built-in multi-tab editor panel
+- Renders HTML, Markdown, Mermaid diagrams, code, PNG, SVG, and PDF
+- Markdown and HTML files open in preview mode by default
+- Save directly to files from the editor
 
-### 🧠 Memory System
-- **Long-term memory** (`~/.az-avatar/long-term-memory.md`) — persists across sessions
-- **Short-term memory** (`~/.az-avatar/short-term-memory.md`) — current task context
-- **System prompt** (`~/.az-avatar/system-prompt.md`) — user-editable personality & instructions
+### 🤖 Agent-to-Agent (A2A) Communication
+- Implements [Google's A2A Protocol](https://github.com/google/A2A) for inter-agent collaboration
+- **A2A Server** — publishes an Agent Card at `/.well-known/agent.json` on port 7860
+- **A2A Client** — discovers agents by port scanning, sends messages, polls task status
+- **4 tools**: `a2a_discover_agents`, `a2a_get_agent_card`, `a2a_send_message`, `a2a_get_task`
+- Incoming messages displayed as styled chat bubbles with reply capability
+- JSON-RPC 2.0 over HTTP with task lifecycle (submitted → working → completed)
 
 ### 🛠️ Skills System
 - Reusable instruction sets that guide AI behavior for specific tasks
-- **Built-in skills**: document creation, MCP builder, tutorials
-- **Personal skills**: create your own in `~/.az-avatar/skills/personal/`
-- Skills are Markdown files — easy to read, write, and share
+- **Built-in skills**: docx, xlsx, pdf, pptx, mcp-builder, skill-creator, tutorial
+- **Personal skills**: create your own — just ask *"Create a skill for [whatever you need]"*
+- Skills are Markdown files with YAML frontmatter — easy to read, write, and share
+- Auto-triggered based on skill descriptions matching user intent
+
+### 🌐 Web Access
+- Fetch and read web pages via MCP fetch tool
 
 ---
 
@@ -136,31 +119,71 @@ Most enterprise AI assistants are corporate tools. If you teach them your know-h
 ```
 az-avatar/
 ├── src/
-│   ├── main/              # Electron main process
-│   │   ├── index.ts       # App entry, IPC handlers, system prompt
-│   │   ├── preload.ts     # Context bridge
-│   │   └── tools/         # Tool implementations
-│   │       ├── local-tools.ts       # File, git, editor, doc tools
+│   ├── main/                    # Electron main process
+│   │   ├── index.ts             # App entry, IPC handlers, system prompt, agentic loop
+│   │   ├── config.ts            # App configuration
+│   │   ├── preload.ts           # Context bridge (main ↔ renderer)
+│   │   ├── whisper-service.ts   # Local speech-to-text
+│   │   └── tools/
+│   │       ├── local-tools.ts       # File, git, editor, doc, screenshot tools
+│   │       ├── local-mcp-server.ts  # MCP protocol wrapper for local tools
+│   │       ├── discovery.ts         # Tool discovery (local + remote MCP)
 │   │       ├── outlook-tools.ts     # Microsoft Graph integration
 │   │       ├── outlook-auth.ts      # MSAL device code auth
 │   │       ├── skills-manager.ts    # Skill discovery & management
-│   │       └── docx-tools.ts       # Word document operations
-│   ├── renderer/          # React frontend
-│   │   ├── App.tsx        # Main chat UI + artifact editor
-│   │   └── App.css        # Styling
-│   └── shared/            # Shared types
-├── skills/                # Built-in skills (shipped with app)
-│   └── tutorial/          # Interactive onboarding tutorial
-├── docs/
-│   └── SPEC.md            # Full product specification
-├── .github/workflows/     # CI/CD (self-hosted runner)
-└── ~/.az-avatar/          # User data directory
-    ├── settings.json
-    ├── system-prompt.md
-    ├── long-term-memory.md
-    ├── short-term-memory.md
-    ├── conversation-history.json
-    └── skills/personal/   # User-created skills
+│   │       ├── a2a-server.ts        # A2A protocol server
+│   │       ├── a2a-client.ts        # A2A protocol client + tools
+│   │       └── a2a-types.ts         # A2A type definitions
+│   ├── renderer/                # React frontend
+│   │   ├── App.tsx              # Main chat UI + artifact editor
+│   │   ├── App.css              # Styling
+│   │   ├── MermaidBlock.tsx     # Mermaid diagram renderer
+│   │   ├── PdfViewer.tsx        # PDF viewer component
+│   │   ├── VoiceInput.tsx       # Voice input component
+│   │   └── main.tsx             # Renderer entry point
+│   └── shared/
+│       └── tool-types.ts        # Shared type definitions
+├── skills/                      # Built-in skills (shipped with app)
+│   ├── az-avatar-tutorial/      # Interactive onboarding
+│   ├── docx/                    # Word document skill
+│   ├── xlsx/                    # Excel spreadsheet skill
+│   ├── pdf/                     # PDF manipulation skill
+│   ├── pptx/                    # PowerPoint skill
+│   ├── mcp-builder/             # MCP server creation guide
+│   └── skill-creator/           # Skill authoring guide
+└── ~/.az-avatar/                # User data directory
+    ├── settings.json            # User identity & AI Gateway config
+    ├── system-prompt.md         # User-editable instructions & personality
+    ├── long-term-memory/        # Persistent knowledge base
+    │   ├── long-term-memory.md  # Index (always loaded)
+    │   └── *.md                 # Topic files (loaded on demand)
+    ├── conversations/           # Per-conversation data
+    │   ├── *-history.json       # Full message history (for UI)
+    │   └── *-distilled.md       # AI-maintained context notes
+    ├── skills/personal/         # User-created skills
+    └── models/                  # Local ML models (Whisper)
+```
+
+### System Prompt Layers
+
+The AI's context is assembled from multiple sources in this order:
+
+```
+┌─────────────────────────────────┐
+│ 1. settings.json                │  Identity, preferences
+├─────────────────────────────────┤
+│ 2. Hardcoded system prompt      │  Core rules, tool docs
+├─────────────────────────────────┤
+│ 3. system-prompt.md             │  User personality & guidelines
+├─────────────────────────────────┤
+│ 4. long-term-memory.md (index)  │  Cross-session knowledge
+├─────────────────────────────────┤
+│ 5. *-distilled.md               │  Per-conversation context
+├─────────────────────────────────┤
+│ 6. Skills catalog + active skill│  Dynamic capabilities
+├─────────────────────────────────┤
+│ 7. Last 40 messages             │  Recent conversation window
+└─────────────────────────────────┘
 ```
 
 ### Tech Stack
@@ -169,12 +192,14 @@ az-avatar/
 |-------|------------|
 | Framework | Electron |
 | Frontend | React + TypeScript |
-| AI | Claude (Anthropic SDK) |
+| AI | Claude (Anthropic) via AI Gateway |
 | Auth | MSAL (@azure/msal-node) |
 | Email | Microsoft Graph API |
-| Docs | docx, exceljs |
-| Build | electron-builder |
-| Auto-update | electron-updater |
+| Documents | docx, exceljs, pdfjs, pptxgenjs |
+| Voice | OpenAI Whisper (local), Web Speech API |
+| Agent Comms | Google A2A Protocol (JSON-RPC 2.0) |
+| Build | Vite + electron-builder |
+| Auto-update | electron-updater (GitHub Releases) |
 
 ---
 
@@ -182,7 +207,7 @@ az-avatar/
 
 ### Prerequisites
 - Node.js 18+
-- Anthropic API key
+- AI Gateway API key (or direct Anthropic API key)
 
 ### Install & Run
 
@@ -193,6 +218,31 @@ npm install
 npm start
 ```
 
+### Configuration
+
+Copy `settings.example.json` to `~/.az-avatar/settings.json` and fill in your values:
+
+```json
+{
+  "user": { "name": "Your Name", "id": "your-id" },
+  "avatar": { "name": "George" },
+  "role": "Your Role",
+  "organisation": "Your Organisation",
+  "AI Gateway": {
+    "AI Gateway URL": "https://your-ai-gateway-url",
+    "AI Gateway Key": "your-api-key",
+    "AI Model": "anthropic/claude-sonnet-4-20250514"
+  },
+  "a2a": { "port": 7860 }
+}
+```
+
+### First Launch
+
+1. Open AZ-Avatar
+2. Click **"Start here"** for an interactive tutorial
+3. Start chatting — your avatar learns and remembers
+
 ### Build for Distribution
 
 ```bash
@@ -200,61 +250,26 @@ npm run build
 npx electron-builder --mac --publish never
 ```
 
-Output: `release/AZ-Avatar-{version}-arm64.dmg`
-
-### First Launch
-
-1. Open AZ-Avatar
-2. Enter your Anthropic API key when prompted
-3. Click **"Start here"** for an interactive tutorial
-4. Start chatting — your avatar learns and remembers
-
 ---
 
-## Configuration
+## User Data
 
 All user data lives in `~/.az-avatar/`:
 
-| File | Purpose | Editable? |
-|------|---------|-----------|
-| `settings.json` | User identity, preferences | By app only |
-| `system-prompt.md` | Custom instructions, personality | ✅ By user |
-| `long-term-memory.md` | Persistent knowledge across sessions | ✅ By AI + user |
-| `short-term-memory.md` | Current task context | ✅ By AI + user |
-| `conversation-history.json` | Chat history | By app only |
-
----
-
-## Skills
-
-### Built-in Skills
-| Skill | Description |
-|-------|-------------|
-| `az-avatar-tutorial` | Interactive onboarding tutorial |
-| `safe-document-creation` | Guidelines for reliable doc generation |
-| `architecture-solution-blueprint-review` | Architecture review framework |
-| `goals-definition` | Annual goals alignment tool |
-
-### Creating Your Own Skill
-
-Just ask: *"Create a skill for [whatever you need]"*
-
-Your avatar will interview you, draft a SKILL.md, show it in the editor for review, and save it. Skills are instantly available after creation.
-
----
-
-## Auto-Update
-
-AZ-Avatar checks GitHub Releases on startup. When a new version is found, it downloads and installs automatically.
-
-Current release: [v0.1.0](https://github.com/kcvm063_azu/az-avatar/releases/tag/v0.1.0)
+| File/Directory | Purpose | Who edits it |
+|---|---|---|
+| `settings.json` | Identity, API keys, config | App / user manually |
+| `system-prompt.md` | Custom instructions, personality | ✅ User |
+| `long-term-memory/` | Persistent knowledge base | ✅ AI + user |
+| `conversations/` | Chat history + distilled memory | App + AI |
+| `skills/personal/` | User-created skills | ✅ AI + user |
+| `models/` | Local ML models (Whisper) | App (auto-download) |
 
 ---
 
 ## License
 
 Private — AstraZeneca internal use.
-
 
 ---
 
