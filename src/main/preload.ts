@@ -245,4 +245,73 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('a2a-send-new', url, message);
   },
 
+  // -------------------------------------------------------------------------
+  // Jupyter notebook execution
+  // -------------------------------------------------------------------------
+
+  jupyterEnsureServer: (): Promise<{ success: boolean; url?: string; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:ensure-server');
+  },
+
+  jupyterStopServer: (): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:stop-server');
+  },
+
+  jupyterListKernelSpecs: (): Promise<{ success: boolean; specs?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:list-kernelspecs');
+  },
+
+  jupyterStartKernel: (specName?: string): Promise<{ success: boolean; kernel?: any; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:start-kernel', specName);
+  },
+
+  jupyterStopKernel: (kernelId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:stop-kernel', kernelId);
+  },
+
+  jupyterRestartKernel: (kernelId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:restart-kernel', kernelId);
+  },
+
+  jupyterInterruptKernel: (kernelId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:interrupt-kernel', kernelId);
+  },
+
+  jupyterListKernels: (): Promise<{ success: boolean; kernels?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:list-kernels');
+  },
+
+  jupyterExecute: (kernelId: string, code: string, cellId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('jupyter:execute', kernelId, code, cellId);
+  },
+
+  onJupyterCellOutput: (callback: (data: { cellId: string; output: any }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { cellId: string; output: any }) => callback(data);
+    ipcRenderer.on('jupyter:cell-output', handler);
+    return () => ipcRenderer.removeListener('jupyter:cell-output', handler);
+  },
+
+  onJupyterCellStatus: (callback: (data: { cellId: string; status: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { cellId: string; status: string }) => callback(data);
+    ipcRenderer.on('jupyter:cell-status', handler);
+    return () => ipcRenderer.removeListener('jupyter:cell-status', handler);
+  },
+
+  onJupyterCellDone: (callback: (data: { cellId: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { cellId: string }) => callback(data);
+    ipcRenderer.on('jupyter:cell-done', handler);
+    return () => ipcRenderer.removeListener('jupyter:cell-done', handler);
+  },
+
+  onJupyterCellError: (callback: (data: { cellId: string; error: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { cellId: string; error: string }) => callback(data);
+    ipcRenderer.on('jupyter:cell-error', handler);
+    return () => ipcRenderer.removeListener('jupyter:cell-error', handler);
+  },
+
+  /** Write a file to disk (used for notebook save). */
+  writeFile: (filePath: string, content: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('write-file', filePath, content);
+  },
+
 });

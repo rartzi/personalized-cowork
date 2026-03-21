@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import PdfViewer from './PdfViewer';
-import { JupyterNotebook, type Notebook } from '@ky28059/react-jupyter-renderer';
+import NotebookEditor from './notebook/NotebookEditor';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -342,35 +342,12 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
   }
 
   if (tab.type === 'notebook') {
-    let notebook: Notebook | null = null;
     try {
-      notebook = JSON.parse(tab.content);
+      JSON.parse(tab.content); // validate JSON
+      return <NotebookEditor content={tab.content} filePath={tab.filePath} />;
     } catch {
-      // Invalid JSON — show raw content as fallback
+      // Fall through to code view if JSON parse fails
     }
-    if (notebook) {
-      return (
-        <>
-          <div className="editor-header">
-            <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
-            <span className="editor-code-language">jupyter notebook</span>
-          </div>
-          <div className="editor-notebook-viewer">
-            <JupyterNotebook
-              notebook={notebook}
-              wrapperClassName="notebook-wrapper"
-              markdownClassName="notebook-markdown"
-              codeCellClassName="notebook-code-cell"
-              executionCountClassName="notebook-execution-count"
-              codeEditorClassName="notebook-code-editor"
-              streamOutputClassName="notebook-stream-output"
-              errorOutputClassName="notebook-error-output"
-            />
-          </div>
-        </>
-      );
-    }
-    // Fall through to code view if JSON parse fails
   }
 
 

@@ -1,0 +1,264 @@
+/**
+ * NotebookEditor.tsx — Main interactive notebook editor component.
+ * Manages: server connection, kernel lifecycle, cell state, execution.
+ */
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { NotebookDocument, NotebookCell, KernelSpec, KernelInfo, CellOutputEvent } from './NotebookTypes';
+import NotebookToolbar from './NotebookToolbar';
+import CellEditor from './CellEditor';
+import './notebook-editor.css';
+
+const api = (window as any).api;
+
+interface NotebookEditorProps {
+  content: string;
+  filePath?: string;
+}
+
+function uid(): string {
+  return Math.random().toString(36).substring(2, 10);
+}
+
+function parseNotebook(json: string): NotebookDocument {
+  const nb = JSON.parse(json);
+  const cells: NotebookCell[] = (nb.cells || []).map((c: any) => ({
+    id: c.id || uid(),
+    cell_type: c.cell_type || 'code',
+    source: Array.isArray(c.source) ? c.source : [c.source || ''],
+    metadata: c.metadata || {},
+    outputs: c.outputs || [],
+    execution_count: c.execution_count ?? null,
+    executing: false,
+  }));
+  return {
+    nbformat: nb.nbformat || 4,
+    nbformat_minor: nb.nbformat_minor || 5,
+    metadata: nb.metadata || {},
+    cells,
+  };
+}
+
+function serializeNotebook(doc: NotebookDocument): string {
+  const nb = {
+    nbformat: doc.nbformat,
+    nbformat_minor: doc.nbformat_minor,
+    metadata: doc.metadata,
+    cells: doc.cells.map(c => ({
+      id: c.id,
+      cell_type: c.cell_type,
+      source: c.source,
+      metadata: c.metadata,
+      ...(c.cell_type === 'code' ? { outputs: c.outputs, execution_count: c.execution_count } : {}),
+    })),
+  };
+  return JSON.stringify(nb, null, 1);
+}
+
+function convertOutput(output: CellOutputEvent['output'], execCount: number): any {
+  switch (output.type) {
+    case 'stream':
+      return { output_type: 'stream', name: output.content.name || 'stdout', text: [output.content.text as string] };
+    case 'execute_result':
+      return { output_type: 'execute_result', data: output.content.data, metadata: output.content.metadata || {}, execution_count: execCount };
+    case 'display_data':
+      return { output_type: 'display_data', data: output.content.data, metadata: output.content.metadata || {} };
+    case 'error':
+      return { output_type: 'error', ename: output.content.ename, evalue: output.content.evalue, traceback: output.content.traceback || [] };
+    default:
+      return null;
+  }
+}
+
+const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) => {
+  const [doc, setDoc] = useState<NotebookDocument>(() => parseNotebook(content));
+  const [selectedCell, setSelectedCell] = useState<string>(doc.cells[0]?.id || '');
+  const [dirty, setDirty] = useState(false);
+  const [serverRunning, setServerRunning] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [kernelSpecs, setKernelSpecs] = useState<KernelSpec[]>([]);
+  const [activeKernel, setActiveKernel] = useState<KernelInfo | null>(null);
+  const [kernelBusy, setKernelBusy] = useState(false);
+  const execCountRef = useRef(0);
+  const docRef = useRef(doc);
+  docRef.current = doc;
+
+  // Listen for cell output events
+  useEffect(() => {
+    if (!api?.onJupyterCellOutput) return;
+    const cleanup = api.onJupyterCellOutput((data: CellOutputEvent) => {
+      const { cellId, output } = data;
+      if (output.type === 'status') {
+        const state = output.content.execution_state as string;
+        setKernelBusy(state === 'busy');
+        if (state === 'idle') {
+          setDoc(prev => ({ ...prev, cells: prev.cells.map(c => c.id === cellId ? { ...c, executing: false } : c) }));
+        }
+        return;
+      }
+      const newOutput = convertOutput(output, execCountRef.current);
+      if (!newOutput) return;
+      setDoc(prev => ({
+        ...prev,
+        cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [...c.outputs, newOutput] } : c),
+      }));
+    });
+    return cleanup;
+  }, []);
+
+  // Server & Kernel Management
+  const startServer = useCallback(async () => {
+    setConnecting(true);
+    try {
+      const result = await api.jupyterEnsureServer();
+      if (result.success) {
+        setServerRunning(true);
+        const specsResult = await api.jupyterListKernelSpecs();
+        if (specsResult.success) {
+          setKernelSpecs(specsResult.specs);
+          const nbKernel = doc.metadata.kernelspec?.name || 'python3';
+          const match = specsResult.specs.find((s: KernelSpec) => s.name === nbKernel);
+          if (match) selectKernel(match.name);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to start server:', err);
+    }
+    setConnecting(false);
+  }, [doc.metadata.kernelspec?.name]);
+
+  const selectKernel = useCallback(async (specName: string) => {
+    if (activeKernel) await api.jupyterStopKernel(activeKernel.id);
+    const result = await api.jupyterStartKernel(specName);
+    if (result.success) { setActiveKernel(result.kernel); setKernelBusy(false); }
+  }, [activeKernel]);
+
+  const restartKernel = useCallback(async () => {
+    if (!activeKernel) return;
+    await api.jupyterRestartKernel(activeKernel.id);
+    execCountRef.current = 0;
+    setKernelBusy(false);
+  }, [activeKernel]);
+
+  const interruptKernel = useCallback(async () => {
+    if (!activeKernel) return;
+    await api.jupyterInterruptKernel(activeKernel.id);
+  }, [activeKernel]);
+
+  // Cell Operations
+  const updateCellSource = useCallback((cellId: string, source: string[]) => {
+    setDoc(prev => ({ ...prev, cells: prev.cells.map(c => c.id === cellId ? { ...c, source } : c) }));
+    setDirty(true);
+  }, []);
+
+  const runCell = useCallback(async (cellId: string) => {
+    if (!activeKernel) return;
+    const cell = docRef.current.cells.find(c => c.id === cellId);
+    if (!cell || cell.cell_type !== 'code') return;
+    execCountRef.current += 1;
+    const count = execCountRef.current;
+    setDoc(prev => ({
+      ...prev,
+      cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [], executing: true, execution_count: count } : c),
+    }));
+    await api.jupyterExecute(activeKernel.id, cell.source.join(''), cellId);
+    const idx = docRef.current.cells.findIndex(c => c.id === cellId);
+    if (idx < docRef.current.cells.length - 1) setSelectedCell(docRef.current.cells[idx + 1].id);
+  }, [activeKernel]);
+
+  const runAllCells = useCallback(async () => {
+    for (const cell of docRef.current.cells) {
+      if (cell.cell_type === 'code') {
+        await runCell(cell.id);
+        await new Promise(r => setTimeout(r, 100));
+      }
+    }
+  }, [runCell]);
+
+  const addCell = useCallback((type: 'code' | 'markdown') => {
+    const newCell: NotebookCell = {
+      id: uid(), cell_type: type, source: [''], metadata: {}, outputs: [], execution_count: null,
+    };
+    const idx = docRef.current.cells.findIndex(c => c.id === selectedCell);
+    setDoc(prev => {
+      const cells = [...prev.cells];
+      cells.splice(idx >= 0 ? idx + 1 : cells.length, 0, newCell);
+      return { ...prev, cells };
+    });
+    setSelectedCell(newCell.id);
+    setDirty(true);
+  }, [selectedCell]);
+
+  const deleteCell = useCallback((cellId: string) => {
+    setDoc(prev => {
+      if (prev.cells.length <= 1) return prev;
+      const cells = prev.cells.filter(c => c.id !== cellId);
+      if (selectedCell === cellId) setSelectedCell(cells[0]?.id || '');
+      return { ...prev, cells };
+    });
+    setDirty(true);
+  }, [selectedCell]);
+
+  const moveCell = useCallback((cellId: string, direction: 'up' | 'down') => {
+    setDoc(prev => {
+      const idx = prev.cells.findIndex(c => c.id === cellId);
+      if (idx < 0 || (direction === 'up' && idx === 0) || (direction === 'down' && idx === prev.cells.length - 1)) return prev;
+      const cells = [...prev.cells];
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      [cells[idx], cells[swapIdx]] = [cells[swapIdx], cells[idx]];
+      return { ...prev, cells };
+    });
+    setDirty(true);
+  }, []);
+
+  const changeCellType = useCallback((cellId: string, newType: 'code' | 'markdown' | 'raw') => {
+    setDoc(prev => ({
+      ...prev,
+      cells: prev.cells.map(c => c.id === cellId ? { ...c, cell_type: newType, outputs: newType !== 'code' ? [] : c.outputs } : c),
+    }));
+    setDirty(true);
+  }, []);
+
+  const saveNotebook = useCallback(async () => {
+    if (!filePath) return;
+    const json = serializeNotebook(docRef.current);
+    try {
+      await api.writeFile(filePath, json);
+      setDirty(false);
+    } catch (err) {
+      console.error('Failed to save:', err);
+    }
+  }, [filePath]);
+
+  // Cmd+S to save
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); saveNotebook(); }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [saveNotebook]);
+
+  return (
+    <div className="nb-editor">
+      <NotebookToolbar
+        kernelSpecs={kernelSpecs} activeKernel={activeKernel} kernelBusy={kernelBusy}
+        serverRunning={serverRunning} connecting={connecting} dirty={dirty}
+        onStartServer={startServer} onSelectKernel={selectKernel}
+        onRestartKernel={restartKernel} onInterruptKernel={interruptKernel}
+        onRunAll={runAllCells} onRunSelected={() => runCell(selectedCell)}
+        onAddCell={addCell} onSave={saveNotebook}
+      />
+      <div className="nb-cells">
+        {doc.cells.map((cell, index) => (
+          <CellEditor key={cell.id} cell={cell} index={index} isSelected={cell.id === selectedCell}
+            onSelect={setSelectedCell} onSourceChange={updateCellSource} onRun={runCell}
+            onDelete={deleteCell} onMoveUp={(id) => moveCell(id, 'up')}
+            onMoveDown={(id) => moveCell(id, 'down')} onTypeChange={changeCellType}
+          />
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default NotebookEditor;

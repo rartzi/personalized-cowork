@@ -1,0 +1,115 @@
+/* notebook-editor.css — Dark theme, JupyterLab-inspired layout */
+
+.nb-editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+/* Toolbar */
+.nb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: #181825;
+  border-bottom: 1px solid #313244;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.nb-toolbar-left, .nb-toolbar-right { display: flex; align-items: center; gap: 6px; }
+.nb-toolbar button {
+  padding: 4px 10px; border: 1px solid #45475a; border-radius: 4px;
+  background: #313244; color: #cdd6f4; cursor: pointer; font-size: 12px; white-space: nowrap;
+}
+.nb-toolbar button:hover { background: #45475a; }
+.nb-toolbar button:disabled { opacity: 0.5; cursor: not-allowed; }
+.nb-toolbar select {
+  padding: 4px 8px; border: 1px solid #45475a; border-radius: 4px;
+  background: #313244; color: #cdd6f4; font-size: 12px;
+}
+.nb-toolbar-sep { width: 1px; height: 20px; background: #45475a; margin: 0 4px; }
+.nb-kernel-status { font-size: 12px; padding: 2px 8px; }
+.nb-btn-dirty { color: #f9e2af !important; border-color: #f9e2af !important; }
+.nb-btn-danger { color: #f38ba8 !important; }
+.nb-btn-danger:hover { background: #45475a !important; border-color: #f38ba8 !important; }
+
+/* Cells container */
+.nb-cells { flex: 1; overflow-y: auto; padding: 12px; }
+
+/* Individual cell */
+.nb-cell {
+  display: flex; margin-bottom: 8px; border: 1px solid transparent;
+  border-radius: 4px; transition: border-color 0.15s;
+}
+.nb-cell:hover { border-color: #45475a; }
+.nb-cell-selected { border-color: #89b4fa !important; }
+.nb-cell-selected.nb-cell-code { border-left: 3px solid #89b4fa; }
+.nb-cell-selected.nb-cell-markdown { border-left: 3px solid #a6e3a1; }
+
+/* Cell gutter */
+.nb-cell-gutter {
+  width: 60px; flex-shrink: 0; display: flex;
+  align-items: flex-start; justify-content: flex-end; padding: 8px 8px 0 0;
+}
+.nb-exec-count { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; color: #89b4fa; opacity: 0.7; }
+.nb-cell-type-badge { font-size: 10px; color: #a6adc8; background: #313244; padding: 1px 5px; border-radius: 3px; }
+
+/* Cell content */
+.nb-cell-content { flex: 1; min-width: 0; }
+
+/* Cell toolbar */
+.nb-cell-toolbar { display: flex; gap: 4px; padding: 4px 0; align-items: center; }
+.nb-cell-toolbar button {
+  padding: 2px 8px; border: 1px solid #45475a; border-radius: 3px;
+  background: #313244; color: #cdd6f4; cursor: pointer; font-size: 11px;
+}
+.nb-cell-toolbar button:hover { background: #45475a; }
+.nb-cell-toolbar select {
+  padding: 2px 6px; border: 1px solid #45475a; border-radius: 3px;
+  background: #313244; color: #cdd6f4; font-size: 11px;
+}
+
+/* Source editor */
+.nb-cell-source {
+  width: 100%; min-height: 28px; padding: 8px 12px; border: none;
+  background: #11111b; color: #cdd6f4;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 13px; line-height: 1.5; resize: none; overflow: hidden;
+  border-radius: 4px; outline: none; tab-size: 4;
+}
+.nb-cell-source:focus { box-shadow: 0 0 0 1px #89b4fa inset; }
+.nb-cell-markdown .nb-cell-source { background: #1e1e2e; }
+
+/* Markdown preview */
+.nb-markdown-preview { padding: 8px 12px; line-height: 1.6; }
+.nb-markdown-preview h1, .nb-markdown-preview h2, .nb-markdown-preview h3 {
+  margin-top: 0.5em; margin-bottom: 0.3em; color: #cdd6f4;
+}
+.nb-markdown-preview p { margin: 0.4em 0; }
+.nb-markdown-preview code { background: #313244; padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+.nb-markdown-preview pre { background: #11111b; padding: 8px; border-radius: 4px; overflow-x: auto; }
+
+/* Cell outputs */
+.cell-outputs { padding: 4px 12px 8px; border-top: 1px solid #313244; margin-top: 4px; }
+.cell-output-stream, .cell-output-text {
+  font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; line-height: 1.4;
+  white-space: pre-wrap; word-break: break-word; margin: 4px 0; color: #bac2de;
+}
+.cell-output-stderr {
+  color: #f9e2af; background: rgba(249, 226, 175, 0.05); padding: 4px 8px; border-radius: 4px;
+}
+.cell-output-error {
+  font-family: 'SF Mono', 'Fira Code', monospace; font-size: 12px; line-height: 1.4;
+  white-space: pre-wrap; color: #f38ba8; background: rgba(243, 139, 168, 0.05);
+  padding: 8px; border-radius: 4px; margin: 4px 0;
+}
+.cell-output-image { margin: 4px 0; }
+.cell-output-image img { max-width: 100%; border-radius: 4px; }
+.cell-output-html { margin: 4px 0; overflow-x: auto; }
+.cell-output-html table { border-collapse: collapse; font-size: 12px; }
+.cell-output-html th, .cell-output-html td { border: 1px solid #45475a; padding: 4px 8px; }
+.cell-output-html th { background: #313244; }

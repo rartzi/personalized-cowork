@@ -13,6 +13,7 @@ import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 import { WhisperService } from './whisper-service';
 import { A2AServer } from './tools/a2a-server';
+import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
 
 
@@ -2508,6 +2509,123 @@ app.whenReady().then(() => {
     }
   });
 
+
+  // ---------------------------------------------------------------------------
+  // Jupyter notebook execution IPC handlers
+  // ---------------------------------------------------------------------------
+
+  ipcMain.handle('jupyter:ensure-server', async () => {
+    try {
+      const url = await jupyterService.ensureServer();
+      return { success: true, url };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:stop-server', async () => {
+    try {
+      await jupyterService.stopServer();
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:list-kernelspecs', async () => {
+    try {
+      const specs = await jupyterService.listKernelSpecs();
+      return { success: true, specs };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:start-kernel', async (_event, specName?: string) => {
+    try {
+      const kernel = await jupyterService.startKernel(specName);
+      return { success: true, kernel };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:stop-kernel', async (_event, kernelId: string) => {
+    try {
+      await jupyterService.stopKernel(kernelId);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:restart-kernel', async (_event, kernelId: string) => {
+    try {
+      await jupyterService.restartKernel(kernelId);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:interrupt-kernel', async (_event, kernelId: string) => {
+    try {
+      await jupyterService.interruptKernel(kernelId);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:list-kernels', async () => {
+    try {
+      const kernels = await jupyterService.listKernels();
+      return { success: true, kernels };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  ipcMain.handle('jupyter:execute', async (event, kernelId: string, code: string, cellId: string) => {
+    try {
+      await jupyterService.executeCode(kernelId, code, {
+        onOutput: (output) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('jupyter:cell-output', { cellId, output });
+          }
+        },
+        onStatus: (status) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('jupyter:cell-status', { cellId, status });
+          }
+        },
+        onDone: () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('jupyter:cell-done', { cellId });
+          }
+        },
+        onError: (error) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('jupyter:cell-error', { cellId, error });
+          }
+        },
+      });
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // Write file to disk (used for notebook save, etc.)
+  ipcMain.handle('write-file', async (_event, filePath: string, content: string) => {
+    try {
+      fs.writeFileSync(filePath, content, 'utf-8');
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
   // Set the agent name on the A2A client so outgoing messages identify the sender
   try {
     getToolDiscovery().getLocalMcpServer().setAgentName(userName);
@@ -2564,6 +2682,8 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  // Stop Jupyter server
+  jupyterService.stopServer().catch(() => {});
   // Stop A2A server
   if (a2aServer) {
     a2aServer.stop();
