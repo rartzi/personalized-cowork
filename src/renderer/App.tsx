@@ -72,11 +72,11 @@ function generateTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function detectTabType(filePath?: string, title?: string): EditorTabType {
+function detectTabType(filePath?: string, title?: string, content?: string): EditorTabType {
   // Try filePath first, then title (which often contains a filename)
   const pathToCheck = filePath || title;
-  if (!pathToCheck) return 'text';
-  const ext = pathToCheck.toLowerCase().split('.').pop() || '';
+  if (!pathToCheck && !content) return 'text';
+  const ext = (pathToCheck || '').toLowerCase().split('.').pop() || '';
   if (ext === 'pdf') return 'pdf';
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
   if (['html', 'htm'].includes(ext)) return 'html';
@@ -90,6 +90,8 @@ function detectTabType(filePath?: string, title?: string): EditorTabType {
   // Also detect by filename (no extension)
   const filename = pathToCheck.split('/').pop()?.toLowerCase() || '';
   if (['dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile', '.gitignore', '.env'].includes(filename)) return 'code';
+  // Detect HTML content (e.g. iframe, full HTML documents) when no file extension
+  if (content && /^\s*<(!doctype|html|iframe|div|style)\b/i.test(content.trim())) return 'html';
   return 'text';
 }
 
@@ -371,17 +373,34 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
     );
   }
 
-  if (tab.type === 'html' && (tab.filePath || tab.fileDataUrl)) {
-    const htmlSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
+  if (tab.type === 'html') {
+    // File-backed HTML: load via src
+    if (tab.filePath || tab.fileDataUrl) {
+      const htmlSrc = tab.fileDataUrl || `local-file://${tab.filePath}`;
+      return (
+        <>
+          <div className="editor-header">
+            <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+          </div>
+          <iframe
+            className="editor-file-viewer"
+            src={htmlSrc}
+            sandbox="allow-same-origin"
+            title={tab.title}
+          />
+        </>
+      );
+    }
+    // Inline HTML content: render via srcdoc
     return (
       <>
         <div className="editor-header">
-          <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+          <span className="editor-title-label">{tab.title}</span>
         </div>
         <iframe
           className="editor-file-viewer"
-          src={htmlSrc}
-          sandbox="allow-same-origin"
+          srcDoc={tab.content}
+          sandbox="allow-scripts allow-same-origin"
           title={tab.title}
         />
       </>
@@ -548,7 +567,7 @@ function EditorWindow() {
 
     // Listen for set content commands (LLM tool calls)
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      const tabType = data.type || detectTabType(data.filePath, data.title);
+      const tabType = data.type || detectTabType(data.filePath, data.title, data.content);
       setTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
@@ -1056,7 +1075,7 @@ function App() {
     // Routes by title: finds existing tab with same title, or creates a new one
     // If title is empty/Untitled, updates the currently active tab
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
-      const tabType = data.type || detectTabType(data.filePath, data.title);
+      const tabType = data.type || detectTabType(data.filePath, data.title, data.content);
       setEditorTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
