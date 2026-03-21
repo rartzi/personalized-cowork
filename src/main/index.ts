@@ -488,7 +488,7 @@ function estimateMessageSize(msg: any): number {
  */
 function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   if (messages.length <= maxMessages) {
-    return ensureToolCallIntegrity(messages);
+    return trimContextBloat(ensureToolCallIntegrity(messages));
   }
 
   console.log(`Selecting last ${maxMessages} of ${messages.length} messages for LLM (sliding window)`);
@@ -503,20 +503,93 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   // Ensure tool call/result pairs are complete
   recent = ensureToolCallIntegrity(recent);
 
-  // Strip images from all but the last 6 messages
-  const imageKeepThreshold = recent.length - 6;
-  recent = recent.map((msg, idx) => {
-    if (idx < imageKeepThreshold && Array.isArray(msg.content)) {
+  // Trim images and verbose tool results from older messages
+  recent = trimContextBloat(recent);
+
+  return recent;
+}
+
+/**
+ * Trim images and verbose tool/assistant content from older messages to save tokens.
+ * - Images: kept only in the last 6 messages
+ * - Tool results: aggressively truncated for older messages (tiered limits)
+ * - Assistant content: lightly trimmed for very old messages
+ */
+function trimContextBloat(messages: any[]): any[] {
+  const len = messages.length;
+  // Tier thresholds (measured from the END of the array)
+  const IMAGE_KEEP_LAST = 6;        // keep images in last 6 messages
+  const TOOL_FULL_LAST = 10;        // keep full tool results in last 10
+  const TOOL_MODERATE_LAST = 20;    // moderate trim for messages 11-20 from end
+  // Messages older than 20 from end get aggressive trimming
+
+  const TOOL_LIMIT_AGGRESSIVE = 800;   // chars for old tool results
+  const TOOL_LIMIT_MODERATE = 3000;    // chars for medium-age tool results
+
+  let trimmedCount = 0;
+  let charsSaved = 0;
+
+  const result = messages.map((msg, idx) => {
+    const distFromEnd = len - 1 - idx;
+
+    // --- Strip images from older messages ---
+    if (distFromEnd >= IMAGE_KEEP_LAST && Array.isArray(msg.content)) {
       const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
       if (filtered.length === 0) {
-        return { ...msg, content: '[image content removed to save context space]' };
+        msg = { ...msg, content: '[image removed to save context]' };
+      } else if (filtered.length < msg.content.length) {
+        msg = { ...msg, content: filtered };
       }
-      return { ...msg, content: filtered };
     }
+
+    // --- Trim tool result messages ---
+    if (msg.role === 'tool' && distFromEnd >= TOOL_FULL_LAST) {
+      const limit = distFromEnd >= TOOL_MODERATE_LAST ? TOOL_LIMIT_AGGRESSIVE : TOOL_LIMIT_MODERATE;
+      const originalLen = typeof msg.content === 'string' ? msg.content.length : JSON.stringify(msg.content).length;
+      msg = truncateMessageContent(msg, limit);
+      const newLen = typeof msg.content === 'string' ? msg.content.length : JSON.stringify(msg.content).length;
+      if (newLen < originalLen) {
+        trimmedCount++;
+        charsSaved += originalLen - newLen;
+      }
+    }
+
     return msg;
   });
 
-  return recent;
+  if (trimmedCount > 0) {
+    console.log(`Context trimming: trimmed ${trimmedCount} tool results, saved ~${(charsSaved / 1024).toFixed(1)}KB`);
+  }
+
+  return result;
+}
+
+/**
+ * Truncate a message's content (string or multimodal array) to a character limit.
+ */
+function truncateMessageContent(msg: any, limit: number): any {
+  if (typeof msg.content === 'string') {
+    if (msg.content.length > limit) {
+      return { ...msg, content: msg.content.substring(0, limit) + `\n...[trimmed ${msg.content.length - limit} chars]` };
+    }
+    return msg;
+  }
+  if (Array.isArray(msg.content)) {
+    // Strip images entirely, truncate text parts
+    const trimmed = msg.content
+      .filter((part: any) => part.type !== 'image_url')
+      .map((part: any) => {
+        if (part.type === 'text' && part.text && part.text.length > limit) {
+          return { ...part, text: part.text.substring(0, limit) + `\n...[trimmed ${part.text.length - limit} chars]` };
+        }
+        return part;
+      });
+    if (trimmed.length === 0) {
+      return { ...msg, content: '[content trimmed to save context]' };
+    }
+    return { ...msg, content: trimmed };
+  }
+  return msg;
 }
 
 /**
