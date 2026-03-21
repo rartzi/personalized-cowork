@@ -2879,7 +2879,8 @@ body {
   gap: 8px;
   padding: 16px 16px 0;
   align-self: flex-end;
-  z-index: 10000;
+  position: relative;
+  z-index: 10;
   flex-shrink: 0;
 }
 
@@ -2912,7 +2913,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: mermaid-scale-in 0.25s ease-out;
+  position: relative;
+  z-index: 1;
 }
 
 .mermaid-fullscreen-content.mermaid-zoomable {
