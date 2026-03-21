@@ -4,9 +4,79 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeRaw from 'rehype-raw';
 import rehypeKatex from 'rehype-katex';
+import Prism from 'prismjs';
 import MermaidBlock from './MermaidBlock';
 
+// ─── Language auto-detection heuristics ──────────────────────────────
+
+const LANGUAGE_PATTERNS: [RegExp, string][] = [
+  // TypeScript / JSX / TSX — check before JS
+  [/\b(interface|type|enum|namespace)\s+\w+|:\s*(string|number|boolean|void|any|never)\b|<[A-Z]\w+(\s|\/?>)/, 'typescript'],
+  // JavaScript
+  [/\b(const|let|var|function|=>|require\(|import\s+.*from|export\s+(default\s+)?)\b/, 'javascript'],
+  // Python
+  [/\b(def |class |import |from .+ import|print\(|if __name__|elif |self\.|async def )\b/, 'python'],
+  // Bash / Shell
+  [/^(#!\/bin\/(ba)?sh|apt-get|brew |npm |pip |curl |wget |chmod |mkdir |echo |export \w+=|cd )/m, 'bash'],
+  // SQL
+  [/\b(SELECT|INSERT INTO|CREATE TABLE|ALTER TABLE|DROP TABLE|UPDATE .+ SET|FROM|WHERE|JOIN|GROUP BY)\b/i, 'sql'],
+  // JSON
+  [/^\s*[\[{][\s\S]*[\]}]\s*$/, 'json'],
+  // YAML
+  [/^[\w-]+:\s+.+/m, 'yaml'],
+  // HTML
+  [/<\/?[a-z][\s\S]*>/i, 'markup'],
+  // CSS
+  [/[.#][\w-]+\s*\{[\s\S]*\}|@media|@keyframes/, 'css'],
+  // Go
+  [/\b(func |package |import \(|go |:= |fmt\.|chan )\b/, 'go'],
+  // Rust
+  [/\b(fn |let mut |pub fn |impl |use |mod |struct |enum |match |&self)\b/, 'rust'],
+  // Java
+  [/\b(public class |private |protected |System\.out\.print|@Override|void main)\b/, 'java'],
+  // C# 
+  [/\b(using System|namespace |public class |static void Main|Console\.Write|var |async Task)\b/, 'csharp'],
+  // C/C++
+  [/#include\s*[<"]|int main\s*\(|printf\(|std::/, 'c'],
+  // R
+  [/\b(library\(|<-|data\.frame|ggplot|dplyr|tidyr|mutate\()\b/, 'r'],
+  // Ruby
+  [/\b(require |puts |def |end$|class \w+ < |\bdo\s*\|)/m, 'ruby'],
+  // PHP
+  [/<\?php|\$\w+\s*=|function\s+\w+\s*\(.*\)\s*{|echo\s+/, 'php'],
+  // Kotlin
+  [/\b(fun |val |var |class |object |companion object|println\(|when\s*\{)\b/, 'kotlin'],
+  // Swift
+  [/\b(func |let |var |guard |struct |class |import Foundation|print\()\b/, 'swift'],
+];
+
+function detectLanguage(code: string): string | null {
+  const trimmed = code.trim();
+  if (!trimmed || trimmed.length < 8) return null;
+  for (const [pattern, lang] of LANGUAGE_PATTERNS) {
+    if (pattern.test(trimmed)) return lang;
+  }
+  return null;
+}
+
+// ─── Syntax-highlighted code component ───────────────────────────────
+
+function highlightCode(code: string, language: string | null): string {
+  const lang = language && Prism.languages[language] ? language : null;
+  if (lang) {
+    return Prism.highlight(code, Prism.languages[lang], lang);
+  }
+  // Try auto-detection
+  const detected = detectLanguage(code);
+  if (detected && Prism.languages[detected]) {
+    return Prism.highlight(code, Prism.languages[detected], detected);
+  }
+  // No highlighting — return escaped HTML
+  return code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
 // Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
+// and applies Prism syntax highlighting to fenced code blocks
 const markdownComponents = {
   pre({ children, ...props }: any) {
     const child = React.Children.toArray(children)[0] as any;
@@ -15,6 +85,27 @@ const markdownComponents = {
       return <MermaidBlock code={code} />;
     }
     return <pre {...props}>{children}</pre>;
+  },
+  code({ inline, className, children, ...props }: any) {
+    const code = String(children).replace(/\n$/, '');
+    // Extract language from className (e.g. "language-typescript")
+    const langMatch = className?.match(/language-(\w+)/);
+    const language = langMatch ? langMatch[1] : null;
+
+    // Inline code — no highlighting
+    if (inline) {
+      return <code className={className} {...props}>{children}</code>;
+    }
+
+    // Fenced code block — apply Prism highlighting
+    const html = highlightCode(code, language);
+    return (
+      <code
+        className={`language-${language || detectLanguage(code) || 'none'}`}
+        dangerouslySetInnerHTML={{ __html: html }}
+        {...props}
+      />
+    );
   },
 };
 
