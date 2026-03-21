@@ -2866,7 +2866,6 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   animation: mermaid-fade-in 0.2s ease-out;
 }
 
@@ -2876,12 +2875,12 @@ body {
 }
 
 .mermaid-fullscreen-toolbar {
-  position: absolute;
-  top: 16px;
-  right: 16px;
   display: flex;
   gap: 8px;
+  padding: 16px 16px 0;
+  align-self: flex-end;
   z-index: 10000;
+  flex-shrink: 0;
 }
 
 .mermaid-fullscreen-btn {
@@ -2906,10 +2905,13 @@ body {
 
 .mermaid-fullscreen-content {
   max-width: 90vw;
-  max-height: 85vh;
   overflow: hidden;
   text-align: center;
   padding: 24px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   animation: mermaid-scale-in 0.25s ease-out;
 }
 
@@ -2919,7 +2921,6 @@ body {
   align-items: center;
   justify-content: center;
   width: 90vw;
-  height: 85vh;
   user-select: none;
 }
 

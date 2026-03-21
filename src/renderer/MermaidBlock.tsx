@@ -283,9 +283,9 @@ export default function MermaidBlock({ code }: { code: string }) {
       {/* Fullscreen modal with zoom & pan */}
       {fullscreen && (
         <div className="mermaid-fullscreen-overlay" onClick={handleCloseFullscreen}>
-          <div className="mermaid-fullscreen-toolbar">
+          <div className="mermaid-fullscreen-toolbar" onClick={(e) => e.stopPropagation()}>
             {/* Zoom controls */}
-            <div className="mermaid-zoom-controls" onClick={(e) => e.stopPropagation()}>
+            <div className="mermaid-zoom-controls">
               <button className="mermaid-fullscreen-btn mermaid-zoom-btn" onClick={handleZoomOut} title="Zoom out (−)">−</button>
               <span className="mermaid-zoom-label">{zoomPercent}%</span>
               <button className="mermaid-fullscreen-btn mermaid-zoom-btn" onClick={handleZoomIn} title="Zoom in (+)">+</button>
