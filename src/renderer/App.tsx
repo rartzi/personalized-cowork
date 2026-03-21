@@ -150,6 +150,7 @@ interface Config {
 
 interface StreamChunk {
   type: 'text' | 'tool_use' | 'tool_result' | 'error' | 'done';
+  conversationId?: string;
   content?: string;
   tool?: {
     id: string;
@@ -700,10 +701,16 @@ function App() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamingContentRef = useRef('');
+  const activeConversationIdRef = useRef('');
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
   const pendingActiveTabIdRef = useRef<string | null>(null);
   const voiceAutoSendPendingRef = useRef(false);
+
+  // Keep activeConversationIdRef in sync with state
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -787,6 +794,10 @@ function App() {
   // Handle streaming responses
   useEffect(() => {
     const unsubscribe = window.api.onStreamChunk((chunk: StreamChunk) => {
+      // Discard chunks from a different conversation (cross-contamination guard)
+      if (chunk.conversationId && chunk.conversationId !== activeConversationIdRef.current) {
+        return;
+      }
       if (chunk.type === 'text' && chunk.content) {
         streamingContentRef.current += chunk.content;
         setStreamingContent(streamingContentRef.current);
@@ -1211,6 +1222,11 @@ function App() {
 
   const handleSwitchConversation = useCallback(async (id: string) => {
     try {
+      // Abort any in-flight stream to prevent cross-contamination
+      if (isLoading) {
+        window.api.abortStream();
+        setIsLoading(false);
+      }
       const result = await window.api.switchConversation(id);
       if (result.success && result.data) {
         setActiveConversationId(id);
@@ -1224,7 +1240,7 @@ function App() {
     } catch (err) {
       console.error('Failed to switch conversation:', err);
     }
-  }, []);
+  }, [isLoading]);
 
   const handleDeleteConversation = useCallback(async (id: string) => {
     try {

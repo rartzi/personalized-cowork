@@ -33,6 +33,7 @@ export interface ToolExecutionStatus {
 
 export interface StreamChunk {
   type: 'text' | 'tool_use' | 'tool_result' | 'error' | 'done';
+  conversationId?: string;
   content?: string;
   tool?: ToolExecutionStatus;
   tool_result?: {

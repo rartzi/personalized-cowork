@@ -1837,19 +1837,21 @@ function setupIpcHandlers() {
     // Create a new AbortController for this stream session
     currentAbortController = new AbortController();
     const { signal } = currentAbortController;
+    const convId = options?.conversationId;
 
     await chatStreamWithTools(
       messages,
-      (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text }),
+      (text) => event.sender.send('chat-stream-chunk', { type: 'text', content: text, conversationId: convId }),
       (tool) => event.sender.send('chat-stream-chunk', {
         type: 'tool_use',
-        tool: { id: tool.id, name: tool.name, input: tool.input, status: 'executing' }
+        tool: { id: tool.id, name: tool.name, input: tool.input, status: 'executing' },
+        conversationId: convId
       }),
-      (result) => event.sender.send('chat-stream-chunk', { type: 'tool_result', tool_result: result }),
-      (error) => event.sender.send('chat-stream-chunk', { type: 'error', error }),
+      (result) => event.sender.send('chat-stream-chunk', { type: 'tool_result', tool_result: result, conversationId: convId }),
+      (error) => event.sender.send('chat-stream-chunk', { type: 'error', error, conversationId: convId }),
       () => {
         currentAbortController = null;
-        event.sender.send('chat-stream-chunk', { type: 'done' });
+        event.sender.send('chat-stream-chunk', { type: 'done', conversationId: convId });
       },
       signal,
       options
