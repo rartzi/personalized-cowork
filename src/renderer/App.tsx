@@ -197,6 +197,8 @@ declare global {
       createConversation: (title?: string) => Promise<{ success: boolean; data?: { id: string; meta: ConversationMeta; index: { activeId: string; conversations: ConversationMeta[] } }; error?: string }>;
       switchConversation: (id: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string }; error?: string }>;
       renameConversation: (id: string, newTitle: string) => Promise<{ success: boolean; error?: string }>;
+      generateConversationTitle: (conversationId: string, userMessage: string, assistantMessage: string) => Promise<{ success: boolean; title?: string; error?: string }>;
+
       deleteConversation: (id: string) => Promise<{ success: boolean; data?: { activeId: string; conversations: ConversationMeta[] }; error?: string }>;
       onFullscreenChange: (callback: (isFullscreen: boolean) => void) => () => void;
       getFilePath: (file: File) => string;
@@ -704,6 +706,8 @@ function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamingContentRef = useRef('');
   const activeConversationIdRef = useRef('');
+  const conversationListRef = useRef<ConversationMeta[]>([]);
+
   // Per-conversation streaming state (allows background streaming when user switches chats)
   const streamingContentMapRef = useRef<Map<string, string>>(new Map());
   const activeToolsMapRef = useRef<Map<string, ToolExecution[]>>(new Map());
@@ -714,10 +718,13 @@ function App() {
   const pendingActiveTabIdRef = useRef<string | null>(null);
   const voiceAutoSendPendingRef = useRef(false);
 
-  // Keep activeConversationIdRef in sync with state
+  // Keep refs in sync with state
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
   }, [activeConversationId]);
+  useEffect(() => {
+    conversationListRef.current = conversationList;
+  }, [conversationList]);
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -899,6 +906,30 @@ function App() {
             }).catch(err => console.error('Failed to save background conversation:', err));
           }
           activeToolsMapRef.current.delete(chunkConvId);
+        }
+
+        // Auto-generate conversation title after first assistant response
+        if (finalContent && chunkConvId) {
+          // Find the conversation in the list and check if it still has the default title
+          const convMeta = conversationListRef.current.find(c => c.id === chunkConvId);
+          if (convMeta && convMeta.title === 'New Chat') {
+            // Get the first user message from the messages map
+            const convMessages = messagesMapRef.current.get(chunkConvId) || [];
+            const firstUserMsg = convMessages.find(m => m.role === 'user');
+            if (firstUserMsg) {
+              window.api.generateConversationTitle(
+                chunkConvId,
+                String(firstUserMsg.content),
+                finalContent
+              ).then(result => {
+                if (result.success && result.title) {
+                  setConversationList(prev =>
+                    prev.map(c => c.id === chunkConvId ? { ...c, title: result.title! } : c)
+                  );
+                }
+              }).catch(err => console.error('Failed to generate title:', err));
+            }
+          }
         }
       }
     });

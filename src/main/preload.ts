@@ -108,6 +108,10 @@ contextBridge.exposeInMainWorld('api', {
   renameConversation: (id: string, newTitle: string): Promise<{ success: boolean; error?: string }> => {
     return ipcRenderer.invoke('rename-conversation', id, newTitle);
   },
+  generateConversationTitle: (conversationId: string, userMessage: string, assistantMessage: string): Promise<{ success: boolean; title?: string; error?: string }> => {
+    return ipcRenderer.invoke('generate-conversation-title', conversationId, userMessage, assistantMessage);
+  },
+
 
   deleteConversation: (id: string): Promise<{ success: boolean; data?: any; error?: string }> => {
     return ipcRenderer.invoke('delete-conversation', id);

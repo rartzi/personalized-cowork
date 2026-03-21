@@ -1867,6 +1867,41 @@ function setupIpcHandlers() {
     }
   });
 
+  // Generate a short title for a conversation based on its first messages
+  ipcMain.handle('generate-conversation-title', async (_event, conversationId: string, userMessage: string, assistantMessage: string) => {
+    try {
+      if (!openai) return { success: false, error: 'AI Gateway not configured' };
+      const response = await openai.chat.completions.create({
+        model: AZ_AVATAR_AI_MODEL,
+        max_tokens: 30,
+        messages: [
+          {
+            role: 'user',
+            content: `Generate a very short title (max 6 words, no quotes) for this conversation:\n\nUser: ${userMessage.substring(0, 300)}\nAssistant: ${assistantMessage.substring(0, 300)}`
+          }
+        ],
+      });
+      const title = response.choices?.[0]?.message?.content?.trim();
+      if (title && conversationId) {
+        // Auto-save the title to the conversation index
+        const index = loadConversationsIndex();
+        const conv = index.conversations.find(c => c.id === conversationId);
+        if (conv) {
+          conv.title = title;
+          conv.updatedAt = new Date().toISOString();
+          saveConversationsIndex(index);
+        }
+        return { success: true, title };
+      }
+      return { success: false, error: 'No title generated' };
+    } catch (error) {
+      console.error('Failed to generate conversation title:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+
+
   // --- Setup / first-run IPC ---
   ipcMain.handle('get-setup-status', () => {
     return { needsSetup, settingsPath: SETTINGS_PATH };
