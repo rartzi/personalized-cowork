@@ -1,9 +1,10 @@
 /**
  * CellEditor.tsx — A single notebook cell with editable source and outputs.
- * Code cells use a syntax-highlighted overlay (PrismJS) behind a transparent textarea.
- * Markdown cells show rendered preview unless in edit mode (double-click to edit).
+ * Code cells show syntax-highlighted preview (PrismJS) when not focused,
+ * and a plain textarea when focused for editing.
+ * Markdown cells show rendered preview unless in edit mode (double-click).
  */
-import React, { useCallback, useRef, useEffect, useMemo } from 'react';
+import React, { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import Prism from 'prismjs';
 import { NotebookCell } from './NotebookTypes';
@@ -62,6 +63,9 @@ const CellEditor: React.FC<CellEditorProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const source = cell.source.join('');
 
+  // Code cells: track whether the user is actively editing (textarea focused)
+  const [codeEditing, setCodeEditing] = useState(false);
+
   const adjustHeight = useCallback(() => {
     const ta = textareaRef.current;
     if (ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; }
@@ -69,12 +73,17 @@ const CellEditor: React.FC<CellEditorProps> = ({
 
   useEffect(() => { adjustHeight(); }, [source, adjustHeight]);
 
-  // Auto-focus textarea when entering edit mode
+  // Auto-focus textarea when entering edit mode (markdown) or code editing
   useEffect(() => {
-    if (isEditing && textareaRef.current) {
+    if ((isEditing || codeEditing) && textareaRef.current) {
       textareaRef.current.focus();
     }
-  }, [isEditing]);
+  }, [isEditing, codeEditing]);
+
+  // Exit code editing when cell is deselected
+  useEffect(() => {
+    if (!isSelected) setCodeEditing(false);
+  }, [isSelected]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const lines = e.target.value.split('\n').map((line, i, arr) =>
@@ -87,6 +96,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && e.shiftKey) {
       e.preventDefault();
+      setCodeEditing(false);
       onRun(cell.id);
     }
     if (e.key === 'Tab' && !e.shiftKey) {
@@ -103,6 +113,10 @@ const CellEditor: React.FC<CellEditorProps> = ({
         requestAnimationFrame(() => { ta.selectionStart = ta.selectionEnd = start + 4; });
       }
     }
+    if (e.key === 'Escape') {
+      setCodeEditing(false);
+      (e.target as HTMLElement).blur();
+    }
   }, [cell.id, onRun, onSourceChange]);
 
   const execLabel = cell.executing ? '*' : (cell.execution_count ?? ' ');
@@ -110,21 +124,27 @@ const CellEditor: React.FC<CellEditorProps> = ({
   // Markdown cells: show rendered preview unless in edit mode (double-click)
   const showMarkdownPreview = cell.cell_type === 'markdown' && !isEditing;
 
-  // Syntax-highlighted HTML for code cells
+  // Syntax-highlighted HTML for code cells (only computed when showing preview)
   const prismLang = useMemo(() => getPrismLang(cell), [cell]);
   const highlightedHtml = useMemo(() => {
     if (cell.cell_type !== 'code') return '';
     return highlightCode(source, prismLang);
   }, [source, prismLang, cell.cell_type]);
 
-  // Ensure highlighted <pre> ends with newline so it matches textarea height
-  const displayHtml = highlightedHtml + '\n';
+  // Code cell: show highlighted preview when not editing, textarea when editing
+  const showCodePreview = cell.cell_type === 'code' && !codeEditing;
 
   return (
     <div
       className={`nb-cell ${isSelected ? 'nb-cell-selected' : ''} nb-cell-${cell.cell_type}`}
       onClick={() => onSelect(cell.id)}
-      onDoubleClick={() => onDoubleClick(cell.id)}
+      onDoubleClick={() => {
+        if (cell.cell_type === 'markdown') {
+          onDoubleClick(cell.id);
+        } else if (cell.cell_type === 'code') {
+          setCodeEditing(true);
+        }
+      }}
     >
       <div className="nb-cell-gutter">
         {cell.cell_type === 'code' && <span className="nb-exec-count">[{execLabel}]</span>}
@@ -134,7 +154,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
       <div className="nb-cell-content">
         {isSelected && (
           <div className="nb-cell-toolbar">
-            <button onClick={(e) => { e.stopPropagation(); onRun(cell.id); }} title="Run (Shift+Enter)">▶</button>
+            <button onClick={(e) => { e.stopPropagation(); setCodeEditing(false); onRun(cell.id); }} title="Run (Shift+Enter)">▶</button>
             <select value={cell.cell_type} onChange={(e) => onTypeChange(cell.id, e.target.value as any)}
                     onClick={(e) => e.stopPropagation()}>
               <option value="code">Code</option>
@@ -150,26 +170,26 @@ const CellEditor: React.FC<CellEditorProps> = ({
           <div className="nb-markdown-preview">
             <ReactMarkdown>{source || '*empty markdown cell*'}</ReactMarkdown>
           </div>
-        ) : cell.cell_type === 'code' ? (
-          /* Syntax-highlighted code editor: overlay <pre> + transparent <textarea> */
-          <div className="nb-code-editor">
-            <pre className={`nb-code-highlight language-${prismLang}`} aria-hidden="true">
-              <code dangerouslySetInnerHTML={{ __html: displayHtml }} />
-            </pre>
-            <textarea
-              ref={textareaRef}
-              className="nb-cell-source nb-cell-source-overlay"
-              value={source}
-              onChange={handleChange}
-              onKeyDown={handleKeyDown}
-              spellCheck={false}
-              rows={1}
-            />
-          </div>
+        ) : showCodePreview ? (
+          /* Syntax-highlighted read-only preview — click to edit */
+          <pre
+            className={`nb-code-highlight language-${prismLang}`}
+            onClick={() => setCodeEditing(true)}
+          >
+            <code dangerouslySetInnerHTML={{ __html: highlightedHtml || '\n' }} />
+          </pre>
         ) : (
-          /* Markdown edit mode or raw cells */
-          <textarea ref={textareaRef} className="nb-cell-source" value={source}
-                    onChange={handleChange} onKeyDown={handleKeyDown} spellCheck={false} rows={1} />
+          /* Editable textarea — for code editing, markdown editing, or raw cells */
+          <textarea
+            ref={textareaRef}
+            className={`nb-cell-source ${cell.cell_type === 'code' ? 'nb-cell-source-code' : ''}`}
+            value={source}
+            onChange={handleChange}
+            onKeyDown={handleKeyDown}
+            onBlur={() => { if (cell.cell_type === 'code') setCodeEditing(false); }}
+            spellCheck={false}
+            rows={1}
+          />
         )}
         {cell.cell_type === 'code' && <CellOutput outputs={cell.outputs} />}
       </div>
