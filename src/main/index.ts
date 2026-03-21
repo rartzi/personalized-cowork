@@ -572,6 +572,33 @@ function ensureToolCallIntegrity(messages: any[]): any[] {
   }).filter(msg => msg !== null);
 }
 
+/**
+ * Emergency trim: extract system messages and last N non-system messages,
+ * fix tool call integrity, ensure first non-system message is 'user' role
+ * (required by Anthropic), and sanitize all messages.
+ */
+function emergencyTrimMessages(allMessages: any[], keepLast: number = 10): any[] {
+  const sysMsg = allMessages.filter((m: any) => m.role === 'system');
+  let nonSys = allMessages.filter((m: any) => m.role !== 'system').slice(-keepLast);
+
+  // Fix orphaned tool calls/results
+  nonSys = ensureToolCallIntegrity(nonSys);
+
+  // Drop leading non-user messages (Anthropic requires user-first after system)
+  while (nonSys.length > 0 && nonSys[0].role !== 'user') {
+    nonSys = nonSys.slice(1);
+  }
+
+  // If no user message at all, add a placeholder
+  if (nonSys.length === 0 || nonSys[0].role !== 'user') {
+    nonSys.unshift({ role: 'user', content: 'Please continue.' });
+  }
+
+  return [...sysMsg, ...nonSys].map(sanitizeMessage);
+}
+
+
+
 
 
 /**
@@ -1128,10 +1155,7 @@ Core rules:
       if (jsonError) {
         console.error(`JSON validation failed before API call: ${jsonError}`);
         console.log('Attempting minimal context recovery...');
-        // Keep only system message + last 10 messages, ensuring tool call integrity
-        const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
-        const nonSys = ensureToolCallIntegrity(trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10));
-        trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
+        trimmedMessages = emergencyTrimMessages(trimmedMessages, 10);
         const retryError = validateMessagesJSON(trimmedMessages);
         if (retryError) {
           console.error(`JSON validation still failing after recovery: ${retryError}`);
@@ -1149,9 +1173,7 @@ Core rules:
       const MAX_PAYLOAD_SIZE = 200 * 1024; // 200KB
       if (payloadSize > MAX_PAYLOAD_SIZE) {
         console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — reducing context`);
-        const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
-        const nonSys = ensureToolCallIntegrity(trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10));
-        trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
+        trimmedMessages = emergencyTrimMessages(trimmedMessages, 10);
         const newSize = estimatePayloadSize(trimmedMessages);
         console.log(`After reduction: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
       }
@@ -1237,10 +1259,7 @@ Core rules:
         const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
         if (isRecoverable) {
           console.log('Recoverable API error detected — reducing context and retrying...');
-          // Keep system messages + last 10 messages, ensuring tool call integrity
-          const sysMsg = conversationMessages.filter((m: any) => m.role === 'system');
-          const nonSys = ensureToolCallIntegrity(conversationMessages.filter((m: any) => m.role !== 'system').slice(-10));
-          trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
+          trimmedMessages = emergencyTrimMessages(conversationMessages, 10);
           const retryPayloadSize = estimatePayloadSize(trimmedMessages);
           console.log(`Retry payload: ~${(retryPayloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
           try {
