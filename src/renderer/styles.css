@@ -1742,6 +1742,117 @@ body {
   letter-spacing: 0.5px;
 }
 
+/* ─── Jupyter Notebook Viewer ─────────────────────────────────────── */
+.editor-notebook-viewer {
+  flex: 1;
+  overflow: auto;
+  background-color: #1a1a2e;
+  padding: 16px;
+}
+
+.notebook-wrapper {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.notebook-wrapper > * {
+  margin-bottom: 8px;
+}
+
+.notebook-markdown {
+  color: #e0e0e0;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 8px 12px;
+}
+
+.notebook-markdown h1,
+.notebook-markdown h2,
+.notebook-markdown h3,
+.notebook-markdown h4 {
+  color: #ffffff;
+  margin-top: 16px;
+  margin-bottom: 8px;
+}
+
+.notebook-markdown p {
+  margin: 8px 0;
+}
+
+.notebook-markdown code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+.notebook-code-cell {
+  background: #1d1f21;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.notebook-execution-count {
+  color: #888;
+  font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+  font-size: 12px;
+  padding: 8px 12px;
+  min-width: 50px;
+  user-select: none;
+}
+
+.notebook-code-editor {
+  font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #e0e0e0;
+  padding: 8px 12px;
+  background: #1d1f21;
+  tab-size: 4;
+}
+
+.notebook-code-editor textarea {
+  color: #e0e0e0 !important;
+  caret-color: #e0e0e0 !important;
+}
+
+.notebook-stream-output {
+  background: #0d1117;
+  color: #c9d1d9;
+  font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.notebook-error-output {
+  background: #2d1117;
+  color: #f85149;
+  font-family: 'SF Mono', 'Fira Code', Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  border-top: 1px solid rgba(255, 50, 50, 0.15);
+}
+
+/* Output images (e.g. matplotlib plots) */
+.notebook-code-cell img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 8px auto;
+}
+
+/* Hide run buttons (read-only mode) */
+.notebook-wrapper button {
+  display: none;
+}
+
+
 .editor-code-viewer {
   flex: 1;
   display: flex;

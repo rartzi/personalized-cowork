@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import PdfViewer from './PdfViewer';
+import { JupyterNotebook, type Notebook } from '@ky28059/react-jupyter-renderer';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -55,7 +56,7 @@ const markdownComponents = messageMarkdownComponents;
 declare const __APP_VERSION__: string;
 
 // ─── Editor Tab Types ────────────────────────────────────────────────
-type EditorTabType = 'text' | 'pdf' | 'image' | 'html' | 'code';
+type EditorTabType = 'text' | 'pdf' | 'image' | 'html' | 'code' | 'notebook';
 
 interface EditorTab {
   id: string;
@@ -79,6 +80,7 @@ function detectTabType(filePath?: string, title?: string): EditorTabType {
   if (ext === 'pdf') return 'pdf';
   if (['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp', 'ico'].includes(ext)) return 'image';
   if (['html', 'htm'].includes(ext)) return 'html';
+  if (ext === 'ipynb') return 'notebook';
   if (['ts', 'tsx', 'js', 'jsx', 'py', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs',
        'rb', 'php', 'swift', 'kt', 'scala', 'sh', 'bash', 'zsh', 'ps1',
        'sql', 'r', 'lua', 'perl', 'pl', 'yaml', 'yml', 'toml', 'xml',
@@ -338,6 +340,39 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
       </>
     );
   }
+
+  if (tab.type === 'notebook') {
+    let notebook: Notebook | null = null;
+    try {
+      notebook = JSON.parse(tab.content);
+    } catch {
+      // Invalid JSON — show raw content as fallback
+    }
+    if (notebook) {
+      return (
+        <>
+          <div className="editor-header">
+            <span className="editor-title-label" title={tab.filePath}>{tab.title}</span>
+            <span className="editor-code-language">jupyter notebook</span>
+          </div>
+          <div className="editor-notebook-viewer">
+            <JupyterNotebook
+              notebook={notebook}
+              wrapperClassName="notebook-wrapper"
+              markdownClassName="notebook-markdown"
+              codeCellClassName="notebook-code-cell"
+              executionCountClassName="notebook-execution-count"
+              codeEditorClassName="notebook-code-editor"
+              streamOutputClassName="notebook-stream-output"
+              errorOutputClassName="notebook-error-output"
+            />
+          </div>
+        </>
+      );
+    }
+    // Fall through to code view if JSON parse fails
+  }
+
 
   if (tab.type === 'code') {
     const safeContent = tab.content || '';

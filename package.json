@@ -25,6 +25,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
     "@azure/msal-node": "^5.0.6",
+    "@ky28059/react-jupyter-renderer": "^1.0.4",
     "@microsoft/microsoft-graph-client": "^3.0.7",
     "docx": "^9.6.0",
     "electron-log": "^5.4.3",
