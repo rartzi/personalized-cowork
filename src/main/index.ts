@@ -483,11 +483,12 @@ function estimateMessageSize(msg: any): number {
  * This does NOT include system messages — those are added separately.
  * - Takes the last `maxMessages` non-system messages
  * - Ensures we don't orphan tool results (skips leading 'tool' messages)
+ * - Ensures every assistant tool_call has matching tool results
  * - Strips images from older messages to save tokens
  */
 function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   if (messages.length <= maxMessages) {
-    return messages;
+    return ensureToolCallIntegrity(messages);
   }
 
   console.log(`Selecting last ${maxMessages} of ${messages.length} messages for LLM (sliding window)`);
@@ -498,6 +499,9 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   while (recent.length > 0 && recent[0].role === 'tool') {
     recent = recent.slice(1);
   }
+
+  // Ensure tool call/result pairs are complete
+  recent = ensureToolCallIntegrity(recent);
 
   // Strip images from all but the last 6 messages
   const imageKeepThreshold = recent.length - 6;
@@ -513,6 +517,59 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   });
 
   return recent;
+}
+
+/**
+ * Ensure tool call/result integrity in a message array.
+ * - Every assistant message with tool_calls must have ALL matching tool results
+ * - Orphaned tool results (without preceding assistant tool_call) are removed
+ * - If an assistant message has tool_calls but missing results, strip the tool_calls
+ */
+function ensureToolCallIntegrity(messages: any[]): any[] {
+  // Collect all tool_call IDs from assistant messages and tool result IDs
+  const toolCallIds = new Set<string>();
+  const toolResultIds = new Set<string>();
+
+  for (const msg of messages) {
+    if (msg.role === 'assistant' && msg.tool_calls) {
+      for (const tc of msg.tool_calls) {
+        toolCallIds.add(tc.id);
+      }
+    }
+    if (msg.role === 'tool' && msg.tool_call_id) {
+      toolResultIds.add(msg.tool_call_id);
+    }
+  }
+
+  // Find mismatches
+  const callsWithoutResults = new Set([...toolCallIds].filter(id => !toolResultIds.has(id)));
+  const resultsWithoutCalls = new Set([...toolResultIds].filter(id => !toolCallIds.has(id)));
+
+  if (callsWithoutResults.size === 0 && resultsWithoutCalls.size === 0) {
+    return messages; // All good
+  }
+
+  console.log(`Tool call integrity fix: ${callsWithoutResults.size} calls without results, ${resultsWithoutCalls.size} results without calls`);
+
+  return messages.map(msg => {
+    // Strip tool_calls from assistant messages if their results are missing
+    if (msg.role === 'assistant' && msg.tool_calls) {
+      const validCalls = msg.tool_calls.filter((tc: any) => !callsWithoutResults.has(tc.id));
+      if (validCalls.length === 0) {
+        // All tool calls are orphaned — return as text-only message
+        const { tool_calls, ...rest } = msg;
+        return { ...rest, content: rest.content || '' };
+      }
+      if (validCalls.length < msg.tool_calls.length) {
+        return { ...msg, tool_calls: validCalls };
+      }
+    }
+    // Remove orphaned tool results
+    if (msg.role === 'tool' && msg.tool_call_id && resultsWithoutCalls.has(msg.tool_call_id)) {
+      return null; // Mark for removal
+    }
+    return msg;
+  }).filter(msg => msg !== null);
 }
 
 
@@ -1006,6 +1063,9 @@ Core rules:
       // No trimming needed — we already selected only recent messages in the sliding window
       let trimmedMessages = conversationMessages;
 
+      // Ensure tool call/result integrity before sending to API
+      trimmedMessages = ensureToolCallIntegrity(trimmedMessages);
+
       // Sanitize all messages to prevent broken JSON serialization
       trimmedMessages = trimmedMessages.map(sanitizeMessage);
 
@@ -1068,9 +1128,9 @@ Core rules:
       if (jsonError) {
         console.error(`JSON validation failed before API call: ${jsonError}`);
         console.log('Attempting minimal context recovery...');
-        // Keep only system message + last 10 messages
+        // Keep only system message + last 10 messages, ensuring tool call integrity
         const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
-        const nonSys = trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10);
+        const nonSys = ensureToolCallIntegrity(trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10));
         trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
         const retryError = validateMessagesJSON(trimmedMessages);
         if (retryError) {
@@ -1090,7 +1150,7 @@ Core rules:
       if (payloadSize > MAX_PAYLOAD_SIZE) {
         console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — reducing context`);
         const sysMsg = trimmedMessages.filter((m: any) => m.role === 'system');
-        const nonSys = trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10);
+        const nonSys = ensureToolCallIntegrity(trimmedMessages.filter((m: any) => m.role !== 'system').slice(-10));
         trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
         const newSize = estimatePayloadSize(trimmedMessages);
         console.log(`After reduction: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
@@ -1177,9 +1237,9 @@ Core rules:
         const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
         if (isRecoverable) {
           console.log('Recoverable API error detected — reducing context and retrying...');
-          // Keep system messages + last 10 messages
+          // Keep system messages + last 10 messages, ensuring tool call integrity
           const sysMsg = conversationMessages.filter((m: any) => m.role === 'system');
-          const nonSys = conversationMessages.filter((m: any) => m.role !== 'system').slice(-10);
+          const nonSys = ensureToolCallIntegrity(conversationMessages.filter((m: any) => m.role !== 'system').slice(-10));
           trimmedMessages = [...sysMsg, ...nonSys].map(sanitizeMessage);
           const retryPayloadSize = estimatePayloadSize(trimmedMessages);
           console.log(`Retry payload: ~${(retryPayloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
@@ -1480,8 +1540,15 @@ Core rules:
               onDone();
               return;
             }
+
+            // If there were partial tool calls being accumulated, discard them
+            // (they're incomplete and can't be executed)
+            if (toolCallsMap.size > 0) {
+              console.log(`Discarding ${toolCallsMap.size} incomplete tool call(s) from truncated response`);
+              toolCallsMap.clear();
+            }
             
-            // Add the partial assistant message to conversation history
+            // Add the partial assistant message to conversation history (text only, no tool_calls)
             if (assistantMessage.trim()) {
               conversationMessages.push({
                 role: 'assistant',
@@ -1494,6 +1561,11 @@ Core rules:
               role: 'user',
               content: '[System: Your previous response was cut off because it exceeded the maximum token limit. Continue exactly from where you stopped. Do not repeat what you already said. Do not apologize or explain the interruption — just seamlessly continue your response.]',
             });
+
+            // Ensure conversation integrity before continuing
+            const cleaned = ensureToolCallIntegrity(conversationMessages);
+            conversationMessages.length = 0;
+            conversationMessages.push(...cleaned);
             
             // Notify UI that we're auto-continuing
             onText('\n\n> *[Auto-continuing...]*\n\n');
