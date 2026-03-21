@@ -2653,27 +2653,30 @@ export class LocalMcpServer {
       // __dirname is dist/main/tools/ at runtime, so go up 3 levels to project root
       const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
 
-      // Use Python Core Graphics script for accurate visible-only capture
+      // Try Python Core Graphics script first (accurate visible-only capture)
       // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
-      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`, shellOptions());
-      const result = JSON.parse(stdout.trim());
+      try {
+        const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`, shellOptions());
+        const result = JSON.parse(stdout.trim());
 
-      if (result.displays && result.displays.length > 0) {
-        for (const display of result.displays) {
-          try {
-            const imageBuffer = await fs.readFile(display.path);
-            const base64 = imageBuffer.toString('base64');
-            const mimeType = display.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-            images.push(`data:${mimeType};base64,${base64}`);
-            // Clean up
-            await fs.unlink(display.path).catch(() => {});
-          } catch {
-            // Skip failed reads
+        if (result.displays && result.displays.length > 0) {
+          for (const display of result.displays) {
+            try {
+              const imageBuffer = await fs.readFile(display.path);
+              const base64 = imageBuffer.toString('base64');
+              const mimeType = display.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
+              images.push(`data:${mimeType};base64,${base64}`);
+              await fs.unlink(display.path).catch(() => {});
+            } catch {
+              // Skip failed reads
+            }
           }
         }
+      } catch (pythonErr) {
+        console.warn('[Screenshot] Python script failed, will try screencapture fallback:', pythonErr);
       }
 
-      // Fallback: if Python script failed, use screencapture with JPEG
+      // Fallback: if Python script failed or produced no images, use screencapture
       if (images.length === 0) {
         await fs.mkdir(tmpDir, { recursive: true });
         const tmpPath = `${tmpDir}/fallback.jpg`;
