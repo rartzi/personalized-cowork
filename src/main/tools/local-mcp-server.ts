@@ -17,6 +17,26 @@ import {
 
 const execAsync = promisify(exec);
 
+/** Build exec options with a full PATH (macOS Electron inherits a minimal PATH when launched from Finder) */
+function shellOptions(cwd?: string): Record<string, unknown> {
+  const fullPath = [
+    '/usr/local/bin',
+    '/opt/homebrew/bin',
+    '/opt/homebrew/sbin',
+    '/usr/bin',
+    '/bin',
+    '/usr/sbin',
+    '/sbin',
+    process.env.PATH || '',
+  ].join(':');
+  const opts: Record<string, unknown> = {
+    env: { ...process.env, PATH: fullPath },
+    shell: true,
+  };
+  if (cwd) opts.cwd = cwd;
+  return opts;
+}
+
 /**
  * Local MCP Server
  *
@@ -1051,7 +1071,7 @@ export class LocalMcpServer {
 
   private async executeCommand(command: string, cwd?: string): Promise<any> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       const { stdout, stderr } = await execAsync(command, options);
       return {
         stdout: stdout.trim(),
@@ -1213,7 +1233,7 @@ export class LocalMcpServer {
   // Git operations
   private async gitStatus(cwd?: string): Promise<any> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       const { stdout, stderr } = await execAsync('git status --porcelain', options);
 
       // Parse porcelain output
@@ -1237,7 +1257,7 @@ export class LocalMcpServer {
 
   private async gitDiff(filePath?: string, staged?: boolean, cwd?: string): Promise<string> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       let command = 'git diff';
 
       if (staged) {
@@ -1258,7 +1278,7 @@ export class LocalMcpServer {
 
   private async gitAdd(paths: string[], cwd?: string): Promise<string> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       const pathsStr = paths.map(p => `"${p}"`).join(' ');
       const { stdout, stderr } = await execAsync(`git add ${pathsStr}`, options);
 
@@ -1271,7 +1291,7 @@ export class LocalMcpServer {
 
   private async gitCommit(message: string, cwd?: string): Promise<string> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       // Escape message for shell
       const escapedMessage = message.replace(/"/g, '\\"');
       const { stdout, stderr } = await execAsync(`git commit -m "${escapedMessage}"`, options);
@@ -1285,7 +1305,7 @@ export class LocalMcpServer {
 
   private async gitLog(maxCount?: number, oneline?: boolean, cwd?: string): Promise<string> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       const limit = maxCount || 10;
       let command = `git log -n ${limit}`;
 
@@ -1303,7 +1323,7 @@ export class LocalMcpServer {
 
   private async gitBranch(action?: string, name?: string, cwd?: string): Promise<any> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       const act = action || 'list';
 
       switch (act) {
@@ -1345,7 +1365,7 @@ export class LocalMcpServer {
 
   private async gitCheckout(target: string, createBranch?: boolean, cwd?: string): Promise<string> {
     try {
-      const options = cwd ? { cwd } : {};
+      const options = shellOptions(cwd);
       let command = 'git checkout';
 
       if (createBranch) {
@@ -2073,7 +2093,7 @@ export class LocalMcpServer {
 
       // Open in Word
       try {
-        await execAsync(`open "${filePath}"`);
+        await execAsync(`open "${filePath}"`, shellOptions());
       } catch {
         // Ignore if open fails (e.g., Word not installed)
       }
@@ -2220,7 +2240,7 @@ export class LocalMcpServer {
 
       // Open in Excel
       try {
-        await execAsync(`open "${resolvedPath}"`);
+        await execAsync(`open "${resolvedPath}"`, shellOptions());
       } catch {
         // Ignore if Excel not installed
       }
@@ -2381,7 +2401,7 @@ export class LocalMcpServer {
 
       // Open in Excel
       try {
-        await execAsync(`open "${filePath}"`);
+        await execAsync(`open "${filePath}"`, shellOptions());
       } catch {
         // Ignore if Excel not installed
       }
@@ -2619,7 +2639,7 @@ export class LocalMcpServer {
 
       // Use Python Core Graphics script for accurate visible-only capture
       // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
-      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`);
+      const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`, shellOptions());
       const result = JSON.parse(stdout.trim());
 
       if (result.displays && result.displays.length > 0) {
@@ -2642,7 +2662,7 @@ export class LocalMcpServer {
         await fs.mkdir(tmpDir, { recursive: true });
         const tmpPath = `${tmpDir}/fallback.jpg`;
         // -x = no sound, -t jpg = JPEG format
-        await execAsync(`screencapture -x -t jpg "${tmpPath}"`);
+        await execAsync(`screencapture -x -t jpg "${tmpPath}"`, shellOptions());
         const imageBuffer = await fs.readFile(tmpPath);
         const base64 = imageBuffer.toString('base64');
         images.push(`data:image/jpeg;base64,${base64}`);
@@ -2698,7 +2718,7 @@ export class LocalMcpServer {
 
     // Kill any currently speaking process first to prevent overlapping speech
     try {
-      await execAsync('killall say 2>/dev/null || true');
+      await execAsync('killall say 2>/dev/null || true', shellOptions());
     } catch {
       // Ignore if no say process running
     }
@@ -2709,7 +2729,7 @@ export class LocalMcpServer {
     // Wait for speech to complete before returning (prevents overlapping speech)
     const cmd = `say -v "${selectedVoice}" -r ${selectedRate} '${sanitizedText}'`;
     try {
-      await execAsync(cmd);
+      await execAsync(cmd, shellOptions());
     } catch (err: any) {
       // say returns error when killed (by next speak call), that's OK
       if (!err.killed && err.code !== null) {

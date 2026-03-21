@@ -82,27 +82,69 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   const docRef = useRef(doc);
   docRef.current = doc;
 
-  // Listen for cell output events
+  // Listen for cell output, status, done, and error events from backend
   useEffect(() => {
-    if (!api?.onJupyterCellOutput) return;
-    const cleanup = api.onJupyterCellOutput((data: CellOutputEvent) => {
-      const { cellId, output } = data;
-      if (output.type === 'status') {
-        const state = output.content.execution_state as string;
-        setKernelBusy(state === 'busy');
-        if (state === 'idle') {
-          setDoc(prev => ({ ...prev, cells: prev.cells.map(c => c.id === cellId ? { ...c, executing: false } : c) }));
-        }
-        return;
-      }
-      const newOutput = convertOutput(output, execCountRef.current);
-      if (!newOutput) return;
-      setDoc(prev => ({
-        ...prev,
-        cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [...c.outputs, newOutput] } : c),
+    const cleanups: (() => void)[] = [];
+
+    // Cell outputs (stream, execute_result, display_data, error)
+    if (api?.onJupyterCellOutput) {
+      cleanups.push(api.onJupyterCellOutput((data: CellOutputEvent) => {
+        const { cellId, output } = data;
+        const newOutput = convertOutput(output, execCountRef.current);
+        if (!newOutput) return;
+        setDoc(prev => ({
+          ...prev,
+          cells: prev.cells.map((c: NotebookCell) =>
+            c.id === cellId ? { ...c, outputs: [...c.outputs, newOutput] } : c
+          ),
+        }));
       }));
-    });
-    return cleanup;
+    }
+
+    // Kernel status changes (busy/idle)
+    if (api?.onJupyterCellStatus) {
+      cleanups.push(api.onJupyterCellStatus((data: { cellId: string; status: string }) => {
+        const { cellId, status } = data;
+        setKernelBusy(status === 'busy');
+        if (status === 'idle') {
+          setDoc(prev => ({
+            ...prev,
+            cells: prev.cells.map((c: NotebookCell) =>
+              c.id === cellId ? { ...c, executing: false } : c
+            ),
+          }));
+        }
+      }));
+    }
+
+    // Execution complete
+    if (api?.onJupyterCellDone) {
+      cleanups.push(api.onJupyterCellDone((data: { cellId: string }) => {
+        setDoc(prev => ({
+          ...prev,
+          cells: prev.cells.map((c: NotebookCell) =>
+            c.id === data.cellId ? { ...c, executing: false } : c
+          ),
+        }));
+        setKernelBusy(false);
+      }));
+    }
+
+    // Execution error
+    if (api?.onJupyterCellError) {
+      cleanups.push(api.onJupyterCellError((data: { cellId: string; error: string }) => {
+        console.error(`Cell ${data.cellId} error:`, data.error);
+        setDoc(prev => ({
+          ...prev,
+          cells: prev.cells.map((c: NotebookCell) =>
+            c.id === data.cellId ? { ...c, executing: false } : c
+          ),
+        }));
+        setKernelBusy(false);
+      }));
+    }
+
+    return () => cleanups.forEach(fn => fn());
   }, []);
 
   // Server & Kernel Management

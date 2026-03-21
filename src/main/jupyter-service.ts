@@ -99,7 +99,19 @@ export class JupyterService extends EventEmitter {
         '--ServerApp.disable_check_xsrf=True',
       ], {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env },
+        env: {
+          ...process.env,
+          PATH: [
+            '/opt/homebrew/bin',
+            '/opt/homebrew/sbin',
+            '/usr/local/bin',
+            '/usr/bin',
+            '/bin',
+            '/usr/sbin',
+            '/sbin',
+            process.env.PATH,
+          ].filter(Boolean).join(':'),
+        },
       });
 
       this.serverProcess = proc;
