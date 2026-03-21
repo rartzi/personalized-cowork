@@ -697,7 +697,7 @@ Format as Markdown with clear section headers.`
           content: `Please summarize this conversation:\n\n${truncatedText}`
         }
       ],
-      max_tokens: 4096,
+      max_tokens: 16384,
     });
 
     const summary = response.choices[0]?.message?.content;
@@ -733,7 +733,7 @@ async function chat(messages: ChatMessage[]): Promise<{ success: boolean; conten
     const response = await openai.chat.completions.create({
       model: AZ_AVATAR_AI_MODEL,
       messages: messages,
-      max_tokens: 4096,
+      max_tokens: 16384,
     });
 
     const content = response.choices[0]?.message?.content;
@@ -950,6 +950,8 @@ Core rules:
     // Agentic loop: continue until we get a final response
     let maxIterations = 100; // Safety limit to prevent infinite loops
     let iteration = 0;
+    let continuationCount = 0; // Track auto-continuations due to max_tokens
+    const maxContinuations = 5; // Safety limit for auto-continue
 
     while (iteration < maxIterations) {
       iteration++;
@@ -1101,7 +1103,7 @@ Core rules:
           model: AZ_AVATAR_AI_MODEL,
           messages: trimmedMessages,
           ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-          max_tokens: 4096,
+          max_tokens: 16384,
           stream: true,
         });
       } catch (apiError) {
@@ -1186,7 +1188,7 @@ Core rules:
               model: AZ_AVATAR_AI_MODEL,
               messages: trimmedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-              max_tokens: 4096,
+              max_tokens: 16384,
               stream: true,
             });
             console.log('Retry succeeded after emergency trim');
@@ -1467,8 +1469,45 @@ Core rules:
             break;
           }
 
-          // If we got a stop or length, we're done
-          if (finishReason === 'stop' || finishReason === 'length') {
+          // If response was cut off due to max_tokens, auto-continue
+          if (finishReason === 'length') {
+            continuationCount++;
+            console.log(`=== Response truncated (max_tokens reached) — auto-continuing (${continuationCount}/${maxContinuations}) ===`);
+            
+            if (continuationCount > maxContinuations) {
+              console.warn('Max auto-continuations reached, stopping.');
+              onText('\n\n_[Response was truncated. Max auto-continuations reached.]_');
+              onDone();
+              return;
+            }
+            
+            // Add the partial assistant message to conversation history
+            if (assistantMessage.trim()) {
+              conversationMessages.push({
+                role: 'assistant',
+                content: assistantMessage,
+              });
+            }
+            
+            // Add a user message to prompt continuation
+            conversationMessages.push({
+              role: 'user',
+              content: '[System: Your previous response was cut off because it exceeded the maximum token limit. Continue exactly from where you stopped. Do not repeat what you already said. Do not apologize or explain the interruption — just seamlessly continue your response.]',
+            });
+            
+            // Notify UI that we're auto-continuing
+            onText('\n\n> *[Auto-continuing...]*\n\n');
+            
+            // Reset for next iteration
+            assistantMessage = '';
+            toolCallsMap.clear();
+            
+            // Continue the agentic loop
+            break;
+          }
+
+          // If we got a normal stop, we're done
+          if (finishReason === 'stop') {
             console.log('=== Agentic chat completed ===\n');
 
             // Auto-TTS: if voice mode is on, speak the assistant's response
