@@ -1,9 +1,11 @@
 /**
  * CellEditor.tsx — A single notebook cell with editable source and outputs.
+ * Code cells use a syntax-highlighted overlay (PrismJS) behind a transparent textarea.
  * Markdown cells show rendered preview unless in edit mode (double-click to edit).
  */
-import React, { useCallback, useRef, useEffect } from 'react';
+import React, { useCallback, useRef, useEffect, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
+import Prism from 'prismjs';
 import { NotebookCell } from './NotebookTypes';
 import CellOutput from './CellOutput';
 
@@ -20,6 +22,37 @@ interface CellEditorProps {
   onMoveUp: (id: string) => void;
   onMoveDown: (id: string) => void;
   onTypeChange: (id: string, newType: 'code' | 'markdown' | 'raw') => void;
+}
+
+/** Map notebook kernel language to Prism grammar key */
+function getPrismLang(cell: NotebookCell): string {
+  const meta = cell.metadata as any;
+  const lang = meta?.language || meta?.kernelspec?.language || 'python';
+  const map: Record<string, string> = {
+    python: 'python', python3: 'python', py: 'python',
+    javascript: 'javascript', js: 'javascript',
+    typescript: 'typescript', ts: 'typescript',
+    jsx: 'jsx', tsx: 'tsx',
+    java: 'java', c: 'c', cpp: 'cpp', csharp: 'csharp',
+    go: 'go', rust: 'rust', ruby: 'ruby', php: 'php',
+    swift: 'swift', kotlin: 'kotlin',
+    html: 'markup', xml: 'markup', svg: 'markup',
+  };
+  return map[lang.toLowerCase()] || 'python';
+}
+
+/** Highlight source code with PrismJS, returns HTML string */
+function highlightCode(source: string, lang: string): string {
+  const grammar = Prism.languages[lang];
+  if (!grammar) return escapeHtml(source);
+  return Prism.highlight(source, grammar, lang);
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 const CellEditor: React.FC<CellEditorProps> = ({
@@ -75,8 +108,17 @@ const CellEditor: React.FC<CellEditorProps> = ({
   const execLabel = cell.executing ? '*' : (cell.execution_count ?? ' ');
 
   // Markdown cells: show rendered preview unless in edit mode (double-click)
-  // Code cells: always show textarea
   const showMarkdownPreview = cell.cell_type === 'markdown' && !isEditing;
+
+  // Syntax-highlighted HTML for code cells
+  const prismLang = useMemo(() => getPrismLang(cell), [cell]);
+  const highlightedHtml = useMemo(() => {
+    if (cell.cell_type !== 'code') return '';
+    return highlightCode(source, prismLang);
+  }, [source, prismLang, cell.cell_type]);
+
+  // Ensure highlighted <pre> ends with newline so it matches textarea height
+  const displayHtml = highlightedHtml + '\n';
 
   return (
     <div
@@ -108,7 +150,24 @@ const CellEditor: React.FC<CellEditorProps> = ({
           <div className="nb-markdown-preview">
             <ReactMarkdown>{source || '*empty markdown cell*'}</ReactMarkdown>
           </div>
+        ) : cell.cell_type === 'code' ? (
+          /* Syntax-highlighted code editor: overlay <pre> + transparent <textarea> */
+          <div className="nb-code-editor">
+            <pre className={`nb-code-highlight language-${prismLang}`} aria-hidden="true">
+              <code dangerouslySetInnerHTML={{ __html: displayHtml }} />
+            </pre>
+            <textarea
+              ref={textareaRef}
+              className="nb-cell-source nb-cell-source-overlay"
+              value={source}
+              onChange={handleChange}
+              onKeyDown={handleKeyDown}
+              spellCheck={false}
+              rows={1}
+            />
+          </div>
         ) : (
+          /* Markdown edit mode or raw cells */
           <textarea ref={textareaRef} className="nb-cell-source" value={source}
                     onChange={handleChange} onKeyDown={handleKeyDown} spellCheck={false} rows={1} />
         )}
