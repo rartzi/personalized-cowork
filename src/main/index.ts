@@ -2,7 +2,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 
-import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage, protocol, net } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage, protocol, net, session } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -1859,6 +1859,28 @@ function createWindow() {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
   }
+
+  // Strip X-Frame-Options and frame-ancestors from responses so external sites can be embedded in iframes
+  mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = { ...details.responseHeaders };
+    // Remove headers that prevent iframe embedding (case-insensitive key matching)
+    for (const key of Object.keys(responseHeaders)) {
+      const lower = key.toLowerCase();
+      if (lower === 'x-frame-options') {
+        delete responseHeaders[key];
+      }
+      // Remove frame-ancestors from CSP (but keep the rest of the CSP)
+      if (lower === 'content-security-policy' || lower === 'content-security-policy-report-only') {
+        const values = responseHeaders[key];
+        if (values) {
+          responseHeaders[key] = values.map((v: string) =>
+            v.replace(/frame-ancestors\s+[^;]+;?/gi, '').trim()
+          );
+        }
+      }
+    }
+    callback({ cancel: false, responseHeaders });
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
