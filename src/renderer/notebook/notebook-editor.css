@@ -37,6 +37,13 @@
 .nb-btn-danger { color: #f38ba8 !important; }
 .nb-btn-danger:hover { background: #45475a !important; border-color: #f38ba8 !important; }
 
+/* Status bar */
+.nb-status-bar {
+  padding: 4px 12px; font-size: 11px; color: #a6adc8; background: #11111b;
+  border-bottom: 1px solid #313244; cursor: pointer; flex-shrink: 0;
+}
+.nb-status-bar:hover { color: #cdd6f4; }
+
 /* Cells container */
 .nb-cells { flex: 1; overflow-y: auto; padding: 12px; }
 

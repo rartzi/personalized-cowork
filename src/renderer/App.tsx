@@ -295,6 +295,42 @@ function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorder, onNewTa
 }
 
 // ─── Editor Content Pane (shared between inline & pop-out) ───────────
+// ─── Error Boundary for Editor Content ──────────────────────────────
+class EditorErrorBoundary extends React.Component<
+  { children: React.ReactNode; tabId: string; tabTitle: string },
+  { hasError: boolean; error: Error | null }
+> {
+  constructor(props: any) {
+    super(props);
+    this.state = { hasError: false, error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error('[EditorErrorBoundary] Caught error in tab:', this.props.tabTitle, error, errorInfo);
+  }
+  componentDidUpdate(prevProps: any) {
+    // Reset error state when switching tabs
+    if (prevProps.tabId !== this.props.tabId) {
+      this.setState({ hasError: false, error: null });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div style={{ padding: 20, color: '#ff6b6b', fontFamily: 'monospace' }}>
+          <h3>⚠️ Error rendering tab: {this.props.tabTitle}</h3>
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{this.state.error?.message}</pre>
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 10, opacity: 0.7 }}>{this.state.error?.stack}</pre>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+
 function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }: {
   tab: EditorTab;
   onContentChange: (content: string) => void;
@@ -619,12 +655,14 @@ function EditorWindow() {
         onNewTab={handleNewTab}
       />
       {activeTab && (
-        <EditorContent
-          tab={activeTab}
-          onContentChange={(content) => updateTab(activeTab.id, { content })}
-          onTitleChange={(title) => updateTab(activeTab.id, { title })}
-          onViewModeChange={(viewMode) => updateTab(activeTab.id, { viewMode })}
-        />
+        <EditorErrorBoundary tabId={activeTab.id} tabTitle={activeTab.title}>
+          <EditorContent
+            tab={activeTab}
+            onContentChange={(content) => updateTab(activeTab.id, { content })}
+            onTitleChange={(title) => updateTab(activeTab.id, { title })}
+            onViewModeChange={(viewMode) => updateTab(activeTab.id, { viewMode })}
+          />
+        </EditorErrorBoundary>
       )}
     </div>
   );
@@ -2081,12 +2119,14 @@ function App() {
               </div>
             </div>
             {activeTab && (
-              <EditorContent
-                tab={activeTab}
-                onContentChange={(content) => updateEditorTab(activeTab.id, { content })}
-                onTitleChange={(title) => updateEditorTab(activeTab.id, { title })}
-                onViewModeChange={(viewMode) => updateEditorTab(activeTab.id, { viewMode })}
-              />
+              <EditorErrorBoundary tabId={activeTab.id} tabTitle={activeTab.title}>
+                <EditorContent
+                  tab={activeTab}
+                  onContentChange={(content) => updateEditorTab(activeTab.id, { content })}
+                  onTitleChange={(title) => updateEditorTab(activeTab.id, { title })}
+                  onViewModeChange={(viewMode) => updateEditorTab(activeTab.id, { viewMode })}
+                />
+              </EditorErrorBoundary>
             )}
           </div>
         )}

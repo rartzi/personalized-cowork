@@ -1139,13 +1139,14 @@ export class LocalMcpServer {
       }
     }
 
-    target.webContents.send('editor-set-content', {
+    const payload = {
       content,
       title: title || (resolvedPath ? path.basename(resolvedPath) : 'Untitled'),
       tabIndex: tabIndex !== undefined ? tabIndex : undefined,
       filePath: resolvedPath,
       fileDataUrl,
-    });
+    };
+    target.webContents.send('editor-set-content', payload);
     // Also notify main window to update its state if editor is popped out
     if (this.editorWindow && !this.editorWindow.isDestroyed() && this.mainWindow) {
       this.mainWindow.webContents.send('editor-external-content-updated', { content, title: title || 'Untitled' });

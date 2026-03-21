@@ -78,15 +78,17 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   const [kernelSpecs, setKernelSpecs] = useState<KernelSpec[]>([]);
   const [activeKernel, setActiveKernel] = useState<KernelInfo | null>(null);
   const [kernelBusy, setKernelBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string>('');
   const execCountRef = useRef(0);
   const docRef = useRef(doc);
+  const activeKernelRef = useRef(activeKernel);
   docRef.current = doc;
+  activeKernelRef.current = activeKernel;
 
   // Listen for cell output, status, done, and error events from backend
   useEffect(() => {
     const cleanups: (() => void)[] = [];
 
-    // Cell outputs (stream, execute_result, display_data, error)
     if (api?.onJupyterCellOutput) {
       cleanups.push(api.onJupyterCellOutput((data: CellOutputEvent) => {
         const { cellId, output } = data;
@@ -101,23 +103,20 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       }));
     }
 
-    // Kernel status changes (busy/idle)
     if (api?.onJupyterCellStatus) {
       cleanups.push(api.onJupyterCellStatus((data: { cellId: string; status: string }) => {
-        const { cellId, status } = data;
-        setKernelBusy(status === 'busy');
-        if (status === 'idle') {
+        setKernelBusy(data.status === 'busy');
+        if (data.status === 'idle') {
           setDoc(prev => ({
             ...prev,
             cells: prev.cells.map((c: NotebookCell) =>
-              c.id === cellId ? { ...c, executing: false } : c
+              c.id === data.cellId ? { ...c, executing: false } : c
             ),
           }));
         }
       }));
     }
 
-    // Execution complete
     if (api?.onJupyterCellDone) {
       cleanups.push(api.onJupyterCellDone((data: { cellId: string }) => {
         setDoc(prev => ({
@@ -130,10 +129,10 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       }));
     }
 
-    // Execution error
     if (api?.onJupyterCellError) {
       cleanups.push(api.onJupyterCellError((data: { cellId: string; error: string }) => {
         console.error(`Cell ${data.cellId} error:`, data.error);
+        setStatusMsg(`Error: ${data.error}`);
         setDoc(prev => ({
           ...prev,
           cells: prev.cells.map((c: NotebookCell) =>
@@ -147,44 +146,72 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
+  // Start kernel by spec name (uses ref to avoid stale closure)
+  const startKernel = useCallback(async (specName: string) => {
+    setStatusMsg(`Starting kernel: ${specName}...`);
+    const current = activeKernelRef.current;
+    if (current) {
+      await api.jupyterStopKernel(current.id);
+    }
+    const result = await api.jupyterStartKernel(specName);
+    if (result.success) {
+      setActiveKernel(result.kernel);
+      setKernelBusy(false);
+      setStatusMsg(`Kernel ready: ${specName}`);
+    } else {
+      setStatusMsg(`Failed to start kernel: ${result.error || 'unknown error'}`);
+    }
+  }, []);
+
   // Server & Kernel Management
   const startServer = useCallback(async () => {
     setConnecting(true);
+    setStatusMsg('Starting Jupyter server...');
     try {
       const result = await api.jupyterEnsureServer();
       if (result.success) {
         setServerRunning(true);
+        setStatusMsg('Server started. Fetching kernels...');
         const specsResult = await api.jupyterListKernelSpecs();
-        if (specsResult.success) {
+        if (specsResult.success && specsResult.specs.length > 0) {
           setKernelSpecs(specsResult.specs);
           const nbKernel = doc.metadata.kernelspec?.name || 'python3';
           const match = specsResult.specs.find((s: KernelSpec) => s.name === nbKernel);
-          if (match) selectKernel(match.name);
+          if (match) {
+            await startKernel(match.name);
+          } else {
+            setStatusMsg(`Kernel "${nbKernel}" not found. Select one manually.`);
+          }
+        } else {
+          setStatusMsg('No kernel specs found. Check Jupyter installation.');
         }
+      } else {
+        setStatusMsg(`Server failed: ${result.error || 'unknown error'}`);
       }
-    } catch (err) {
-      console.error('Failed to start server:', err);
+    } catch (err: any) {
+      console.error('[Notebook] Failed to start server:', err);
+      setStatusMsg(`Error: ${err.message || err}`);
     }
     setConnecting(false);
-  }, [doc.metadata.kernelspec?.name]);
+  }, [doc.metadata.kernelspec?.name, startKernel]);
 
   const selectKernel = useCallback(async (specName: string) => {
-    if (activeKernel) await api.jupyterStopKernel(activeKernel.id);
-    const result = await api.jupyterStartKernel(specName);
-    if (result.success) { setActiveKernel(result.kernel); setKernelBusy(false); }
-  }, [activeKernel]);
+    await startKernel(specName);
+  }, [startKernel]);
 
   const restartKernel = useCallback(async () => {
-    if (!activeKernel) return;
-    await api.jupyterRestartKernel(activeKernel.id);
+    if (!activeKernelRef.current) return;
+    setStatusMsg('Restarting kernel...');
+    await api.jupyterRestartKernel(activeKernelRef.current.id);
     execCountRef.current = 0;
     setKernelBusy(false);
-  }, [activeKernel]);
+    setStatusMsg('Kernel restarted.');
+  }, []);
 
   const interruptKernel = useCallback(async () => {
-    if (!activeKernel) return;
-    await api.jupyterInterruptKernel(activeKernel.id);
-  }, [activeKernel]);
+    if (!activeKernelRef.current) return;
+    await api.jupyterInterruptKernel(activeKernelRef.current.id);
+  }, []);
 
   // Cell Operations
   const updateCellSource = useCallback((cellId: string, source: string[]) => {
@@ -193,7 +220,10 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   }, []);
 
   const runCell = useCallback(async (cellId: string) => {
-    if (!activeKernel) return;
+    if (!activeKernelRef.current) {
+      setStatusMsg('No kernel running. Click "Start Jupyter" first.');
+      return;
+    }
     const cell = docRef.current.cells.find(c => c.id === cellId);
     if (!cell || cell.cell_type !== 'code') return;
     execCountRef.current += 1;
@@ -202,10 +232,10 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       ...prev,
       cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [], executing: true, execution_count: count } : c),
     }));
-    await api.jupyterExecute(activeKernel.id, cell.source.join(''), cellId);
+    await api.jupyterExecute(activeKernelRef.current.id, cell.source.join(''), cellId);
     const idx = docRef.current.cells.findIndex(c => c.id === cellId);
     if (idx < docRef.current.cells.length - 1) setSelectedCell(docRef.current.cells[idx + 1].id);
-  }, [activeKernel]);
+  }, []);
 
   const runAllCells = useCallback(async () => {
     for (const cell of docRef.current.cells) {
@@ -266,6 +296,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     try {
       await api.writeFile(filePath, json);
       setDirty(false);
+      setStatusMsg('Saved.');
     } catch (err) {
       console.error('Failed to save:', err);
     }
@@ -290,6 +321,11 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
         onRunAll={runAllCells} onRunSelected={() => runCell(selectedCell)}
         onAddCell={addCell} onSave={saveNotebook}
       />
+      {statusMsg && (
+        <div className="nb-status-bar" onClick={() => setStatusMsg('')}>
+          {statusMsg}
+        </div>
+      )}
       <div className="nb-cells">
         {doc.cells.map((cell, index) => (
           <CellEditor key={cell.id} cell={cell} index={index} isSelected={cell.id === selectedCell}

@@ -121,6 +121,10 @@ export class LocalToolExecutor {
               type: 'number',
               description: 'Target a specific tab by index (0-based). If provided, updates that tab instead of creating a new one. Use get_editor_content to see available tabs and their indices.',
             },
+            filePath: {
+              type: 'string',
+              description: 'File path for file-backed tabs (PDFs, images, code files). The editor auto-detects the type and renders accordingly.',
+            },
           },
           required: ['content'],
         },
@@ -206,7 +210,7 @@ export class LocalToolExecutor {
         return this.getFileInfo(args.path as string);
 
       case 'set_editor_content':
-        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined);
+        return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined, undefined, args.filePath as string | undefined);
 
       case 'get_editor_content':
         return this.getEditorContent();
