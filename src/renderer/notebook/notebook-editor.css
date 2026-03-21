@@ -156,12 +156,15 @@
 }
 
 /* ── Syntax-highlighted code preview (read-only, click to edit) */
-.nb-code-highlight {
+/* Override Prism Tomorrow theme globals for notebook cells */
+.nb-code-highlight,
+.nb-code-highlight[class*="language-"],
+pre.nb-code-highlight {
   margin: 0;
   padding: 10px 14px;
-  background: #140f18;
+  background: #140f18 !important;
   font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 12px;
+  font-size: 11px !important;
   line-height: 1.5;
   tab-size: 4;
   white-space: pre-wrap;
@@ -171,9 +174,10 @@
   border-radius: 4px;
   color: var(--text-primary, #f5f5f5);
 }
-.nb-code-highlight code {
+.nb-code-highlight code,
+.nb-code-highlight code[class*="language-"] {
   font-family: inherit;
-  font-size: inherit;
+  font-size: inherit !important;
   line-height: inherit;
   background: none !important;
   padding: 0 !important;
@@ -188,7 +192,7 @@
   background: #140f18;
   color: var(--text-primary, #f5f5f5);
   font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
-  font-size: 12px;
+  font-size: 11px;
   line-height: 1.5;
   resize: none;
   overflow: hidden;
@@ -268,13 +272,13 @@
 }
 .nb-markdown-preview th { background: var(--bg-tertiary, #2e2438); font-weight: 600; }
 
-/* ── Prism token colors for notebook code cells ─────────────── */
+/* ── Prism token colors for notebook code cells (override global prism-tomorrow theme) */
 .nb-code-highlight .token.comment,
 .nb-code-highlight .token.prolog,
 .nb-code-highlight .token.doctype,
-.nb-code-highlight .token.cdata { color: #6a5f7a; font-style: italic; }
+.nb-code-highlight .token.cdata { color: #6a5f7a !important; font-style: italic; }
 
-.nb-code-highlight .token.punctuation { color: #b0a0b8; }
+.nb-code-highlight .token.punctuation { color: #b0a0b8 !important; }
 .nb-code-highlight .token.namespace { opacity: 0.8; }
 
 .nb-code-highlight .token.property,
@@ -282,31 +286,32 @@
 .nb-code-highlight .token.boolean,
 .nb-code-highlight .token.number,
 .nb-code-highlight .token.constant,
-.nb-code-highlight .token.symbol { color: #f0ab00; }
+.nb-code-highlight .token.symbol { color: #f0ab00 !important; }
 
 .nb-code-highlight .token.selector,
 .nb-code-highlight .token.attr-name,
 .nb-code-highlight .token.string,
-.nb-code-highlight .token.char,
-.nb-code-highlight .token.builtin { color: #e8c98a; }
+.nb-code-highlight .token.char { color: #e8c98a !important; }
 
 .nb-code-highlight .token.operator,
 .nb-code-highlight .token.entity,
 .nb-code-highlight .token.url,
-.nb-code-highlight .token.variable { color: #e0b0ff; }
+.nb-code-highlight .token.variable { color: #e0b0ff !important; }
 
 .nb-code-highlight .token.atrule,
 .nb-code-highlight .token.attr-value,
 .nb-code-highlight .token.function,
-.nb-code-highlight .token.class-name { color: #d40f7d; }
+.nb-code-highlight .token.class-name { color: #d40f7d !important; }
 
-.nb-code-highlight .token.keyword { color: #c792ea; font-weight: 600; }
-.nb-code-highlight .token.regex { color: #f0ab00; }
-.nb-code-highlight .token.important { color: #e85d75; font-weight: 600; }
+.nb-code-highlight .token.keyword { color: #c792ea !important; font-weight: 600; }
+.nb-code-highlight .token.regex { color: #f0ab00 !important; }
+.nb-code-highlight .token.important { color: #e85d75 !important; font-weight: 600; }
 
-.nb-code-highlight .token.decorator { color: #d40f7d; }
-.nb-code-highlight .token.builtin { color: #7ec8c8; }
-.nb-code-highlight .token.triple-quoted-string { color: #e8c98a; }
+.nb-code-highlight .token.decorator { color: #d40f7d !important; }
+.nb-code-highlight .token.builtin { color: #7ec8c8 !important; }
+.nb-code-highlight .token.triple-quoted-string { color: #e8c98a !important; }
+.nb-code-highlight .token.inserted { color: #e8c98a !important; }
+.nb-code-highlight .token.deleted { color: #e85d75 !important; }
 
 
 /* ── Cell outputs ────────────────────────────────────────────── */
