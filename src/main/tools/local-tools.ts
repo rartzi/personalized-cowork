@@ -1,11 +1,20 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import * as os from 'os';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { BrowserWindow, ipcMain } from 'electron';
 import { McpTool } from '../../shared/tool-types';
 
 const execAsync = promisify(exec);
+
+/** Expand leading ~ to the user's home directory */
+function expandTilde(filePath: string): string {
+  if (filePath.startsWith('~/') || filePath === '~') {
+    return path.join(os.homedir(), filePath.slice(1));
+  }
+  return filePath;
+}
 
 /**
  * Local tool executor for filesystem and CLI operations.
@@ -340,17 +349,25 @@ export class LocalToolExecutor {
       throw new Error('Main window not available');
     }
 
-    // If filePath is provided but content is empty/trivial, read from disk
-    let resolvedContent = content;
+    // Resolve filePath: expand ~ and make absolute
+    let resolvedFilePath = filePath;
     if (filePath) {
-      const isTrivial = !content || content.trim() === '' || content.trim() === '{}' || content.trim() === '[]';
+      resolvedFilePath = path.resolve(expandTilde(filePath));
+    }
+
+    // If filePath is provided but content is empty/trivial, read from disk.
+    // This handles the case where the LLM calls set_editor_content with filePath
+    // but passes placeholder content (e.g. "{}" for notebooks).
+    let resolvedContent = content;
+    if (resolvedFilePath) {
+      const isTrivial = !content || content.trim().length <= 2;
       if (isTrivial) {
         try {
-          const resolved = path.resolve(filePath);
-          await fs.access(resolved);
-          resolvedContent = await fs.readFile(resolved, 'utf-8');
+          await fs.access(resolvedFilePath);
+          resolvedContent = await fs.readFile(resolvedFilePath, 'utf-8');
+          console.log(`[setEditorContent] Read ${resolvedContent.length} chars from disk: ${resolvedFilePath}`);
         } catch {
-          // File doesn't exist or can't be read — use original content
+          console.log(`[setEditorContent] File not readable, using provided content: ${resolvedFilePath}`);
         }
       }
     }
@@ -360,7 +377,7 @@ export class LocalToolExecutor {
       title: title || 'Untitled',
       ...(tabIndex !== undefined ? { tabIndex } : {}),
       ...(type ? { type } : {}),
-      ...(filePath ? { filePath } : {}),
+      ...(resolvedFilePath ? { filePath: resolvedFilePath } : {}),
     });
 
     const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
@@ -440,7 +457,7 @@ export class LocalToolExecutor {
    * Open a file in the editor panel (PDF, image, HTML, or text)
    */
   private static async openFileInEditor(filePath: string, title?: string): Promise<string> {
-    const resolved = path.resolve(filePath);
+    const resolved = path.resolve(expandTilde(filePath));
     
     // Check the file exists
     try {
