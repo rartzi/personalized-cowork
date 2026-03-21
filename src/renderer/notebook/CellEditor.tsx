@@ -63,7 +63,8 @@ const CellEditor: React.FC<CellEditorProps> = ({
   }, [cell.id, onRun, onSourceChange]);
 
   const execLabel = cell.executing ? '*' : (cell.execution_count ?? ' ');
-  const isMarkdownPreview = cell.cell_type === 'markdown' && !isSelected;
+  // Show markdown preview when: not selected, OR selected but rendered (double-click to edit)
+  const isMarkdownRendered = cell.cell_type === 'markdown' && !isSelected;
 
   return (
     <div className={`nb-cell ${isSelected ? 'nb-cell-selected' : ''} nb-cell-${cell.cell_type}`}
@@ -76,9 +77,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
       <div className="nb-cell-content">
         {isSelected && (
           <div className="nb-cell-toolbar">
-            {cell.cell_type === 'code' && (
-              <button onClick={(e) => { e.stopPropagation(); onRun(cell.id); }} title="Run (Shift+Enter)">▶</button>
-            )}
+            <button onClick={(e) => { e.stopPropagation(); onRun(cell.id); }} title="Run (Shift+Enter)">▶</button>
             <select value={cell.cell_type} onChange={(e) => onTypeChange(cell.id, e.target.value as any)}
                     onClick={(e) => e.stopPropagation()}>
               <option value="code">Code</option>
@@ -90,7 +89,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
             <button onClick={(e) => { e.stopPropagation(); onDelete(cell.id); }} title="Delete" className="nb-btn-danger">✕</button>
           </div>
         )}
-        {isMarkdownPreview ? (
+        {isMarkdownRendered ? (
           <div className="nb-markdown-preview">
             <ReactMarkdown>{source || '*empty markdown cell*'}</ReactMarkdown>
           </div>

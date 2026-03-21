@@ -229,23 +229,59 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     setDirty(true);
   }, []);
 
+  // Advance selection to the next cell
+  const advanceToNextCell = useCallback((cellId: string) => {
+    const cells = docRef.current.cells;
+    const idx = cells.findIndex(c => c.id === cellId);
+    if (idx >= 0 && idx < cells.length - 1) {
+      setSelectedCell(cells[idx + 1].id);
+    }
+  }, []);
+
   const runCell = useCallback(async (cellId: string) => {
+    const cell = docRef.current.cells.find(c => c.id === cellId);
+    if (!cell) {
+      setStatusMsg(`Cell not found: ${cellId}`);
+      return;
+    }
+
+    // Markdown/raw cells: mark as rendered and advance to next cell
+    if (cell.cell_type !== 'code') {
+      // Toggle markdown rendering metadata (rendered state)
+      setDoc(prev => ({
+        ...prev,
+        cells: prev.cells.map(c =>
+          c.id === cellId ? { ...c, metadata: { ...c.metadata, rendered: true } } : c
+        ),
+      }));
+      advanceToNextCell(cellId);
+      return;
+    }
+
+    // Code cells: need a kernel
     if (!activeKernelRef.current) {
       setStatusMsg('No kernel running. Click "Start Jupyter" first.');
       return;
     }
-    const cell = docRef.current.cells.find(c => c.id === cellId);
-    if (!cell || cell.cell_type !== 'code') return;
+
     execCountRef.current += 1;
     const count = execCountRef.current;
     setDoc(prev => ({
       ...prev,
       cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [], executing: true, execution_count: count } : c),
     }));
-    await api.jupyterExecute(activeKernelRef.current.id, cell.source.join(''), cellId);
-    const idx = docRef.current.cells.findIndex(c => c.id === cellId);
-    if (idx < docRef.current.cells.length - 1) setSelectedCell(docRef.current.cells[idx + 1].id);
-  }, []);
+    setStatusMsg(`Executing cell [${count}]...`);
+    try {
+      const result = await api.jupyterExecute(activeKernelRef.current.id, cell.source.join(''), cellId);
+      if (!result.success) {
+        setStatusMsg(`Execute failed: ${result.error || 'unknown'}`);
+      }
+    } catch (err: any) {
+      console.error('[Notebook] jupyterExecute error:', err);
+      setStatusMsg(`Execute error: ${err.message || err}`);
+    }
+    advanceToNextCell(cellId);
+  }, [advanceToNextCell]);
 
   const runAllCells = useCallback(async () => {
     for (const cell of docRef.current.cells) {
