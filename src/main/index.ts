@@ -454,7 +454,7 @@ function toOpenAIMessage(m: ChatMessage): any {
 // These constants control how much history we send to the LLM and keep on disk.
 
 /** Number of recent messages to include in the LLM context window (sliding window) */
-const CONTEXT_WINDOW_MESSAGES = 40;
+const CONTEXT_WINDOW_MESSAGES = 30;
 
 /** Max character length for a single tool result before truncation */
 const MAX_TOOL_RESULT_LENGTH = 30000;
@@ -491,8 +491,6 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
     return trimContextBloat(ensureToolCallIntegrity(messages));
   }
 
-  console.log(`Selecting last ${maxMessages} of ${messages.length} messages for LLM (sliding window)`);
-
   let recent = messages.slice(-maxMessages);
 
   // Don't start with orphaned tool results
@@ -503,33 +501,50 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
   // Ensure tool call/result pairs are complete
   recent = ensureToolCallIntegrity(recent);
 
-  // Trim images and verbose tool results from older messages
+  // Trim images and verbose tool/assistant results from older messages
   recent = trimContextBloat(recent);
+
+  // Log context stats
+  const totalChars = recent.reduce((sum: number, m: any) => sum + estimateMessageSize(m), 0);
+  const roleCounts = recent.reduce((acc: Record<string, number>, m: any) => {
+    acc[m.role] = (acc[m.role] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
+  console.log(`Context window: ${messages.length} → ${recent.length} messages (~${(totalChars / 1024).toFixed(0)}KB) [${Object.entries(roleCounts).map(([r, c]) => `${r}:${c}`).join(' ')}]`);
 
   return recent;
 }
 
 /**
  * Trim images and verbose tool/assistant content from older messages to save tokens.
- * - Images: kept only in the last 6 messages
- * - Tool results: aggressively truncated for older messages (tiered limits)
- * - Assistant content: lightly trimmed for very old messages
+ * Uses tiered limits based on message age (distance from end):
+ * - Last 6: keep images, full content
+ * - Last 10: full tool results, full assistant content
+ * - Last 20: moderate trim on tool results + assistant content
+ * - Older: aggressive trim on everything
+ * 
+ * Also enforces a total context budget. If after per-message trimming the total
+ * still exceeds the budget, drops oldest messages until it fits.
  */
 function trimContextBloat(messages: any[]): any[] {
   const len = messages.length;
-  // Tier thresholds (measured from the END of the array)
-  const IMAGE_KEEP_LAST = 6;        // keep images in last 6 messages
-  const TOOL_FULL_LAST = 10;        // keep full tool results in last 10
-  const TOOL_MODERATE_LAST = 20;    // moderate trim for messages 11-20 from end
-  // Messages older than 20 from end get aggressive trimming
+  // Total budget for non-system messages (leave room for system prompt ~30KB)
+  const MAX_CONTEXT_BUDGET = 120000; // ~30K tokens worth of messages
 
-  const TOOL_LIMIT_AGGRESSIVE = 800;   // chars for old tool results
-  const TOOL_LIMIT_MODERATE = 3000;    // chars for medium-age tool results
+  // Tier thresholds (measured from the END of the array)
+  const IMAGE_KEEP_LAST = 6;
+  const FULL_CONTENT_LAST = 10;     // keep full content in last 10
+  const MODERATE_TRIM_LAST = 20;    // moderate trim for messages 11-20 from end
+
+  const TOOL_LIMIT_AGGRESSIVE = 500;
+  const TOOL_LIMIT_MODERATE = 2000;
+  const ASSISTANT_LIMIT_AGGRESSIVE = 1000;
+  const ASSISTANT_LIMIT_MODERATE = 4000;
 
   let trimmedCount = 0;
   let charsSaved = 0;
 
-  const result = messages.map((msg, idx) => {
+  let result = messages.map((msg, idx) => {
     const distFromEnd = len - 1 - idx;
 
     // --- Strip images from older messages ---
@@ -542,23 +557,61 @@ function trimContextBloat(messages: any[]): any[] {
       }
     }
 
+    // Skip recent messages entirely
+    if (distFromEnd < FULL_CONTENT_LAST) return msg;
+
+    const isModerate = distFromEnd < MODERATE_TRIM_LAST;
+
     // --- Trim tool result messages ---
-    if (msg.role === 'tool' && distFromEnd >= TOOL_FULL_LAST) {
-      const limit = distFromEnd >= TOOL_MODERATE_LAST ? TOOL_LIMIT_AGGRESSIVE : TOOL_LIMIT_MODERATE;
+    if (msg.role === 'tool') {
+      const limit = isModerate ? TOOL_LIMIT_MODERATE : TOOL_LIMIT_AGGRESSIVE;
       const originalLen = typeof msg.content === 'string' ? msg.content.length : JSON.stringify(msg.content).length;
-      msg = truncateMessageContent(msg, limit);
-      const newLen = typeof msg.content === 'string' ? msg.content.length : JSON.stringify(msg.content).length;
-      if (newLen < originalLen) {
+      if (originalLen > limit) {
+        msg = truncateMessageContent(msg, limit);
         trimmedCount++;
-        charsSaved += originalLen - newLen;
+        charsSaved += originalLen - limit;
+      }
+    }
+
+    // --- Trim assistant messages (NEW: also trim verbose assistant responses) ---
+    if (msg.role === 'assistant' && typeof msg.content === 'string') {
+      const limit = isModerate ? ASSISTANT_LIMIT_MODERATE : ASSISTANT_LIMIT_AGGRESSIVE;
+      if (msg.content.length > limit) {
+        const originalLen = msg.content.length;
+        msg = { ...msg, content: msg.content.substring(0, limit) + `\n...[trimmed ${originalLen - limit} chars]` };
+        trimmedCount++;
+        charsSaved += originalLen - limit;
       }
     }
 
     return msg;
   });
 
-  if (trimmedCount > 0) {
-    console.log(`Context trimming: trimmed ${trimmedCount} tool results, saved ~${(charsSaved / 1024).toFixed(1)}KB`);
+  // --- Budget enforcement: drop oldest messages if still over budget ---
+  let totalChars = result.reduce((sum, msg) => sum + estimateMessageSize(msg), 0);
+  let droppedCount = 0;
+
+  while (totalChars > MAX_CONTEXT_BUDGET && result.length > 6) {
+    const dropped = result.shift();
+    if (dropped) {
+      const droppedSize = estimateMessageSize(dropped);
+      totalChars -= droppedSize;
+      charsSaved += droppedSize;
+      droppedCount++;
+    }
+  }
+
+  // After dropping, fix orphaned tool results at the start
+  while (result.length > 0 && result[0].role === 'tool') {
+    const dropped = result.shift();
+    if (dropped) {
+      totalChars -= estimateMessageSize(dropped);
+      droppedCount++;
+    }
+  }
+
+  if (trimmedCount > 0 || droppedCount > 0) {
+    console.log(`Context trimming: trimmed ${trimmedCount} messages, dropped ${droppedCount} oldest, saved ~${(charsSaved / 1024).toFixed(1)}KB, final ~${(totalChars / 1024).toFixed(1)}KB`);
   }
 
   return result;
