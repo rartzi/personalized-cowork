@@ -331,15 +331,32 @@ export class LocalToolExecutor {
   }
 
   /**
-   * Set editor content and title
+   * Set editor content and title.
+   * When filePath is provided and content is empty/trivial, reads the file from disk
+   * so file-backed tabs (e.g. notebooks) always have the real content.
    */
   private static async setEditorContent(content: string, title?: string, tabIndex?: number, type?: string, filePath?: string): Promise<string> {
     if (!this.mainWindow) {
       throw new Error('Main window not available');
     }
 
+    // If filePath is provided but content is empty/trivial, read from disk
+    let resolvedContent = content;
+    if (filePath) {
+      const isTrivial = !content || content.trim() === '' || content.trim() === '{}' || content.trim() === '[]';
+      if (isTrivial) {
+        try {
+          const resolved = path.resolve(filePath);
+          await fs.access(resolved);
+          resolvedContent = await fs.readFile(resolved, 'utf-8');
+        } catch {
+          // File doesn't exist or can't be read — use original content
+        }
+      }
+    }
+
     this.mainWindow.webContents.send('editor-set-content', {
-      content,
+      content: resolvedContent,
       title: title || 'Untitled',
       ...(tabIndex !== undefined ? { tabIndex } : {}),
       ...(type ? { type } : {}),
@@ -347,7 +364,7 @@ export class LocalToolExecutor {
     });
 
     const tabInfo = tabIndex !== undefined ? ` in tab ${tabIndex}` : '';
-    return `Editor content set (${content.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
+    return `Editor content set (${resolvedContent.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
   }
 
   /**
