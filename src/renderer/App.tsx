@@ -43,23 +43,14 @@ import 'prismjs/components/prism-makefile';
 import 'prismjs/components/prism-markdown';
 import 'prismjs/components/prism-powershell';
 import MermaidBlock from './MermaidBlock';
+import MessageList, { markdownComponents as messageMarkdownComponents } from './MessageList';
+import type { Message, ToolExecution, ImageAttachment } from './MessageList';
 import azLogo from './assets/az-icon.png';
 import VoiceInput from './VoiceInput';
 
 
-// Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
-const markdownComponents = {
-  pre({ children, ...props }: any) {
-    // In react-markdown v9+, fenced code blocks render as <pre><code className="language-xxx">...</code></pre>
-    // We intercept <pre> to check if the inner <code> is a mermaid block
-    const child = React.Children.toArray(children)[0] as any;
-    if (child?.props?.className && /language-mermaid/.test(child.props.className)) {
-      const code = String(child.props.children).replace(/\n$/, '');
-      return <MermaidBlock code={code} />;
-    }
-    return <pre {...props}>{children}</pre>;
-  },
-};
+// markdownComponents moved to MessageList.tsx — re-exported as messageMarkdownComponents
+const markdownComponents = messageMarkdownComponents;
 
 declare const __APP_VERSION__: string;
 
@@ -130,12 +121,7 @@ function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text
   return { id: generateTabId(), title, content, viewMode: defaultViewMode, type, filePath, fileDataUrl };
 }
 
-interface ImageAttachment {
-  id: string;
-  dataUrl: string; // base64 data URI (e.g. data:image/png;base64,...)
-  mimeType: string;
-  name?: string;
-}
+// ImageAttachment, Message, ToolExecution — imported from MessageList.tsx
 
 
 interface FileAttachment {
@@ -145,17 +131,6 @@ interface FileAttachment {
 }
 
 
-interface Message {
-  role: 'user' | 'assistant';
-  content: string;
-  images?: ImageAttachment[];
-  /** For A2A incoming messages that need a human reply */
-  a2aTaskId?: string;
-  a2aSenderName?: string;
-  a2aReplied?: boolean;
-  /** For A2A response messages — enables reply back to the sender */
-  a2aSenderUrl?: string;
-}
 
 interface ConversationMeta {
   id: string;
@@ -170,14 +145,6 @@ interface Config {
   baseUrl: string;
 }
 
-interface ToolExecution {
-  id: string;
-  name: string;
-  input: Record<string, unknown>;
-  status: 'executing' | 'completed' | 'failed';
-  result?: string | unknown;
-  error?: string;
-}
 
 interface StreamChunk {
   type: 'text' | 'tool_use' | 'tool_result' | 'error' | 'done';
@@ -648,61 +615,7 @@ function EditorWindow() {
   );
 }
 
-// ─── A2A Reply Input Component ──────────────────────────────────────
-function A2AReplyInput({ taskId, senderName, onSend }: {
-  taskId: string;
-  senderName: string;
-  onSend: (taskId: string, text: string) => Promise<void>;
-}) {
-  const [replyText, setReplyText] = React.useState('');
-  const [sending, setSending] = React.useState(false);
-  const [sent, setSent] = React.useState(false);
-
-  const handleSend = async () => {
-    if (!replyText.trim() || sending) return;
-    setSending(true);
-    try {
-      await onSend(taskId, replyText.trim());
-      setSent(true);
-    } catch (e) {
-      console.error('Failed to send A2A reply:', e);
-    }
-    setSending(false);
-  };
-
-  if (sent) {
-    return <div className="a2a-replied-badge">✅ Sent</div>;
-  }
-
-  return (
-    <div className="a2a-reply-container">
-      <div className="a2a-reply-label">Reply to {senderName}:</div>
-      <div className="a2a-reply-row">
-        <textarea
-          className="a2a-reply-input"
-          value={replyText}
-          onChange={(e) => setReplyText(e.target.value)}
-          placeholder="Type your reply..."
-          rows={2}
-          disabled={sending}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              handleSend();
-            }
-          }}
-        />
-        <button
-          className="a2a-reply-send-btn"
-          onClick={handleSend}
-          disabled={!replyText.trim() || sending}
-        >
-          {sending ? '⏳' : '📤 Send'}
-        </button>
-      </div>
-    </div>
-  );
-}
+// A2AReplyInput moved to MessageList.tsx
 
 
 function App() {
@@ -1185,6 +1098,19 @@ function App() {
       setCopiedMessageIndex(index);
       setTimeout(() => setCopiedMessageIndex(null), 2000);
     });
+  }, []);
+
+  // Stable A2A callbacks for MessageList
+  const handleA2AReply = useCallback(async (taskId: string, text: string) => {
+    await window.api.sendA2AReply(taskId, text);
+  }, []);
+
+  const handleA2ANewMessage = useCallback(async (url: string, text: string) => {
+    await window.api.sendA2ANewMessage(url, text);
+  }, []);
+
+  const handleAddMessage = useCallback((message: Message) => {
+    setMessages(prev => [...prev, message]);
   }, []);
 
   const handleSubmit = useCallback(async () => {
@@ -1957,111 +1883,19 @@ function App() {
             </span>
           </div>
         ) : (
-          <>
-            {messages.map((message, index) => (
-              <div key={index} className={`message ${message.role}${message.a2aSenderName ? ' a2a-incoming' : ''}`}>
-                <div className="message-header-row">
-                  <span className="message-role">
-                    {message.a2aSenderName
-                      ? `🔗 ${message.a2aSenderName}`
-                      : message.role === 'user' ? 'You' : avatarName}
-                  </span>
-                  <button
-                    className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}
-                    onClick={() => handleCopyMessage(message.content, index)}
-                    title={copiedMessageIndex === index ? 'Copied!' : 'Copy message'}
-                  >
-                    {copiedMessageIndex === index ? '✓' : '📋'}
-                  </button>
-                </div>
-                <div className="message-content">
-                  {message.images && message.images.length > 0 && (
-                    <div className="message-images">
-                      {message.images.map(img => (
-                        <img
-                          key={img.id}
-                          src={img.dataUrl}
-                          alt={img.name || 'attached image'}
-                          className="message-image"
-                          onClick={() => window.open(img.dataUrl, '_blank')}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
-                    {message.content}
-                  </ReactMarkdown>
-                  {/* A2A inline reply */}
-                  {message.a2aTaskId && !message.a2aReplied && (
-                    <A2AReplyInput
-                      taskId={message.a2aTaskId}
-                      senderName={message.a2aSenderName || 'Agent'}
-                      onSend={async (taskId, text) => {
-                        await window.api.sendA2AReply(taskId, text);
-                      }}
-                    />
-                  )}
-                  {message.a2aTaskId && message.a2aReplied && (
-                    <div className="a2a-replied-badge">✅ Replied</div>
-                  )}
-                  {/* A2A continue conversation — reply to a remote agent response */}
-                  {message.a2aSenderUrl && !message.a2aTaskId && (
-                    <A2AReplyInput
-                      taskId={message.a2aSenderUrl}
-                      senderName={message.a2aSenderName || 'Agent'}
-                      onSend={async (url, text) => {
-                        // Show the user's message immediately
-                        setMessages(prev => [...prev, { role: 'user', content: text }]);
-                        // Send via A2A — the response will come back through the onA2AMessage handler
-                        await window.api.sendA2ANewMessage(url, text);
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-            ))}
-            {streamingContent && (
-              <div className="message assistant">
-                <span className="message-role">{avatarName}</span>
-                <div className="message-content">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={markdownComponents}>
-                    {streamingContent}
-                  </ReactMarkdown>
-                  <span className="streaming-indicator" />
-                </div>
-              </div>
-            )}
-            {showToolExecutions && activeTools.length > 0 && (
-              <div className="tool-execution-panel">
-                {activeTools.map(tool => (
-                  <details key={tool.id} className={`tool-card ${tool.status}`} open={tool.status === 'executing'}>
-                    <summary className="tool-header">
-                      <span className="tool-icon">🔧</span>
-                      <span className="tool-name">{tool.name}</span>
-                      <span className="tool-status">{tool.status}</span>
-                    </summary>
-                    <div className="tool-body">
-                      <div className="tool-input">
-                        {JSON.stringify(tool.input, null, 2)}
-                      </div>
-                      {tool.status === 'completed' && tool.result !== undefined && (
-                        <div className="tool-result">
-                          {typeof tool.result === 'string'
-                            ? tool.result
-                            : (typeof tool.result === 'object'
-                                ? JSON.stringify(tool.result, null, 2)
-                                : String(tool.result))}
-                        </div>
-                      )}
-                      {tool.status === 'failed' && tool.error && (
-                        <div className="tool-error">{tool.error}</div>
-                      )}
-                    </div>
-                  </details>
-                ))}
-              </div>
-            )}
-          </>
+          <MessageList
+              messages={messages}
+              streamingContent={streamingContent}
+              activeTools={activeTools}
+              showToolExecutions={showToolExecutions}
+              avatarName={avatarName}
+              copiedMessageIndex={copiedMessageIndex}
+              onCopyMessage={handleCopyMessage}
+              onA2AReply={handleA2AReply}
+              onA2ANewMessage={handleA2ANewMessage}
+              onAddMessage={handleAddMessage}
+            />
+
         )}
         </div>
 
