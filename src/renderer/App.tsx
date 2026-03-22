@@ -716,12 +716,7 @@ function EditorWindow() {
             onViewModeChange={(viewMode) => updateTab(activeTab.id, { viewMode })}
           />
         </EditorErrorBoundary>
-      ) : (
-        <div className="editor-empty-state">
-          <p>No tabs open</p>
-          <button className="editor-empty-new-tab" onClick={handleNewTab}>+ New Tab</button>
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -2231,10 +2226,7 @@ function App() {
                 />
               </EditorErrorBoundary>
             ) : (
-              <div className="editor-empty-state">
-                <p>No tabs open</p>
-                <button className="editor-empty-new-tab" onClick={handleEditorNewTab}>+ New Tab</button>
-              </div>
+              null
             )}
           </div>
         )}
