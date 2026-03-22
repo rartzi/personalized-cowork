@@ -1,6 +1,6 @@
 /**
  * TaskView — header bar shown above the chat when a task is active.
- * Displays task title, status, project membership, and quick actions.
+ * Displays task title, status, parent project name, and quick actions.
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Task, TaskStatus } from '../shared/workspace-types';
@@ -9,6 +9,7 @@ interface Props {
   taskId: string;
   onStatusChange: (taskId: string, status: TaskStatus) => void;
   onClose: () => void;
+  onNavigateToProject?: (projectId: string) => void;
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
@@ -18,14 +19,26 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
   { value: 'blocked', label: 'Blocked', icon: '⊘' },
 ];
 
-export default function TaskView({ taskId, onStatusChange, onClose }: Props) {
+export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject }: Props) {
   const [task, setTask] = useState<Task | null>(null);
+  const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
 
   const loadTask = useCallback(async () => {
     try {
       const result = await window.api.workspaceGetTask(taskId);
-      if (result.success && result.task) setTask(result.task);
+      if (result.success && result.task) {
+        setTask(result.task);
+        // Load parent project name if task belongs to a project
+        if (result.task.projectId) {
+          const projResult = await window.api.workspaceGetProject(result.task.projectId);
+          if (projResult.success && projResult.project) {
+            setProjectTitle(projResult.project.title);
+          }
+        } else {
+          setProjectTitle(null);
+        }
+      }
     } catch (err) {
       console.error('Failed to load task:', err);
     }
@@ -40,6 +53,17 @@ export default function TaskView({ taskId, onStatusChange, onClose }: Props) {
   return (
     <div className="task-view-header">
       <div className="task-view-left">
+        {task.projectId && projectTitle && (
+          <span
+            className="task-view-project-badge"
+            title={`Project: ${projectTitle}`}
+            onClick={() => onNavigateToProject?.(task.projectId!)}
+            style={{ cursor: onNavigateToProject ? 'pointer' : 'default' }}
+          >
+            📁 {projectTitle}
+          </span>
+        )}
+        <span className="task-view-separator">›</span>
         <div className="task-view-status-wrapper">
           <button
             className={`task-view-status task-status-${task.status}`}
@@ -67,11 +91,6 @@ export default function TaskView({ taskId, onStatusChange, onClose }: Props) {
           )}
         </div>
         <span className="task-view-title">{task.title}</span>
-        {task.projectId && (
-          <span className="task-view-project-badge" title="Part of a project">
-            📁 Project
-          </span>
-        )}
       </div>
       <div className="task-view-right">
         <button

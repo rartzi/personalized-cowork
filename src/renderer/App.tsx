@@ -52,6 +52,7 @@ import azLogo from './assets/az-icon.png';
 import VoiceInput from './VoiceInput';
 import WorkspaceNavigator from './WorkspaceNavigator';
 import TaskView from './TaskView';
+import ProjectHeader from './ProjectHeader';
 // ProjectView no longer rendered inline — project description shown in editor
 import type { TaskMeta, ProjectMeta, TaskStatus } from '../shared/workspace-types';
 import './workspace.css';
@@ -1617,7 +1618,7 @@ function App() {
         const statusEmoji: Record<string, string> = { planning: '📋', active: '🚀', completed: '✅', archived: '📦' };
         const taskLines = (p.tasks || []).map((t: any) => {
           const check = t.status === 'done' ? '✅' : t.status === 'in-progress' ? '🔄' : t.status === 'blocked' ? '🚫' : '⬜';
-          return `| ${check} | [${t.title}](avatar://task/${t.id}) | ${t.status} |`;
+          return `| ${check} | ${t.title} | ${t.status} |`;
         });
         const md = [
           `# ${statusEmoji[p.status] || '📋'} ${p.title}`,
@@ -2451,12 +2452,27 @@ function App() {
           </>
         )}
         <div className="chat-area">
+        {/* Project header bar when working on a project */}
+        {activeProjectId && !activeTaskId && (
+          <ProjectHeader
+            projectId={activeProjectId}
+            onClose={() => setActiveProjectId(null)}
+          />
+        )}
         {/* Task header bar when working on a task */}
         {activeTaskId && (
           <TaskView
             taskId={activeTaskId}
             onStatusChange={handleTaskStatusChange}
             onClose={handleTaskClose}
+            onNavigateToProject={(projectId) => {
+              // Find project meta and navigate to it
+              window.api.workspaceGetProject(projectId).then(res => {
+                if (res.success && res.project) {
+                  handleSelectProject(res.project);
+                }
+              });
+            }}
           />
         )}
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
