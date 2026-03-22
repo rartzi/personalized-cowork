@@ -1600,7 +1600,7 @@ function App() {
 
         // Open in editor as a markdown preview
         setEditorVisible(true);
-        setTabs(prev => {
+        setEditorTabs(prev => {
           const projectTabTitle = `📁 ${p.title}`;
           const existing = prev.find(t => t.title === projectTabTitle);
           if (existing) {
