@@ -318,4 +318,50 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('write-file', filePath, content);
   },
 
+
+  // -------------------------------------------------------------------------
+  // Workspace: Tasks & Projects
+  // -------------------------------------------------------------------------
+
+  workspaceListTasks: (): Promise<{ success: boolean; tasks?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('workspace:list-tasks');
+  },
+
+  workspaceGetTask: (id: string): Promise<{ success: boolean; task?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:get-task', id);
+  },
+
+  workspaceCreateTask: (params: { title: string; body?: string; projectId?: string }): Promise<{ success: boolean; task?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:create-task', params);
+  },
+
+  workspaceUpdateTask: (params: { id: string; title?: string; status?: string; body?: string }): Promise<{ success: boolean; task?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:update-task', params);
+  },
+
+  workspaceDeleteTask: (id: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('workspace:delete-task', id);
+  },
+
+  workspaceListProjects: (): Promise<{ success: boolean; projects?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('workspace:list-projects');
+  },
+
+  workspaceGetProject: (id: string): Promise<{ success: boolean; project?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:get-project', id);
+  },
+
+  workspaceCreateProject: (params: { title: string; body?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:create-project', params);
+  },
+
+  workspaceUpdateProject: (params: { id: string; title?: string; status?: string; body?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
+    return ipcRenderer.invoke('workspace:update-project', params);
+  },
+
+  workspaceDeleteProject: (id: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('workspace:delete-project', id);
+  },
+
+
 });

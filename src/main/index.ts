@@ -15,6 +15,8 @@ import { WhisperService } from './whisper-service';
 import { A2AServer } from './tools/a2a-server';
 import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
+import * as workspace from './workspace-manager';
+
 
 
 let mainWindow: BrowserWindow | null = null;
@@ -2433,6 +2435,140 @@ function setupIpcHandlers() {
       return { success: true };
     } catch (error) {
       console.error('Failed to clear conversation:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+
+
+  // =========================================================================
+  // Workspace IPC handlers (Tasks & Projects)
+  // =========================================================================
+
+  // --- Tasks ---
+
+  ipcMain.handle('workspace:list-tasks', async () => {
+    try {
+      return { success: true, tasks: workspace.listTasks() };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:get-task', async (_event, id: string) => {
+    try {
+      const task = workspace.getTask(id);
+      if (!task) return { success: false, error: `Task ${id} not found` };
+      return { success: true, task };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:create-task', async (_event, params: { title: string; body?: string; projectId?: string }) => {
+    try {
+      // Create a conversation for this task
+      const convId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const convMeta = {
+        id: convId,
+        title: `Task: ${params.title}`,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      // Add conversation to the conversations index
+      const convIndex = loadConversationsIndex();
+      convIndex.conversations.push(convMeta);
+      saveConversationsIndex(convIndex);
+      // Create empty conversation file
+      const convPath = getConversationPath(convId);
+      fs.writeFileSync(convPath, JSON.stringify({ messages: [], timestamp: convMeta.createdAt }, null, 2), 'utf-8');
+
+      const task = workspace.createTask(params, convId);
+      return { success: true, task };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:update-task', async (_event, params: { id: string; title?: string; status?: string; body?: string }) => {
+    try {
+      const task = workspace.updateTask(params as any);
+      if (!task) return { success: false, error: `Task ${params.id} not found` };
+      return { success: true, task };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:delete-task', async (_event, id: string) => {
+    try {
+      const success = workspace.deleteTask(id);
+      if (!success) return { success: false, error: `Task ${id} not found` };
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // --- Projects ---
+
+  ipcMain.handle('workspace:list-projects', async () => {
+    try {
+      return { success: true, projects: workspace.listProjects() };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:get-project', async (_event, id: string) => {
+    try {
+      const project = workspace.getProjectWithTasks(id);
+      if (!project) return { success: false, error: `Project ${id} not found` };
+      return { success: true, project };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:create-project', async (_event, params: { title: string; body?: string }) => {
+    try {
+      // Create a conversation for this project
+      const convId = `conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const convMeta = {
+        id: convId,
+        title: `Project: ${params.title}`,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      const convIndex = loadConversationsIndex();
+      convIndex.conversations.push(convMeta);
+      saveConversationsIndex(convIndex);
+      const convPath = getConversationPath(convId);
+      fs.writeFileSync(convPath, JSON.stringify({ messages: [], timestamp: convMeta.createdAt }, null, 2), 'utf-8');
+
+      const project = workspace.createProject(params, convId);
+      return { success: true, project };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:update-project', async (_event, params: { id: string; title?: string; status?: string; body?: string }) => {
+    try {
+      const project = workspace.updateProject(params as any);
+      if (!project) return { success: false, error: `Project ${params.id} not found` };
+      return { success: true, project };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:delete-project', async (_event, id: string) => {
+    try {
+      const success = workspace.deleteProject(id);
+      if (!success) return { success: false, error: `Project ${id} not found` };
+      return { success: true };
+    } catch (error) {
       return { success: false, error: String(error) };
     }
   });
