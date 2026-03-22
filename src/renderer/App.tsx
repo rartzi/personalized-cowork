@@ -54,7 +54,7 @@ import WorkspaceNavigator from './WorkspaceNavigator';
 import TaskView from './TaskView';
 import ProjectHeader from './ProjectHeader';
 // ProjectView no longer rendered inline — project description shown in editor
-import type { TaskMeta, ProjectMeta, TaskStatus } from '../shared/workspace-types';
+import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
 import './workspace.css';
 
 
@@ -1793,6 +1793,35 @@ function App() {
     }
   }, [bumpWorkspaceRefresh]);
 
+  const handleProjectStatusChange = useCallback(async (projectId: string, status: ProjectStatus) => {
+    try {
+      await window.api.workspaceUpdateProject({ id: projectId, status });
+      bumpWorkspaceRefresh();
+    } catch (err) {
+      console.error('Failed to update project status:', err);
+    }
+  }, [bumpWorkspaceRefresh]);
+
+  const handleDeleteTask = useCallback(async (taskId: string) => {
+    try {
+      await window.api.workspaceDeleteTask(taskId);
+      if (activeTaskId === taskId) setActiveTaskId(null);
+      bumpWorkspaceRefresh();
+    } catch (err) {
+      console.error('Failed to delete task:', err);
+    }
+  }, [bumpWorkspaceRefresh, activeTaskId]);
+
+  const handleDeleteProject = useCallback(async (projectId: string) => {
+    try {
+      await window.api.workspaceDeleteProject(projectId);
+      if (activeProjectId === projectId) setActiveProjectId(null);
+      bumpWorkspaceRefresh();
+    } catch (err) {
+      console.error('Failed to delete project:', err);
+    }
+  }, [bumpWorkspaceRefresh, activeProjectId]);
+
   const handleTaskClose = useCallback(() => {
     setActiveTaskId(null);
   }, []);
@@ -2444,6 +2473,10 @@ function App() {
             onNewProject={handleNewProject}
             onRenameConversation={handleRenameConversation}
             onDeleteConversation={handleDeleteConversation}
+            onTaskStatusChange={handleTaskStatusChange}
+            onProjectStatusChange={handleProjectStatusChange}
+            onDeleteTask={handleDeleteTask}
+            onDeleteProject={handleDeleteProject}
           />
           <div
             className="resize-handle"

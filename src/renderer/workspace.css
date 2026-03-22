@@ -665,3 +665,96 @@
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(131, 0, 81, 0.3);
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   CONTEXT MENU (right-click on tasks/projects in navigator)
+   ═══════════════════════════════════════════════════════════════ */
+
+.workspace-context-menu {
+  position: fixed;
+  z-index: 200;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  min-width: 160px;
+}
+
+.workspace-context-menu-section {
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+.workspace-context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background-color 0.15s;
+  font-family: inherit;
+}
+
+.workspace-context-menu-item:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.workspace-context-menu-item.active {
+  background-color: rgba(131, 0, 81, 0.2);
+  font-weight: 600;
+}
+
+.workspace-context-menu-item.danger:hover {
+  background-color: rgba(255, 50, 50, 0.15);
+  color: #ff5252;
+}
+
+.workspace-context-check {
+  margin-left: auto;
+  color: var(--az-magenta);
+  font-size: 13px;
+}
+
+.workspace-context-menu-divider {
+  height: 1px;
+  background-color: var(--border);
+  margin: 4px 6px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ARCHIVE SECTION (done tasks + completed/archived projects)
+   ═══════════════════════════════════════════════════════════════ */
+
+.workspace-section.archive .workspace-section-header {
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+.workspace-item.done .workspace-item-title {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+/* Clickable status icon in navigator (quick toggle) */
+.workspace-item-icon.clickable {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+
+.workspace-item-icon.clickable:hover {
+  background-color: rgba(255, 255, 255, 0.15);
+  transform: scale(1.2);
+}

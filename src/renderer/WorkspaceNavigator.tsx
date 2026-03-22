@@ -1,6 +1,6 @@
 /**
  * WorkspaceNavigator — sidebar component showing Projects, Tasks, and Chats
- * in a tree structure. Replaces the old conversation-list sidebar.
+ * in a tree structure. Supports status changes and archiving completed items.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
@@ -21,6 +21,12 @@ export type WorkspaceSelection =
 
 type CreatingMode = null | 'task' | 'project' | { type: 'project-task'; projectId: string };
 
+interface ContextMenuState {
+  x: number;
+  y: number;
+  item: { type: 'task'; meta: TaskMeta } | { type: 'project'; meta: ProjectMeta };
+}
+
 interface Props {
   activeConversationId: string;
   conversationList: ConversationMeta[];
@@ -34,11 +40,29 @@ interface Props {
   onNewProject: (name: string) => void;
   onRenameConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
+  onTaskStatusChange?: (taskId: string, status: TaskStatus) => void;
+  onProjectStatusChange?: (projectId: string, status: ProjectStatus) => void;
+  onDeleteTask?: (taskId: string) => void;
+  onDeleteProject?: (projectId: string) => void;
   refreshKey?: number;
   style?: React.CSSProperties;
 }
 
 // --- Status helpers ---
+
+const TASK_STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
+  { value: 'todo', label: 'To Do', icon: '○' },
+  { value: 'in-progress', label: 'In Progress', icon: '◐' },
+  { value: 'done', label: 'Done', icon: '●' },
+  { value: 'blocked', label: 'Blocked', icon: '⊘' },
+];
+
+const PROJECT_STATUS_OPTIONS: { value: ProjectStatus; label: string; icon: string }[] = [
+  { value: 'planning', label: 'Planning', icon: '📋' },
+  { value: 'active', label: 'Active', icon: '🔵' },
+  { value: 'completed', label: 'Completed', icon: '✅' },
+  { value: 'archived', label: 'Archived', icon: '📦' },
+];
 
 const STATUS_ICONS: Record<TaskStatus | ProjectStatus, string> = {
   'todo': '○',
@@ -92,6 +116,66 @@ function InlineNameInput({ placeholder, onSubmit, onCancel }: {
   );
 }
 
+// --- Context Menu ---
+
+function ContextMenu({ state, onClose, onTaskStatusChange, onProjectStatusChange, onDelete }: {
+  state: ContextMenuState;
+  onClose: () => void;
+  onTaskStatusChange?: (taskId: string, status: TaskStatus) => void;
+  onProjectStatusChange?: (projectId: string, status: ProjectStatus) => void;
+  onDelete?: () => void;
+}) {
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [onClose]);
+
+  const isTask = state.item.type === 'task';
+  const statusOptions = isTask ? TASK_STATUS_OPTIONS : PROJECT_STATUS_OPTIONS;
+  const currentStatus = state.item.meta.status;
+
+  return (
+    <div
+      ref={menuRef}
+      className="workspace-context-menu"
+      style={{ top: state.y, left: state.x }}
+    >
+      <div className="workspace-context-menu-section">Status</div>
+      {statusOptions.map(opt => (
+        <button
+          key={opt.value}
+          className={`workspace-context-menu-item${opt.value === currentStatus ? ' active' : ''}`}
+          onClick={() => {
+            if (isTask && onTaskStatusChange) {
+              onTaskStatusChange((state.item.meta as TaskMeta).id, opt.value as TaskStatus);
+            } else if (!isTask && onProjectStatusChange) {
+              onProjectStatusChange((state.item.meta as ProjectMeta).id, opt.value as ProjectStatus);
+            }
+            onClose();
+          }}
+        >
+          <span>{opt.icon}</span>
+          <span>{opt.label}</span>
+          {opt.value === currentStatus && <span className="workspace-context-check">✓</span>}
+        </button>
+      ))}
+      <div className="workspace-context-menu-divider" />
+      <button
+        className="workspace-context-menu-item danger"
+        onClick={() => { onDelete?.(); onClose(); }}
+      >
+        <span>🗑️</span>
+        <span>Delete</span>
+      </button>
+    </div>
+  );
+}
+
 // --- Component ---
 
 export default function WorkspaceNavigator({
@@ -107,6 +191,10 @@ export default function WorkspaceNavigator({
   onNewProject,
   onRenameConversation,
   onDeleteConversation,
+  onTaskStatusChange,
+  onProjectStatusChange,
+  onDeleteTask,
+  onDeleteProject,
   refreshKey,
   style,
 }: Props) {
@@ -117,8 +205,9 @@ export default function WorkspaceNavigator({
   );
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState<CreatingMode>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
-  // Load tasks and projects on mount
+  // Load tasks and projects
   const loadWorkspace = useCallback(async () => {
     try {
       const [tasksResult, projectsResult] = await Promise.all([
@@ -151,7 +240,7 @@ export default function WorkspaceNavigator({
     });
   };
 
-  // Create handlers — called from inline input
+  // Create handlers
   const handleCreateTask = (name: string, projectId?: string) => {
     setCreating(null);
     onNewTask(name, projectId);
@@ -162,8 +251,30 @@ export default function WorkspaceNavigator({
     onNewProject(name);
   };
 
-  // Separate tasks: standalone vs project-bound
-  const standaloneTasks = tasks.filter(t => !t.projectId);
+  // Context menu handler
+  const handleContextMenu = (
+    e: React.MouseEvent,
+    item: ContextMenuState['item']
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, item });
+  };
+
+  // Quick toggle: click status icon to cycle task status
+  const handleQuickToggle = (e: React.MouseEvent, task: TaskMeta) => {
+    e.stopPropagation();
+    if (!onTaskStatusChange) return;
+    const nextStatus: TaskStatus = task.status === 'done' ? 'todo' : 'done';
+    onTaskStatusChange(task.id, nextStatus);
+    // Optimistically update local state
+    setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: nextStatus } : t));
+  };
+
+  // Separate items into active and archived
+  const activeProjects = projects.filter(p => p.status !== 'archived' && p.status !== 'completed');
+  const archivedProjects = projects.filter(p => p.status === 'archived' || p.status === 'completed');
+
   const tasksByProject = new Map<string, TaskMeta[]>();
   tasks.filter(t => t.projectId).forEach(t => {
     const list = tasksByProject.get(t.projectId!) || [];
@@ -171,11 +282,82 @@ export default function WorkspaceNavigator({
     tasksByProject.set(t.projectId!, list);
   });
 
-  // Conversations that are NOT tied to tasks/projects (pure chats)
+  const standaloneTasks = tasks.filter(t => !t.projectId && t.status !== 'done');
+  const doneTasks = tasks.filter(t => !t.projectId && t.status === 'done');
+
+  const hasArchived = archivedProjects.length > 0 || doneTasks.length > 0;
+
+  // Conversations that are NOT tied to tasks/projects
   const taskConvIds = new Set(tasks.map(t => t.conversationId));
   const projectConvIds = new Set(projects.map(p => p.conversationId));
   const pureChats = conversationList.filter(
     c => !taskConvIds.has(c.id) && !projectConvIds.has(c.id)
+  );
+
+  // Render a project group (reused for active and archived)
+  const renderProject = (project: ProjectMeta) => (
+    <div key={project.id} className="workspace-project-group">
+      <div
+        className={`workspace-item project${
+          activeConversationId === project.conversationId ? ' active' : ''
+        }`}
+        onClick={() => onSelectProject(project)}
+        onContextMenu={(e) => handleContextMenu(e, { type: 'project', meta: project })}
+      >
+        <span className="workspace-item-icon">{STATUS_ICONS[project.status]}</span>
+        <span className="workspace-item-title">{project.title}</span>
+        <button
+          className="workspace-expand-btn"
+          onClick={(e) => { e.stopPropagation(); toggleProject(project.id); }}
+          title={expandedProjects.has(project.id) ? 'Collapse' : 'Expand'}
+        >
+          {expandedProjects.has(project.id) ? '▾' : '▸'}
+        </button>
+      </div>
+      {expandedProjects.has(project.id) && (
+        <div className="workspace-project-tasks">
+          {(tasksByProject.get(project.id) || []).map(task => renderTask(task, true))}
+          {creating && typeof creating === 'object' && creating.projectId === project.id ? (
+            <InlineNameInput
+              placeholder="Task name…"
+              onSubmit={(name) => handleCreateTask(name, project.id)}
+              onCancel={() => setCreating(null)}
+            />
+          ) : (
+            <button
+              className="workspace-add-task-btn"
+              onClick={() => {
+                setCreating({ type: 'project-task', projectId: project.id });
+                setExpandedProjects(prev => new Set([...prev, project.id]));
+              }}
+            >
+              + Add task
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  // Render a task item (reused for standalone and project tasks)
+  const renderTask = (task: TaskMeta, nested = false) => (
+    <div
+      key={task.id}
+      className={`workspace-item task${nested ? ' nested' : ''}${
+        activeConversationId === task.conversationId ? ' active' : ''
+      }${task.status === 'done' ? ' done' : ''}`}
+      onClick={() => onSelectTask(task)}
+      onContextMenu={(e) => handleContextMenu(e, { type: 'task', meta: task })}
+    >
+      <span
+        className={`workspace-item-icon clickable task-status-${task.status}`}
+        onClick={(e) => handleQuickToggle(e, task)}
+        title={task.status === 'done' ? 'Mark as to-do' : 'Mark as done'}
+      >
+        {STATUS_ICONS[task.status]}
+      </span>
+      <span className="workspace-item-title">{task.title}</span>
+    </div>
   );
 
   return (
@@ -207,15 +389,12 @@ export default function WorkspaceNavigator({
       <div className="workspace-nav-tree">
         {/* --- Projects --- */}
         <div className="workspace-section">
-          <div
-            className="workspace-section-header"
-            onClick={() => toggleSection('projects')}
-          >
+          <div className="workspace-section-header" onClick={() => toggleSection('projects')}>
             <span className="workspace-chevron">
               {expandedSections.has('projects') ? '▾' : '▸'}
             </span>
             <span>Projects</span>
-            <span className="workspace-count">{projects.length}</span>
+            <span className="workspace-count">{activeProjects.length}</span>
           </div>
           {expandedSections.has('projects') && (
             <div className="workspace-section-body">
@@ -226,76 +405,17 @@ export default function WorkspaceNavigator({
                   onCancel={() => setCreating(null)}
                 />
               )}
-              {projects.length === 0 && creating !== 'project' && (
+              {activeProjects.length === 0 && creating !== 'project' && (
                 <div className="workspace-empty">No projects yet</div>
               )}
-              {projects.map(project => (
-                <div key={project.id} className="workspace-project-group">
-                  <div
-                    className={`workspace-item project${
-                      activeConversationId === project.conversationId ? ' active' : ''
-                    }`}
-                    onClick={() => onSelectProject(project)}
-                  >
-                    <span className="workspace-item-icon">
-                      {STATUS_ICONS[project.status]}
-                    </span>
-                    <span className="workspace-item-title">{project.title}</span>
-                    <button
-                      className="workspace-expand-btn"
-                      onClick={(e) => { e.stopPropagation(); toggleProject(project.id); }}
-                      title={expandedProjects.has(project.id) ? 'Collapse' : 'Expand'}
-                    >
-                      {expandedProjects.has(project.id) ? '▾' : '▸'}
-                    </button>
-                  </div>
-                  {expandedProjects.has(project.id) && (
-                    <div className="workspace-project-tasks">
-                      {(tasksByProject.get(project.id) || []).map(task => (
-                        <div
-                          key={task.id}
-                          className={`workspace-item task nested${
-                            activeConversationId === task.conversationId ? ' active' : ''
-                          }`}
-                          onClick={() => onSelectTask(task)}
-                        >
-                          <span className="workspace-item-icon">
-                            {STATUS_ICONS[task.status]}
-                          </span>
-                          <span className="workspace-item-title">{task.title}</span>
-                        </div>
-                      ))}
-                      {creating && typeof creating === 'object' && creating.projectId === project.id ? (
-                        <InlineNameInput
-                          placeholder="Task name…"
-                          onSubmit={(name) => handleCreateTask(name, project.id)}
-                          onCancel={() => setCreating(null)}
-                        />
-                      ) : (
-                        <button
-                          className="workspace-add-task-btn"
-                          onClick={() => {
-                            setCreating({ type: 'project-task', projectId: project.id });
-                            setExpandedProjects(prev => new Set([...prev, project.id]));
-                          }}
-                        >
-                          + Add task
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+              {activeProjects.map(renderProject)}
             </div>
           )}
         </div>
 
         {/* --- Standalone Tasks --- */}
         <div className="workspace-section">
-          <div
-            className="workspace-section-header"
-            onClick={() => toggleSection('tasks')}
-          >
+          <div className="workspace-section-header" onClick={() => toggleSection('tasks')}>
             <span className="workspace-chevron">
               {expandedSections.has('tasks') ? '▾' : '▸'}
             </span>
@@ -314,33 +434,14 @@ export default function WorkspaceNavigator({
               {standaloneTasks.length === 0 && creating !== 'task' && (
                 <div className="workspace-empty">No standalone tasks</div>
               )}
-              {standaloneTasks.map(task => (
-                <div
-                  key={task.id}
-                  className={`workspace-item task${
-                    activeConversationId === task.conversationId ? ' active' : ''
-                  }`}
-                  onClick={() => onSelectTask(task)}
-                >
-                  <span className="workspace-item-icon">
-                    {STATUS_ICONS[task.status]}
-                  </span>
-                  <span className="workspace-item-title">{task.title}</span>
-                  <span className="workspace-item-date">
-                    {formatDate(task.updatedAt)}
-                  </span>
-                </div>
-              ))}
+              {standaloneTasks.map(task => renderTask(task))}
             </div>
           )}
         </div>
 
         {/* --- Chats --- */}
         <div className="workspace-section">
-          <div
-            className="workspace-section-header"
-            onClick={() => toggleSection('chats')}
-          >
+          <div className="workspace-section-header" onClick={() => toggleSection('chats')}>
             <span className="workspace-chevron">
               {expandedSections.has('chats') ? '▾' : '▸'}
             </span>
@@ -352,18 +453,14 @@ export default function WorkspaceNavigator({
               {pureChats.map(conv => (
                 <div
                   key={conv.id}
-                  className={`workspace-item chat${
-                    conv.id === activeConversationId ? ' active' : ''
-                  }`}
+                  className={`workspace-item chat${conv.id === activeConversationId ? ' active' : ''}`}
                   onClick={() => onSelectChat(conv.id)}
                 >
                   <span className="workspace-item-icon">
                     {streamingConversationIds.has(conv.id) ? '⟳' : '💬'}
                   </span>
                   <span className="workspace-item-title">{conv.title}</span>
-                  <span className="workspace-item-date">
-                    {formatDate(conv.updatedAt)}
-                  </span>
+                  <span className="workspace-item-date">{formatDate(conv.updatedAt)}</span>
                   <div className="workspace-item-actions">
                     <button
                       onClick={(e) => { e.stopPropagation(); onRenameConversation(conv.id); }}
@@ -381,7 +478,53 @@ export default function WorkspaceNavigator({
             </div>
           )}
         </div>
+
+        {/* --- Archive (done tasks + completed/archived projects) --- */}
+        {hasArchived && (
+          <div className="workspace-section archive">
+            <div className="workspace-section-header" onClick={() => toggleSection('archive')}>
+              <span className="workspace-chevron">
+                {expandedSections.has('archive') ? '▾' : '▸'}
+              </span>
+              <span>Archive</span>
+              <span className="workspace-count">
+                {archivedProjects.length + doneTasks.length}
+              </span>
+            </div>
+            {expandedSections.has('archive') && (
+              <div className="workspace-section-body">
+                {archivedProjects.map(renderProject)}
+                {doneTasks.map(task => renderTask(task))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* Context menu */}
+      {contextMenu && (
+        <ContextMenu
+          state={contextMenu}
+          onClose={() => setContextMenu(null)}
+          onTaskStatusChange={(id, status) => {
+            onTaskStatusChange?.(id, status);
+            setTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t));
+          }}
+          onProjectStatusChange={(id, status) => {
+            onProjectStatusChange?.(id, status);
+            setProjects(prev => prev.map(p => p.id === id ? { ...p, status } : p));
+          }}
+          onDelete={() => {
+            if (contextMenu.item.type === 'task') {
+              onDeleteTask?.(contextMenu.item.meta.id);
+              setTasks(prev => prev.filter(t => t.id !== contextMenu.item.meta.id));
+            } else {
+              onDeleteProject?.(contextMenu.item.meta.id);
+              setProjects(prev => prev.filter(p => p.id !== contextMenu.item.meta.id));
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
