@@ -2264,7 +2264,7 @@ function App() {
           onSelectChat={handleSwitchConversation}
           onSelectTask={handleSelectTask}
           onSelectProject={handleSelectProject}
-          onNewChat={handleNewConversation}
+          onNewChat={handleNewChat}
           onNewTask={handleNewTask}
           onNewProject={handleNewProject}
           onRenameConversation={handleRenameConversation}
