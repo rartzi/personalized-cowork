@@ -1528,6 +1528,33 @@ function App() {
 
   // --- Workspace handlers ---
 
+  const showTaskInEditor = useCallback((task: any) => {
+    const statusEmoji: Record<string, string> = { todo: '⬜', 'in-progress': '🔄', done: '✅', blocked: '🚫' };
+    const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
+    const md = [
+      `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
+      '',
+      `**Status:** ${task.status}${projectLink}`,
+      '',
+      '---',
+      '',
+      task.body || '_No description yet._',
+    ].join('\n');
+
+    setEditorVisible(true);
+    setEditorTabs(prev => {
+      const taskTabTitle = `📋 ${task.title}`;
+      const existing = prev.find(t => t.title === taskTabTitle);
+      if (existing) {
+        setActiveTabId(existing.id);
+        return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+      }
+      const newTab = createTab(taskTabTitle, md, 'text');
+      setActiveTabId(newTab.id);
+      return [...prev, newTab];
+    });
+  }, []);
+
   const handleSelectTask = useCallback(async (task: TaskMeta) => {
     // Switch to the task's conversation and track the active task
     try {
@@ -1547,7 +1574,17 @@ function App() {
     } catch (err) {
       console.error('Failed to select task:', err);
     }
-  }, []);
+
+    // Show task details in editor
+    try {
+      const res = await window.api.workspaceGetTask(task.id);
+      if (res.success && res.task) {
+        showTaskInEditor(res.task);
+      }
+    } catch (err) {
+      console.error('Failed to load task for editor:', err);
+    }
+  }, [showTaskInEditor]);
 
   const handleSelectProject = useCallback(async (project: ProjectMeta) => {
     setActiveProjectId(project.id);
@@ -1622,9 +1659,11 @@ function App() {
     const handler = async (e: Event) => {
       const url = (e as CustomEvent).detail?.url as string;
       if (!url) return;
-      const match = url.match(/^avatar:\/\/task\/(.+)$/);
-      if (match) {
-        const taskId = match[1];
+
+      // Handle task links
+      const taskMatch = url.match(/^avatar:\/\/task\/(.+)$/);
+      if (taskMatch) {
+        const taskId = taskMatch[1];
         try {
           const res = await window.api.workspaceGetTask(taskId);
           if (res.success && res.task) {
@@ -1633,11 +1672,27 @@ function App() {
         } catch (err) {
           console.error('Failed to navigate to task:', err);
         }
+        return;
+      }
+
+      // Handle project links
+      const projectMatch = url.match(/^avatar:\/\/project\/(.+)$/);
+      if (projectMatch) {
+        const projectId = projectMatch[1];
+        try {
+          const res = await window.api.workspaceGetProject(projectId);
+          if (res.success && res.project) {
+            handleSelectProject(res.project as any);
+          }
+        } catch (err) {
+          console.error('Failed to navigate to project:', err);
+        }
+        return;
       }
     };
     window.addEventListener('avatar-navigate', handler);
     return () => window.removeEventListener('avatar-navigate', handler);
-  }, [handleSelectTask]);
+  }, [handleSelectTask, handleSelectProject]);
 
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {

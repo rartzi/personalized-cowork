@@ -88,7 +88,7 @@ const markdownComponents = {
             e.preventDefault();
             window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: href } }));
           }}
-          style={{ cursor: 'pointer', color: '#7c6fe0', textDecoration: 'underline' }}
+          style={{ cursor: 'pointer', color: '#bb86fc', textDecoration: 'underline' }}
           {...props}
         >
           {children}

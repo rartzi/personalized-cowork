@@ -1709,6 +1709,17 @@ body {
   color: var(--text-secondary);
 }
 
+.editor-preview a {
+  color: #bb86fc;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.editor-preview a:hover {
+  color: #d4b0ff;
+  text-decoration: underline;
+}
+
 .editor-preview-empty {
   color: var(--text-secondary);
   opacity: 0.5;
