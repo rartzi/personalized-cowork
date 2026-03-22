@@ -1,0 +1,624 @@
+/**
+ * Workspace styles — WorkspaceNavigator, TaskView, ProjectView
+ * Imported separately to keep styles.css manageable.
+ */
+
+/* ═══════════════════════════════════════════════════════════════
+   WORKSPACE NAVIGATOR (sidebar)
+   ═══════════════════════════════════════════════════════════════ */
+
+.workspace-navigator {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 320px;
+  height: 100vh;
+  background-color: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.4);
+  animation: slideInFromLeft 0.2s ease-out;
+}
+
+@keyframes slideInFromLeft {
+  from { transform: translateX(-100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.workspace-nav-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.workspace-nav-header button {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.workspace-nav-header button:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+/* Action buttons row */
+.workspace-nav-actions {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-action-btn {
+  flex: 1;
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background-color: rgba(131, 0, 81, 0.15);
+  border: 1px solid rgba(131, 0, 81, 0.3);
+  border-radius: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.workspace-action-btn:hover {
+  background-color: rgba(131, 0, 81, 0.3);
+  border-color: var(--az-purple);
+}
+
+/* Tree */
+.workspace-nav-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+/* Sections */
+.workspace-section {
+  margin-bottom: 4px;
+}
+
+.workspace-section-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s;
+}
+
+.workspace-section-header:hover {
+  color: var(--text-primary);
+}
+
+.workspace-chevron {
+  font-size: 10px;
+  width: 14px;
+  text-align: center;
+}
+
+.workspace-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+}
+
+.workspace-section-body {
+  padding: 2px 0;
+}
+
+.workspace-empty {
+  padding: 8px 14px 8px 34px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  font-style: italic;
+}
+
+/* Items (tasks, chats, projects) */
+.workspace-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 28px;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  position: relative;
+}
+
+.workspace-item:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.workspace-item.active {
+  background-color: rgba(131, 0, 81, 0.2);
+  border-right: 3px solid var(--az-magenta);
+}
+
+.workspace-item.nested {
+  padding-left: 48px;
+}
+
+.workspace-item-icon {
+  font-size: 14px;
+  flex-shrink: 0;
+  width: 18px;
+  text-align: center;
+}
+
+.workspace-item-title {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-item-date {
+  font-size: 11px;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.workspace-item-actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.workspace-item:hover .workspace-item-actions {
+  opacity: 1;
+}
+
+.workspace-item-actions button {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  transition: background-color 0.15s;
+}
+
+.workspace-item-actions button:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+/* Project expand */
+.workspace-expand-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 10px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.workspace-expand-btn:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.workspace-project-tasks {
+  border-left: 1px solid rgba(131, 0, 81, 0.2);
+  margin-left: 36px;
+}
+
+.workspace-add-task-btn {
+  display: block;
+  width: 100%;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.workspace-add-task-btn:hover {
+  color: var(--az-magenta);
+  background-color: rgba(131, 0, 81, 0.1);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   TASK VIEW (header bar above chat)
+   ═══════════════════════════════════════════════════════════════ */
+
+.task-view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: linear-gradient(135deg, rgba(131, 0, 81, 0.12) 0%, rgba(212, 15, 125, 0.06) 100%);
+  border-bottom: 1px solid var(--border);
+  min-height: 40px;
+}
+
+.task-view-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.task-view-status-wrapper {
+  position: relative;
+}
+
+.task-view-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-primary);
+}
+
+.task-view-status:hover {
+  border-color: var(--az-purple);
+  background: rgba(131, 0, 81, 0.2);
+}
+
+.task-status-todo { border-color: var(--text-secondary); }
+.task-status-in-progress { border-color: var(--az-gold); color: var(--az-gold); }
+.task-status-done { border-color: #00c853; color: #00c853; }
+.task-status-blocked { border-color: #ff5252; color: #ff5252; }
+
+.task-view-status-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 4px;
+  background-color: var(--bg-tertiary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px;
+  z-index: 50;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  min-width: 140px;
+}
+
+.task-status-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: none;
+  border: none;
+  color: var(--text-primary);
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background-color 0.15s;
+  font-family: inherit;
+}
+
+.task-status-option:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.task-status-option.active {
+  background-color: rgba(131, 0, 81, 0.2);
+  font-weight: 600;
+}
+
+.task-view-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-view-project-badge {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background-color: rgba(255, 255, 255, 0.08);
+  padding: 2px 8px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.task-view-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-view-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+
+.task-view-close:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   PROJECT VIEW (full panel replacing chat)
+   ═══════════════════════════════════════════════════════════════ */
+
+.project-view {
+  flex: 1;
+  overflow-y: auto;
+  padding: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 800px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.project-view-loading {
+  text-align: center;
+  color: var(--text-secondary);
+  padding: 40px;
+}
+
+.project-view-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.project-view-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.project-view-icon {
+  font-size: 28px;
+}
+
+.project-view-title {
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0;
+  background: linear-gradient(135deg, var(--az-magenta) 0%, var(--az-gold) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.project-view-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.project-view-status {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.project-status-planning { background-color: rgba(240, 171, 0, 0.15); color: var(--az-gold); }
+.project-status-active { background-color: rgba(59, 130, 246, 0.15); color: #60a5fa; }
+.project-status-completed { background-color: rgba(0, 200, 83, 0.15); color: #00c853; }
+.project-status-archived { background-color: rgba(128, 128, 128, 0.15); color: #999; }
+
+.project-view-date {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Progress bar */
+.project-view-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.project-progress-bar {
+  height: 6px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.project-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--az-purple) 0%, var(--az-magenta) 100%);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.project-progress-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Body (markdown content) */
+.project-view-body {
+  padding: 16px 20px;
+  background-color: rgba(0, 0, 0, 0.15);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.project-view-body h1,
+.project-view-body h2,
+.project-view-body h3 {
+  margin-top: 16px;
+  margin-bottom: 8px;
+}
+
+.project-view-body ul,
+.project-view-body ol {
+  padding-left: 24px;
+}
+
+.project-view-body p {
+  margin: 8px 0;
+}
+
+/* Task list inside project */
+.project-view-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.project-view-tasks-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.project-view-tasks-header h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.project-add-task-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  background-color: rgba(131, 0, 81, 0.15);
+  border: 1px solid rgba(131, 0, 81, 0.3);
+  border-radius: 6px;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+}
+
+.project-add-task-btn:hover {
+  background-color: rgba(131, 0, 81, 0.3);
+  border-color: var(--az-purple);
+}
+
+.project-view-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  opacity: 0.6;
+  font-style: italic;
+}
+
+.project-task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.project-task-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background-color: rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.project-task-item:hover {
+  background-color: rgba(131, 0, 81, 0.1);
+  border-color: var(--az-purple);
+  transform: translateY(-1px);
+}
+
+.project-task-icon {
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.project-task-title {
+  flex: 1;
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.project-task-status {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-secondary);
+  opacity: 0.7;
+}
+
+/* Project chat link */
+.project-view-chat-link {
+  padding-top: 8px;
+}
+
+.project-chat-btn {
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 500;
+  background: linear-gradient(135deg, var(--az-purple) 0%, var(--az-magenta) 100%);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.project-chat-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(131, 0, 81, 0.3);
+}

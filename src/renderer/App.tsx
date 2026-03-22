@@ -50,6 +50,12 @@ import MessageList, { markdownComponents as messageMarkdownComponents } from './
 import type { Message, ToolExecution, ImageAttachment } from './MessageList';
 import azLogo from './assets/az-icon.png';
 import VoiceInput from './VoiceInput';
+import WorkspaceNavigator from './WorkspaceNavigator';
+import TaskView from './TaskView';
+import ProjectView from './ProjectView';
+import type { TaskMeta, ProjectMeta, TaskStatus } from '../shared/workspace-types';
+import './workspace.css';
+
 
 
 // markdownComponents moved to MessageList.tsx — re-exported as messageMarkdownComponents
@@ -234,6 +240,18 @@ declare global {
       onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string; senderUrl?: string }) => void) => () => void;
       sendA2AReply: (taskId: string, replyText: string) => Promise<{ success: boolean }>;
       sendA2ANewMessage: (url: string, message: string) => Promise<{ success: boolean; response?: string; senderName?: string }>;
+      // Workspace: Tasks & Projects
+      workspaceListTasks: () => Promise<{ success: boolean; tasks?: TaskMeta[]; error?: string }>;
+      workspaceGetTask: (id: string) => Promise<{ success: boolean; task?: any; error?: string }>;
+      workspaceCreateTask: (params: { title: string; body?: string; projectId?: string }) => Promise<{ success: boolean; task?: any; error?: string }>;
+      workspaceUpdateTask: (params: { id: string; title?: string; status?: string; body?: string }) => Promise<{ success: boolean; task?: any; error?: string }>;
+      workspaceDeleteTask: (id: string) => Promise<{ success: boolean; error?: string }>;
+      workspaceListProjects: () => Promise<{ success: boolean; projects?: ProjectMeta[]; error?: string }>;
+      workspaceGetProject: (id: string) => Promise<{ success: boolean; project?: any; error?: string }>;
+      workspaceCreateProject: (params: { title: string; body?: string }) => Promise<{ success: boolean; project?: any; error?: string }>;
+      workspaceUpdateProject: (params: { id: string; title?: string; status?: string; body?: string }) => Promise<{ success: boolean; project?: any; error?: string }>;
+      workspaceDeleteProject: (id: string) => Promise<{ success: boolean; error?: string }>;
+
     };
   }
 }
@@ -736,6 +754,12 @@ function App() {
   const [activeConversationId, setActiveConversationId] = useState<string>('');
   const [conversationList, setConversationList] = useState<ConversationMeta[]>([]);
   const [showConversationList, setShowConversationList] = useState(false);
+  // Workspace state: active task/project tracking
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [showProjectView, setShowProjectView] = useState(false);
+  const [showWorkspaceNav, setShowWorkspaceNav] = useState(false);
+
   // Tracks which conversations are actively streaming (for UI indicators)
   const [streamingConversationIds, setStreamingConversationIds] = useState<Set<string>>(new Set());
 
@@ -1434,6 +1458,10 @@ function App() {
         setActiveConversationId(id);
         setMessages(result.data.messages || []);
         setShowConversationList(false);
+        setShowWorkspaceNav(false);
+        setActiveTaskId(null);
+        setActiveProjectId(null);
+        setShowProjectView(false);
         setError(null);
 
         // Restore streaming state if the target conversation has a background stream
@@ -1486,6 +1514,142 @@ function App() {
       console.error('Failed to rename conversation:', err);
     }
   }, [conversationList]);
+
+  // --- Workspace handlers ---
+
+  const handleSelectTask = useCallback(async (task: TaskMeta) => {
+    // Switch to the task's conversation and track the active task
+    try {
+      const result = await window.api.switchConversation(task.conversationId);
+      if (result.success && result.data) {
+        setActiveConversationId(task.conversationId);
+        setMessages(result.data.messages || []);
+        setActiveTaskId(task.id);
+        setActiveProjectId(null);
+        setShowProjectView(false);
+        setShowWorkspaceNav(false);
+        setError(null);
+        streamingContentRef.current = '';
+        setStreamingContent('');
+        setActiveTools([]);
+        setIsLoading(false);
+      }
+    } catch (err) {
+      console.error('Failed to select task:', err);
+    }
+  }, []);
+
+  const handleSelectProject = useCallback(async (project: ProjectMeta) => {
+    // Show the project overview (not its chat)
+    setActiveProjectId(project.id);
+    setActiveTaskId(null);
+    setShowProjectView(true);
+    setShowWorkspaceNav(false);
+  }, []);
+
+  const handleProjectOpenChat = useCallback(async (conversationId: string) => {
+    try {
+      const result = await window.api.switchConversation(conversationId);
+      if (result.success && result.data) {
+        setActiveConversationId(conversationId);
+        setMessages(result.data.messages || []);
+        setShowProjectView(false);
+        setError(null);
+        streamingContentRef.current = '';
+        setStreamingContent('');
+        setActiveTools([]);
+        setIsLoading(false);
+      }
+    } catch (err) {
+      console.error('Failed to open project chat:', err);
+    }
+  }, []);
+
+  const handleProjectSelectTask = useCallback(async (taskId: string, conversationId: string) => {
+    try {
+      const result = await window.api.switchConversation(conversationId);
+      if (result.success && result.data) {
+        setActiveConversationId(conversationId);
+        setMessages(result.data.messages || []);
+        setActiveTaskId(taskId);
+        setShowProjectView(false);
+        setError(null);
+        streamingContentRef.current = '';
+        setStreamingContent('');
+        setActiveTools([]);
+        setIsLoading(false);
+      }
+    } catch (err) {
+      console.error('Failed to select project task:', err);
+    }
+  }, []);
+
+  const handleNewTask = useCallback(async (projectId?: string) => {
+    const title = prompt('Task name:');
+    if (!title) return;
+    try {
+      const result = await window.api.workspaceCreateTask({ title, projectId });
+      if (result.success && result.task) {
+        // Switch to the new task's conversation
+        const convResult = await window.api.switchConversation(result.task.conversationId);
+        if (convResult.success) {
+          setActiveConversationId(result.task.conversationId);
+          setMessages(convResult.data?.messages || []);
+          // Refresh conversation list
+          const listResult = await window.api.listConversations();
+          if (listResult.success && listResult.data) {
+            setConversationList(listResult.data.conversations);
+          }
+          setActiveTaskId(result.task.id);
+          setActiveProjectId(null);
+          setShowProjectView(false);
+          setShowWorkspaceNav(false);
+          setError(null);
+          streamingContentRef.current = '';
+          setStreamingContent('');
+          setActiveTools([]);
+          setIsLoading(false);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to create task:', err);
+    }
+  }, []);
+
+  const handleNewProject = useCallback(async () => {
+    const title = prompt('Project name:');
+    if (!title) return;
+    try {
+      const result = await window.api.workspaceCreateProject({ title });
+      if (result.success && result.project) {
+        // Refresh conversation list
+        const listResult = await window.api.listConversations();
+        if (listResult.success && listResult.data) {
+          setConversationList(listResult.data.conversations);
+        }
+        setActiveProjectId(result.project.id);
+        setActiveTaskId(null);
+        setShowProjectView(true);
+        setShowWorkspaceNav(false);
+      }
+    } catch (err) {
+      console.error('Failed to create project:', err);
+    }
+  }, []);
+
+  const handleTaskStatusChange = useCallback(async (taskId: string, status: TaskStatus) => {
+    try {
+      await window.api.workspaceUpdateTask({ id: taskId, status });
+    } catch (err) {
+      console.error('Failed to update task status:', err);
+    }
+  }, []);
+
+  const handleTaskClose = useCallback(() => {
+    setActiveTaskId(null);
+  }, []);
+
+
 
 
 
@@ -1770,11 +1934,11 @@ function App() {
             ✨ New Chat
           </button>
           <button
-            className={`tools-button ${showConversationList ? 'active' : ''}`}
-            onClick={() => setShowConversationList(!showConversationList)}
-            title="Conversation history"
+            className={`tools-button ${showWorkspaceNav ? 'active' : ''}`}
+            onClick={() => setShowWorkspaceNav(!showWorkspaceNav)}
+            title="Workspace: projects, tasks & chats"
           >
-            📋 History
+            📋 Workspace
           </button>
           <button
             className={`tools-button ${showToolExecutions ? 'active' : ''}`}
@@ -2091,40 +2255,43 @@ function App() {
       )}
 
       {/* Conversation History Sidebar */}
-      {showConversationList && (
-        <div className="conversation-sidebar">
-          <div className="conversation-sidebar-header">
-            <span>Conversations</span>
-            <button onClick={() => setShowConversationList(false)} title="Close">✕</button>
-          </div>
-          <div className="conversation-list">
-            {conversationList.map(conv => (
-              <div
-                key={conv.id}
-                className={`conversation-item${conv.id === activeConversationId ? ' active' : ''}`}
-                onClick={() => handleSwitchConversation(conv.id)}
-              >
-                <div className="conversation-item-title">
-                  {streamingConversationIds.has(conv.id) && <span className="streaming-indicator" title="Streaming in progress">⟳ </span>}
-                  {conv.title}
-                </div>
-                <div className="conversation-item-date">
-                  {new Date(conv.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                </div>
-                <div className="conversation-item-actions">
-                  <button onClick={(e) => { e.stopPropagation(); handleRenameConversation(conv.id); }} title="Rename">✏️</button>
-                  {conversationList.length > 1 && (
-                    <button onClick={(e) => { e.stopPropagation(); handleDeleteConversation(conv.id); }} title="Delete">🗑️</button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+      {showWorkspaceNav && (
+        <WorkspaceNavigator
+          activeConversationId={activeConversationId}
+          conversationList={conversationList}
+          streamingConversationIds={streamingConversationIds}
+          onClose={() => setShowWorkspaceNav(false)}
+          onSelectChat={handleSwitchConversation}
+          onSelectTask={handleSelectTask}
+          onSelectProject={handleSelectProject}
+          onNewChat={handleNewConversation}
+          onNewTask={handleNewTask}
+          onNewProject={handleNewProject}
+          onRenameConversation={handleRenameConversation}
+          onDeleteConversation={handleDeleteConversation}
+        />
       )}
 
 
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`} ref={mainContentRef}>
+        {/* Project overview replaces chat when a project is selected */}
+        {showProjectView && activeProjectId ? (
+          <ProjectView
+            projectId={activeProjectId}
+            onSelectTask={handleProjectSelectTask}
+            onNewTask={handleNewTask}
+            onOpenChat={handleProjectOpenChat}
+          />
+        ) : (
+        <>
+        {/* Task header bar when working on a task */}
+        {activeTaskId && (
+          <TaskView
+            taskId={activeTaskId}
+            onStatusChange={handleTaskStatusChange}
+            onClose={handleTaskClose}
+          />
+        )}
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
@@ -2172,6 +2339,8 @@ function App() {
 
         )}
         </div>
+        </>
+        )}
 
         {editorVisible && (
           <div
