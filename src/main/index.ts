@@ -1904,10 +1904,12 @@ function createWindow() {
     // Block ALL other navigation
     event.preventDefault();
     console.log('[will-navigate] blocked:', url);
-    // Forward avatar:// links to the renderer as a CustomEvent
-    if (url.startsWith('avatar://')) {
+    // Extract avatar:// URL — in dev mode Vite rewrites it to http://localhost:5173/avatar://...
+    const avatarMatch = url.match(/avatar:\/\/.+/);
+    if (avatarMatch) {
+      const avatarUrl = avatarMatch[0];
       mainWindow?.webContents.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: ${JSON.stringify(url)} } }))`
+        `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarUrl}' } }))`
       );
       return;
     }
@@ -2771,10 +2773,12 @@ function setupIpcHandlers() {
         if (url.startsWith('file://')) return;
         event.preventDefault();
         console.log('[editor will-navigate] blocked:', url);
-        // Forward avatar:// links to the MAIN window renderer (where the handler lives)
-        if (url.startsWith('avatar://')) {
+        // Extract avatar:// URL — in dev mode Vite rewrites it to http://localhost:5173/avatar://...
+        const avatarMatch = url.match(/avatar:\/\/.+/);
+        if (avatarMatch) {
+          const avatarUrl = avatarMatch[0];
           mainWindow?.webContents.executeJavaScript(
-            `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: ${JSON.stringify(url)} } }))`
+            `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarUrl}' } }))`
           );
           return;
         }
