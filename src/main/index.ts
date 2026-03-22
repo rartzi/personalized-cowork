@@ -2573,6 +2573,24 @@ function setupIpcHandlers() {
     }
   });
 
+  // Wire workspace tools into the AI tool system
+  const localMcp = getToolDiscovery().getLocalMcpServer();
+  localMcp.setCreateConversation((title: string): string => {
+    const convId = generateConversationId();
+    const convMeta = {
+      id: convId,
+      title,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    const convIndex = loadConversationsIndex();
+    convIndex.conversations.push(convMeta);
+    saveConversationsIndex(convIndex);
+    const convPath = getConversationPath(convId);
+    fs.writeFileSync(convPath, JSON.stringify({ messages: [], timestamp: convMeta.createdAt }, null, 2), 'utf-8');
+    return convId;
+  });
+
 
   // Skills IPC handlers
   ipcMain.handle('skills-list', async () => {

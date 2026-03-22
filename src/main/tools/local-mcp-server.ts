@@ -1,4 +1,5 @@
 import { OutlookTools } from './outlook-tools';
+import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
 import { AZ_AVATAR_DIR } from '../config';
@@ -57,6 +58,7 @@ export class LocalMcpServer {
   private mainWindow: BrowserWindow | null = null;
   private editorWindow: BrowserWindow | null = null;
   private outlookTools: OutlookTools;
+  private workspaceTools: WorkspaceTools | null = null;
   private skillsManager: SkillsManager;
   private _voiceMode: boolean = false;
   private a2aClient: A2AClient;
@@ -71,6 +73,11 @@ export class LocalMcpServer {
   /** Set the agent name (used as sender identity in A2A messages) */
   setAgentName(name: string): void {
     this.a2aClient.setSenderName(name);
+  }
+
+  /** Set the conversation creator callback for workspace tools */
+  setCreateConversation(fn: (title: string) => string): void {
+    this.workspaceTools = new WorkspaceTools(fn);
   }
 
   setVoiceMode(enabled: boolean) {
@@ -926,6 +933,9 @@ export class LocalMcpServer {
       // when voice mode is on, instead of relying on the LLM to call it
 
       ...this.outlookTools.getToolDefinitions(),
+
+      // Workspace tools (tasks & projects)
+      ...(this.workspaceTools ? this.workspaceTools.getToolDefinitions() : []),
     ];
 
     return allTools;
@@ -1030,6 +1040,21 @@ export class LocalMcpServer {
       case 'outlook_send_email':
       case 'outlook_create_event':
         return this.outlookTools.callTool(toolName, args);
+
+      // Workspace operations (delegated)
+      case 'workspace_list_tasks':
+      case 'workspace_get_task':
+      case 'workspace_create_task':
+      case 'workspace_update_task':
+      case 'workspace_delete_task':
+      case 'workspace_list_projects':
+      case 'workspace_get_project':
+      case 'workspace_create_project':
+      case 'workspace_update_project':
+      case 'workspace_delete_project':
+      case 'workspace_add_task_to_project':
+        if (!this.workspaceTools) throw new Error('Workspace tools not initialized');
+        return this.workspaceTools.callTool(toolName, args);
 
       default:
         throw new Error(`Unknown tool: ${toolName}`);

@@ -181,6 +181,7 @@ export function updateTask(params: UpdateTaskParams): Task | null {
   if (params.title !== undefined) task.title = params.title;
   if (params.status !== undefined) task.status = params.status;
   if (params.body !== undefined) task.body = params.body;
+  if (params.projectId !== undefined) task.projectId = params.projectId;
   task.updatedAt = new Date().toISOString();
 
   const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
@@ -280,6 +281,7 @@ export function updateProject(params: UpdateProjectParams): Project | null {
   if (params.title !== undefined) project.title = params.title;
   if (params.status !== undefined) project.status = params.status;
   if (params.body !== undefined) project.body = params.body;
+  if (params.taskIds !== undefined) project.taskIds = params.taskIds;
   project.updatedAt = new Date().toISOString();
 
   const fm = { ...projectMetaToFrontmatter(project), taskIds: project.taskIds };

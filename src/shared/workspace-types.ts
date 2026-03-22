@@ -68,6 +68,7 @@ export interface UpdateTaskParams {
   title?: string;
   status?: TaskStatus;
   body?: string;
+  projectId?: string;        // Set or change project association
 }
 
 export interface CreateProjectParams {
@@ -80,4 +81,5 @@ export interface UpdateProjectParams {
   title?: string;
   status?: ProjectStatus;
   body?: string;
+  taskIds?: string[];        // Reorder or update task list
 }
