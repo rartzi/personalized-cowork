@@ -554,8 +554,8 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
 
 // ─── Pop-out Editor Window ──────────────────────────────────────────
 function EditorWindow() {
-  const [tabs, setTabs] = useState<EditorTab[]>([createTab()]);
-  const [activeTabId, setActiveTabId] = useState(tabs[0].id);
+  const [tabs, setTabs] = useState<EditorTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState('');
   const tabsRef = useRef(tabs);
   const activeTabIdRef = useRef(activeTabId);
 
@@ -569,7 +569,7 @@ function EditorWindow() {
     });
   }, [tabs, activeTabId]);
 
-  const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
+  const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0] || null;
 
   // Helper to update a specific tab
   const updateTab = useCallback((tabId: string, updates: Partial<EditorTab>) => {
@@ -590,6 +590,13 @@ function EditorWindow() {
       const tabType = data.type || detectTabType(data.filePath, data.title, data.content);
       setTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
+        
+        // If no tabs exist, always create a new one
+        if (prev.length === 0) {
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
+          setActiveTabId(newTab.id);
+          return [newTab];
+        }
         
         // If tabIndex is specified, directly update that tab
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
@@ -667,10 +674,9 @@ function EditorWindow() {
 
   const handleCloseTab = useCallback((tabId: string) => {
     setTabs(prev => {
-      if (prev.length <= 1) return prev; // Don't close the last tab
       const newTabs = prev.filter(t => t.id !== tabId);
       if (activeTabIdRef.current === tabId) {
-        setActiveTabId(newTabs[newTabs.length - 1].id);
+        setActiveTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].id : '');
       }
       return newTabs;
     });
@@ -701,7 +707,7 @@ function EditorWindow() {
         onReorder={handleReorder}
         onNewTab={handleNewTab}
       />
-      {activeTab && (
+      {activeTab ? (
         <EditorErrorBoundary tabId={activeTab.id} tabTitle={activeTab.title}>
           <EditorContent
             tab={activeTab}
@@ -710,6 +716,11 @@ function EditorWindow() {
             onViewModeChange={(viewMode) => updateTab(activeTab.id, { viewMode })}
           />
         </EditorErrorBoundary>
+      ) : (
+        <div className="editor-empty-state">
+          <p>No tabs open</p>
+          <button className="editor-empty-new-tab" onClick={handleNewTab}>+ New Tab</button>
+        </div>
       )}
     </div>
   );
@@ -757,13 +768,8 @@ function App() {
 
   // Artifact editor state (multi-tab)
   const [editorVisible, setEditorVisible] = useState(false);
-  const [editorTabs, setEditorTabs] = useState<EditorTab[]>(() => {
-    const initial = createTab();
-    // Store initial ID so activeTabId can reference it
-    (window as any).__initialEditorTabId = initial.id;
-    return [initial];
-  });
-  const [activeTabId, setActiveTabId] = useState(() => (window as any).__initialEditorTabId || '');
+  const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState('');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
   // Horizontal resize state for editor panel
   const [editorWidthPercent, setEditorWidthPercent] = useState(50);
@@ -1104,6 +1110,13 @@ function App() {
       const tabType = data.type || detectTabType(data.filePath, data.title, data.content);
       setEditorTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
+        
+        // If no tabs exist, always create a new one
+        if (prev.length === 0) {
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
+          pendingActiveTabIdRef.current = newTab.id;
+          return [newTab];
+        }
         
         // If tabIndex is specified, directly update that tab
         if (data.tabIndex !== undefined && data.tabIndex >= 0 && data.tabIndex < prev.length) {
@@ -1606,10 +1619,9 @@ function App() {
 
   const handleEditorCloseTab = useCallback((tabId: string) => {
     setEditorTabs(prev => {
-      if (prev.length <= 1) return prev;
       const newTabs = prev.filter(t => t.id !== tabId);
       if (resolvedActiveTabId === tabId) {
-        setActiveTabId(newTabs[newTabs.length - 1].id);
+        setActiveTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].id : '');
       }
       return newTabs;
     });
@@ -2209,7 +2221,7 @@ function App() {
                 </button>
               </div>
             </div>
-            {activeTab && (
+            {activeTab ? (
               <EditorErrorBoundary tabId={activeTab.id} tabTitle={activeTab.title}>
                 <EditorContent
                   tab={activeTab}
@@ -2218,6 +2230,11 @@ function App() {
                   onViewModeChange={(viewMode) => updateEditorTab(activeTab.id, { viewMode })}
                 />
               </EditorErrorBoundary>
+            ) : (
+              <div className="editor-empty-state">
+                <p>No tabs open</p>
+                <button className="editor-empty-new-tab" onClick={handleEditorNewTab}>+ New Tab</button>
+              </div>
             )}
           </div>
         )}
