@@ -759,7 +759,7 @@ function App() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showProjectView, setShowProjectView] = useState(false);
-  const [showWorkspaceNav, setShowWorkspaceNav] = useState(false);
+  const [showWorkspaceNav, setShowWorkspaceNav] = useState(true);
   const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
   const bumpWorkspaceRefresh = useCallback(() => setWorkspaceRefreshKey(k => k + 1), []);
 
