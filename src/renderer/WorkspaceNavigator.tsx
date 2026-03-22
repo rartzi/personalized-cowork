@@ -128,8 +128,7 @@ export default function WorkspaceNavigator({
   return (
     <div className="workspace-navigator">
       <div className="workspace-nav-header">
-        <span>Workspace</span>
-        <button onClick={onClose} title="Close">✕</button>
+        <span>📋 Workspace</span>
       </div>
 
       <div className="workspace-nav-actions">

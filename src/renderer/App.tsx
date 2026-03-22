@@ -2254,26 +2254,25 @@ function App() {
         </div>
       )}
 
-      {/* Conversation History Sidebar */}
-      {showWorkspaceNav && (
-        <WorkspaceNavigator
-          activeConversationId={activeConversationId}
-          conversationList={conversationList}
-          streamingConversationIds={streamingConversationIds}
-          onClose={() => setShowWorkspaceNav(false)}
-          onSelectChat={handleSwitchConversation}
-          onSelectTask={handleSelectTask}
-          onSelectProject={handleSelectProject}
-          onNewChat={handleNewChat}
-          onNewTask={handleNewTask}
-          onNewProject={handleNewProject}
-          onRenameConversation={handleRenameConversation}
-          onDeleteConversation={handleDeleteConversation}
-        />
-      )}
-
-
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`} ref={mainContentRef}>
+        {/* Docked Workspace Navigator */}
+        {showWorkspaceNav && (
+          <WorkspaceNavigator
+            activeConversationId={activeConversationId}
+            conversationList={conversationList}
+            streamingConversationIds={streamingConversationIds}
+            onClose={() => setShowWorkspaceNav(false)}
+            onSelectChat={handleSwitchConversation}
+            onSelectTask={handleSelectTask}
+            onSelectProject={handleSelectProject}
+            onNewChat={handleNewChat}
+            onNewTask={handleNewTask}
+            onNewProject={handleNewProject}
+            onRenameConversation={handleRenameConversation}
+            onDeleteConversation={handleDeleteConversation}
+          />
+        )}
+        <div className="chat-area">
         {/* Project overview replaces chat when a project is selected */}
         {showProjectView && activeProjectId ? (
           <ProjectView
@@ -2341,6 +2340,7 @@ function App() {
         </div>
         </>
         )}
+        </div>{/* end chat-area */}
 
         {editorVisible && (
           <div
