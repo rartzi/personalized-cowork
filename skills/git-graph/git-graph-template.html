@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0d1117;color:#c9d1d9;font-family:system-ui,sans-serif;overflow:hidden}
+.hdr{padding:20px 28px 12px;border-bottom:1px solid #21262d}
+.hdr h1{font-size:15px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#E87722}
+.hdr h1 span{color:#484f58}
+.st{display:flex;gap:16px;margin-top:8px;font-size:11px;color:#484f58}.st .v{color:#E87722;font-weight:600}
+.g{overflow-y:auto;height:calc(100vh - 80px);padding:8px 0}
+.r{display:flex;align-items:center;height:36px;padding:0 20px;cursor:pointer;transition:background .15s}
+.r:hover{background:#161b22}
+.r:hover .m{color:#e6edf3}.r:hover .h{color:#E87722}
+.l{width:44px;min-width:44px;height:36px;flex-shrink:0}
+.i{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.h{font-family:monospace;font-size:11px;color:#484f58;width:62px;flex-shrink:0;transition:color .15s}
+.m{font-size:12.5px;color:#8b949e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .15s}
+.bs{display:flex;gap:4px;flex-shrink:0;margin-left:8px}
+.b{font-size:9px;font-weight:600;letter-spacing:.5px;padding:2px 7px;border-radius:3px;text-transform:uppercase;white-space:nowrap}
+.bh{background:#E87722;color:#0d1117}.bb{border:1px solid #E87722;color:#E87722}
+.br{border:1px solid #f0883e;color:#f0883e}.bt{border:1px solid #f5c211;color:#f5c211}
+.t{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(60px);background:#E87722;color:#0d1117;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:600;opacity:0;transition:all .3s;pointer-events:none;z-index:10}
+.t.s{transform:translateX(-50%) translateY(0);opacity:1}
+.feat .m{color:#a5d6ff}.fix .m{color:#d2a8ff}.refactor .m{color:#7ee787}
+.chore .m{color:#848d97}.style .m{color:#ff9bce}.docs .m{color:#79c0ff}.perf .m{color:#ffa657}
+</style></head><body>
+<div class="hdr"><h1>⬡ AZ Avatar <span>— Git Graph</span></h1>
+<div class="st"><span><span class="v">60</span> commits</span><span><span class="v">14</span> unpushed</span><span>on <span class="v">main</span></span><span>3 branches</span><span>3 tags</span></div></div>
+<div class="g" id="g"></div><div class="t" id="t">Copied!</div>
+<script>
+var O='#E87722',c=[
+['00ef5dd','style: improve inline code styling',['HEAD','main']],
+['dc127fb','feat: add Prism syntax highlighting for fenced code blocks'],
+['0b78fb1','feat: add LaTeX math rendering support in editor and chat'],
+['4e4f05d','fix: fullscreen diagram toolbar buttons fully clickable'],
+['3d90ea2','fix: fullscreen diagram toolbar buttons now clickable'],
+['05ec6bc','fix: fullscreen diagram buttons only clickable in upper half'],
+['461da41','chore: remove demo-notebook.ipynb and deprecated files'],
+['2117a78','fix: add centralized resolvePath helper for tilde expansion'],
+['8d1c0fa','fix: screenshot fallback restructure try/catch'],
+['689e3e2','feat: add horizontal resizable divider between panels'],
+['89668f3','fix: strip X-Frame-Options headers for editor iframes'],
+['a160b56','fix: enable external URL loading in editor iframes'],
+['adbd608','feat(editor): render inline HTML/iframe content natively'],
+['4840b0d','feat: auto-detect markdown, default editor to preview'],
+['55d0238','refactor(notebook): switch code cells to click-to-edit',['origin/main']],
+['6b022a7','fix: notebook code font too large and green background'],
+['8ed050b','style(notebook): reduce code font size, replace green colors'],
+['f21fcd7','feat(notebook): syntax highlighting using PrismJS'],
+['de3a10f','style: redesign notebook CSS to match AZ purple theme'],
+['7f457fb','fix: markdown cells stay rendered on select'],
+['6ee730e','fix: notebook rendering + markdown cell run'],
+['1ea9569','fix: Run on markdown cells renders and advances'],
+['bbf74af','fix: kernel specs race condition with retry logic'],
+['b9c8bc1','refactor(jupyter): use explicit random port'],
+['978b0a7','chore: remove dead local-tools.ts'],
+['603c8e1','fix: read file from disk in MCP setEditorContent'],
+['9921e66','fix: read file from disk in setEditorContent'],
+['8e35b07','fix: read file from disk when trivial content with filePath'],
+['1f1a27c','feat: improve context trimming to prevent tool call failures'],
+['0d7d0a0','fix: notebook rendering in editor tabs'],
+['8ae9c23','feat: Jupyter notebook execution environment'],
+['d5c9e07','feat: auto-generate conversation titles'],
+['48d4709','fix: background streaming, dont abort on switch'],
+['77ee4a6','fix: prevent stream cross-contamination'],
+['59aed5f','feat: tiered context trimming for tool results'],
+['4c044c9','refactor: extract emergencyTrimMessages()'],
+['dc5155d','fix: ensure tool call/result integrity in sliding window'],
+['09d3f88','feat: auto-continue on max_tokens truncation'],
+['4cccd1e','feat: add interactive Jupyter notebook execution'],
+['5e0c575','feat: add Jupyter notebook renderer'],
+['0207524','perf: extract MessageList component with React.memo'],
+['80f7f19','docs: update README with A2A and new architecture'],
+['3d4c6e0','feat: default HTML files to preview mode in editor'],
+['f0e6afc','Rename memory files: *-memory.md to *-distilled.md'],
+['3d011ae','Default to preview mode for Markdown files'],
+['0e0761b','feat: indexed long-term memory with topic files',['context-management']],
+['39f1215','feat: sliding window + per-conversation memory'],
+['be5f142','feat: per-conversation short-term memory'],
+['856e55b','fix: classify .md files as text type'],
+['414e53d','feat: add zoom & pan to fullscreen Mermaid diagrams'],
+['86510d1','fix: dont auto-reply on voice timeout'],
+['ac98d14','fix: A2A server port binding race condition'],
+['8f6d019','chore: clean up A2A debug logs'],
+['8573526','fix: prevent duplicate A2A response display'],
+['c51358a','feat(a2a): enable bidirectional conversation'],
+['23f7478','feat(a2a): show remote agent response as styled message'],
+['1b449c2','refactor: A2A messages show as natural chat'],
+['6930fab','fix(a2a): increase sendMessage timeout to 5 min'],
+['389169e','feat(a2a): add inline reply UI for incoming messages'],
+['fac5c22','feat(a2a): show incoming/outgoing A2A messages in chat']
+],tg={'b9ea104':'v0.3.0','f80af7f':'v0.2.0','7c463a7':'v0.1.0'};
+var g=document.getElementById('g'),tt=document.getElementById('t');
+function tp(m){if(m.indexOf('feat')===0)return'feat';if(m.indexOf('fix')===0)return'fix';if(m.indexOf('refactor')===0)return'refactor';if(m.indexOf('chore')===0)return'chore';if(m.indexOf('style')===0)return'style';if(m.indexOf('docs')===0)return'docs';if(m.indexOf('perf')===0)return'perf';return'';}
+c.forEach(function(x,i){
+var r=document.createElement('div'),ty=tp(x[1]);
+r.className='r'+(ty?' '+ty:'');
+var s='<svg class="l" viewBox="0 0 44 36">';
+if(i>0)s+='<line x1="22" y1="0" x2="22" y2="18" stroke="'+O+'" stroke-width="2"/>';
+if(i<c.length-1)s+='<line x1="22" y1="18" x2="22" y2="36" stroke="'+O+'" stroke-width="2"/>';
+s+='<circle cx="22" cy="18" r="5" fill="'+O+'"/>';
+if(i===0)s+='<circle cx="22" cy="18" r="8" fill="none" stroke="'+O+'" stroke-width="1.5" opacity=".5"><animate attributeName="r" from="8" to="14" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" from=".5" to="0" dur="2s" repeatCount="indefinite"/></circle>';
+s+='</svg>';
+var bd='';
+if(x[2])x[2].forEach(function(rf){
+if(rf==='HEAD')bd+='<span class="b bh">HEAD</span>';
+else if(rf==='origin/main')bd+='<span class="b br">origin/main</span>';
+else if(rf==='context-management')bd+='<span class="b bb" style="border-color:#39d353;color:#39d353">context-management</span>';
+else bd+='<span class="b bb">'+rf+'</span>';
+});
+if(tg[x[0]])bd+='<span class="b bt">'+tg[x[0]]+'</span>';
+r.innerHTML=s+'<div class="i"><span class="h">'+x[0]+'</span>'+(bd?'<div class="bs">'+bd+'</div>':'')+'<span class="m">'+x[1]+'</span></div>';
+r.onclick=function(){navigator.clipboard.writeText(x[0]);tt.textContent='Copied '+x[0];tt.classList.add('s');setTimeout(function(){tt.classList.remove('s')},1500)};
+g.appendChild(r);
+});
+</script></body></html>
