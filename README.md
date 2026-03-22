@@ -91,8 +91,32 @@ The company operates as a unified AI-native organization where all work — acro
 ### 📝 Artifact Editor
 - Built-in multi-tab editor panel
 - Renders HTML, Markdown, Mermaid diagrams, code, PNG, SVG, and PDF
+- **LaTeX math rendering** — inline `$...$` and block `$$...$$` in both editor and chat
+- **Prism syntax highlighting** — fenced code blocks rendered with full syntax colours
 - Markdown and HTML files open in preview mode by default
+- **External URL embedding** — load websites directly in editor tabs via iframe
+- **Resizable panels** — drag the horizontal divider between chat and editor
 - Save directly to files from the editor
+
+### 📓 Jupyter Notebook Environment
+- Integrated notebook execution with managed Jupyter kernel
+- Python code cells with full execution and output display
+- Markdown cells with rendering (double-click to edit)
+- Syntax highlighting via PrismJS with AZ purple theme
+- Automatic kernel lifecycle management with retry logic
+
+### 📊 Git Graph Visualization
+- Built-in skill for interactive git commit history
+- Color-coded commits by type (feat, fix, refactor, etc.)
+- Branch labels, tags, and click-to-copy commit hashes
+- Rendered as interactive HTML in the editor
+
+### ⚡ Smart Context Management
+- **Auto-continue** — responses that hit the 16,384 token limit auto-resume seamlessly
+- **Background streaming** — AI keeps generating when you switch conversations
+- **Tiered context trimming** — smart trimming of tool results to maximize useful context
+- **Auto-generated titles** — conversation titles derived from first exchange
+
 
 ### 🤖 Agent-to-Agent (A2A) Communication
 - Implements [Google's A2A Protocol](https://github.com/google/A2A) for inter-agent collaboration
@@ -104,7 +128,7 @@ The company operates as a unified AI-native organization where all work — acro
 
 ### 🛠️ Skills System
 - Reusable instruction sets that guide AI behavior for specific tasks
-- **Built-in skills**: docx, xlsx, pdf, pptx, mcp-builder, skill-creator, tutorial
+- **Built-in skills**: docx, xlsx, pdf, pptx, git-graph, mcp-builder, skill-creator, tutorial
 - **Personal skills**: create your own — just ask *"Create a skill for [whatever you need]"*
 - Skills are Markdown files with YAML frontmatter — easy to read, write, and share
 - Auto-triggered based on skill descriptions matching user intent
@@ -138,6 +162,7 @@ az-avatar/
 │   │   ├── App.tsx              # Main chat UI + artifact editor
 │   │   ├── App.css              # Styling
 │   │   ├── MermaidBlock.tsx     # Mermaid diagram renderer
+│   │   ├── NotebookRenderer.tsx # Jupyter notebook UI
 │   │   ├── PdfViewer.tsx        # PDF viewer component
 │   │   ├── VoiceInput.tsx       # Voice input component
 │   │   └── main.tsx             # Renderer entry point
@@ -146,6 +171,7 @@ az-avatar/
 ├── skills/                      # Built-in skills (shipped with app)
 │   ├── az-avatar-tutorial/      # Interactive onboarding
 │   ├── docx/                    # Word document skill
+│   ├── git-graph/               # Interactive git history visualization
 │   ├── xlsx/                    # Excel spreadsheet skill
 │   ├── pdf/                     # PDF manipulation skill
 │   ├── pptx/                    # PowerPoint skill
