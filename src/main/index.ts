@@ -2,7 +2,7 @@
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 
 
-import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage, protocol, net, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, clipboard, nativeImage, protocol, net, session, shell } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
@@ -1888,6 +1888,15 @@ function createWindow() {
     mainWindow = null;
   });
 
+  // Prevent external/unknown links from opening new empty Electron windows
+  // avatar:// links are handled in the renderer via CustomEvent dispatch
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
   // Notify renderer of fullscreen changes so it can adjust header padding
   // (macOS traffic lights disappear in fullscreen, so left padding should shrink)
   mainWindow.on('enter-full-screen', () => {
@@ -2727,6 +2736,14 @@ function setupIpcHandlers() {
       // Register this editor window with the local MCP server
       const localMcpServer = getToolDiscovery().getLocalMcpServer();
       localMcpServer.setEditorWindow(editorWindow);
+
+      // Prevent external/unknown links from opening new empty Electron windows
+      editorWindow.webContents.setWindowOpenHandler(({ url }) => {
+        if (url.startsWith('http://') || url.startsWith('https://')) {
+          shell.openExternal(url);
+        }
+        return { action: 'deny' };
+      });
 
       // Sync tabs back to main window before the editor window closes
       editorWindow.on('close', (event) => {

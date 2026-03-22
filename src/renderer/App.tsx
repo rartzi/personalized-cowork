@@ -1655,32 +1655,19 @@ function App() {
   }, []);
 
   // Listen for avatar:// navigation links (from editor markdown)
-  // Task links only switch the central chat — the editor keeps showing the current view
   useEffect(() => {
     const handler = async (e: Event) => {
       const url = (e as CustomEvent).detail?.url as string;
       if (!url) return;
 
-      // Handle task links — switch conversation only (keep editor as-is)
+      // Handle task links — switch conversation + show task in editor
       const taskMatch = url.match(/^avatar:\/\/task\/(.+)$/);
       if (taskMatch) {
         const taskId = taskMatch[1];
         try {
           const res = await window.api.workspaceGetTask(taskId);
           if (res.success && res.task) {
-            const task = res.task;
-            const result = await window.api.switchConversation(task.conversationId);
-            if (result.success && result.data) {
-              setActiveConversationId(task.conversationId);
-              setMessages(result.data.messages || []);
-              setActiveTaskId(task.id);
-              setActiveProjectId(null);
-              setError(null);
-              streamingContentRef.current = '';
-              setStreamingContent('');
-              setActiveTools([]);
-              setIsLoading(false);
-            }
+            handleSelectTask(res.task as any);
           }
         } catch (err) {
           console.error('Failed to navigate to task:', err);
@@ -1688,7 +1675,7 @@ function App() {
         return;
       }
 
-      // Handle project links
+      // Handle project links — switch conversation + show project in editor
       const projectMatch = url.match(/^avatar:\/\/project\/(.+)$/);
       if (projectMatch) {
         const projectId = projectMatch[1];
@@ -1705,7 +1692,7 @@ function App() {
     };
     window.addEventListener('avatar-navigate', handler);
     return () => window.removeEventListener('avatar-navigate', handler);
-  }, [handleSelectProject]);
+  }, [handleSelectTask, handleSelectProject]);
 
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
