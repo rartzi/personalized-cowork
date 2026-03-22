@@ -2150,7 +2150,7 @@ function App() {
                 window.api.chatStream([tutorialMessage], { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
               }}
             >
-              🚀 Start here
+              🚀 Start tutorial
             </button>
             <span className="welcome-credit">
               Developed by Aleix Puig and Claude — AI Enterprise Architecture
