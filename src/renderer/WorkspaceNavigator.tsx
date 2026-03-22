@@ -2,7 +2,7 @@
  * WorkspaceNavigator — sidebar component showing Projects, Tasks, and Chats
  * in a tree structure. Replaces the old conversation-list sidebar.
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
 
 // --- Types ---
@@ -19,6 +19,8 @@ export type WorkspaceSelection =
   | { type: 'task'; id: string; conversationId: string }
   | { type: 'project'; id: string; conversationId: string };
 
+type CreatingMode = null | 'task' | 'project' | { type: 'project-task'; projectId: string };
+
 interface Props {
   activeConversationId: string;
   conversationList: ConversationMeta[];
@@ -28,8 +30,8 @@ interface Props {
   onSelectTask: (task: TaskMeta) => void;
   onSelectProject: (project: ProjectMeta) => void;
   onNewChat: () => void;
-  onNewTask: (projectId?: string) => void;
-  onNewProject: () => void;
+  onNewTask: (name: string, projectId?: string) => void;
+  onNewProject: (name: string) => void;
   onRenameConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
   style?: React.CSSProperties;
@@ -52,6 +54,41 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
   });
+}
+
+// --- Inline Name Input ---
+
+function InlineNameInput({ placeholder, onSubmit, onCancel }: {
+  placeholder: string;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' && value.trim()) {
+      onSubmit(value.trim());
+    } else if (e.key === 'Escape') {
+      onCancel();
+    }
+  };
+
+  return (
+    <div className="workspace-inline-input">
+      <input
+        ref={inputRef}
+        type="text"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onBlur={onCancel}
+        placeholder={placeholder}
+      />
+    </div>
+  );
 }
 
 // --- Component ---
@@ -77,6 +114,7 @@ export default function WorkspaceNavigator({
     new Set(['projects', 'tasks', 'chats'])
   );
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
+  const [creating, setCreating] = useState<CreatingMode>(null);
 
   // Load tasks and projects on mount
   const loadWorkspace = useCallback(async () => {
@@ -111,6 +149,17 @@ export default function WorkspaceNavigator({
     });
   };
 
+  // Create handlers — called from inline input
+  const handleCreateTask = (name: string, projectId?: string) => {
+    setCreating(null);
+    onNewTask(name, projectId);
+  };
+
+  const handleCreateProject = (name: string) => {
+    setCreating(null);
+    onNewProject(name);
+  };
+
   // Separate tasks: standalone vs project-bound
   const standaloneTasks = tasks.filter(t => !t.projectId);
   const tasksByProject = new Map<string, TaskMeta[]>();
@@ -130,17 +179,25 @@ export default function WorkspaceNavigator({
   return (
     <div className="workspace-navigator" style={style}>
       <div className="workspace-nav-header">
-        <span>📋 Workspace</span>
+        <span>Navigator</span>
       </div>
 
       <div className="workspace-nav-actions">
         <button className="workspace-action-btn" onClick={onNewChat} title="New chat">
           ✨ Chat
         </button>
-        <button className="workspace-action-btn" onClick={() => onNewTask()} title="New task">
+        <button
+          className="workspace-action-btn"
+          onClick={() => { setCreating('task'); setExpandedSections(prev => new Set([...prev, 'tasks'])); }}
+          title="New task"
+        >
           ＋ Task
         </button>
-        <button className="workspace-action-btn" onClick={onNewProject} title="New project">
+        <button
+          className="workspace-action-btn"
+          onClick={() => { setCreating('project'); setExpandedSections(prev => new Set([...prev, 'projects'])); }}
+          title="New project"
+        >
           ＋ Project
         </button>
       </div>
@@ -160,7 +217,14 @@ export default function WorkspaceNavigator({
           </div>
           {expandedSections.has('projects') && (
             <div className="workspace-section-body">
-              {projects.length === 0 && (
+              {creating === 'project' && (
+                <InlineNameInput
+                  placeholder="Project name…"
+                  onSubmit={handleCreateProject}
+                  onCancel={() => setCreating(null)}
+                />
+              )}
+              {projects.length === 0 && creating !== 'project' && (
                 <div className="workspace-empty">No projects yet</div>
               )}
               {projects.map(project => (
@@ -199,12 +263,23 @@ export default function WorkspaceNavigator({
                           <span className="workspace-item-title">{task.title}</span>
                         </div>
                       ))}
-                      <button
-                        className="workspace-add-task-btn"
-                        onClick={() => onNewTask(project.id)}
-                      >
-                        + Add task
-                      </button>
+                      {creating && typeof creating === 'object' && creating.projectId === project.id ? (
+                        <InlineNameInput
+                          placeholder="Task name…"
+                          onSubmit={(name) => handleCreateTask(name, project.id)}
+                          onCancel={() => setCreating(null)}
+                        />
+                      ) : (
+                        <button
+                          className="workspace-add-task-btn"
+                          onClick={() => {
+                            setCreating({ type: 'project-task', projectId: project.id });
+                            setExpandedProjects(prev => new Set([...prev, project.id]));
+                          }}
+                        >
+                          + Add task
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -227,7 +302,14 @@ export default function WorkspaceNavigator({
           </div>
           {expandedSections.has('tasks') && (
             <div className="workspace-section-body">
-              {standaloneTasks.length === 0 && (
+              {creating === 'task' && (
+                <InlineNameInput
+                  placeholder="Task name…"
+                  onSubmit={(name) => handleCreateTask(name)}
+                  onCancel={() => setCreating(null)}
+                />
+              )}
+              {standaloneTasks.length === 0 && creating !== 'task' && (
                 <div className="workspace-empty">No standalone tasks</div>
               )}
               {standaloneTasks.map(task => (

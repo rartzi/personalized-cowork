@@ -242,6 +242,28 @@
   background-color: rgba(131, 0, 81, 0.1);
 }
 
+/* Inline name input for creating tasks/projects */
+.workspace-inline-input {
+  padding: 2px 8px 2px 28px;
+}
+
+.workspace-inline-input input {
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--az-magenta);
+  border-radius: 4px;
+  color: var(--text-primary);
+  padding: 4px 8px;
+  font-size: 12px;
+  outline: none;
+}
+
+.workspace-inline-input input::placeholder {
+  color: var(--text-muted);
+}
+
+
+
 
 /* ═══════════════════════════════════════════════════════════════
    TASK VIEW (header bar above chat)

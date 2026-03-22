@@ -1589,8 +1589,7 @@ function App() {
     }
   }, []);
 
-  const handleNewTask = useCallback(async (projectId?: string) => {
-    const title = prompt('Task name:');
+  const handleNewTask = useCallback(async (title: string, projectId?: string) => {
     if (!title) return;
     try {
       const result = await window.api.workspaceCreateTask({ title, projectId });
@@ -1621,8 +1620,7 @@ function App() {
     }
   }, []);
 
-  const handleNewProject = useCallback(async () => {
-    const title = prompt('Project name:');
+  const handleNewProject = useCallback(async (title: string) => {
     if (!title) return;
     try {
       const result = await window.api.workspaceCreateProject({ title });
