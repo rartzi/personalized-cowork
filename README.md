@@ -104,6 +104,18 @@ graph TD
 - Branch labels, tags, and click-to-copy commit hashes
 - Rendered as interactive HTML in the editor
 
+### 📋 Workspace — Projects & Tasks
+- Built-in project and task management with a **Navigator sidebar**
+- **Projects** organize related tasks with their own description, plan, and resources
+- **Tasks** have goals, step checklists, resources, and status tracking (To Do → In Progress → Done → Blocked)
+- **Project subdirectories** — each project gets its own folder; project tasks are stored alongside the project file
+- **Context linking** — conversations are linked to tasks/projects; header bars show active context
+- **Status management** — right-click context menu, click-to-toggle status icons, or use header dropdowns
+- **Archive section** — completed tasks and projects move to a collapsible archive in the navigator
+- **Standalone tasks** — tasks without a project live in the flat `tasks/` directory
+- All data stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
+
+
 ### ⚡ Smart Context Management
 - **Auto-continue** — responses that hit the 16,384 token limit auto-resume seamlessly
 - **Background streaming** — AI keeps generating when you switch conversations
@@ -128,6 +140,8 @@ graph TD
 
 ### 🌐 Web Access
 - Fetch and read web pages via MCP fetch tool
+│   │   ├── workspace-manager.ts  # Project & task CRUD, file migration
+
 
 ---
 
@@ -150,6 +164,8 @@ az-avatar/
 │   │       ├── skills-manager.ts    # Skill discovery & management
 │   │       ├── a2a-server.ts        # A2A protocol server
 │   │       ├── a2a-client.ts        # A2A protocol client + tools
+│   │       ├── workspace-tools.ts    # Project & task tool handlers
+
 │   │       └── a2a-types.ts         # A2A type definitions
 │   ├── renderer/                # React frontend
 │   │   ├── App.tsx              # Main chat UI + artifact editor
@@ -158,9 +174,11 @@ az-avatar/
 │   │   ├── NotebookRenderer.tsx # Jupyter notebook UI
 │   │   ├── PdfViewer.tsx        # PDF viewer component
 │   │   ├── VoiceInput.tsx       # Voice input component
+│   │   ├── workspace.css        # Workspace navigator styles
 │   │   └── main.tsx             # Renderer entry point
 │   └── shared/
-│       └── tool-types.ts        # Shared type definitions
+│       ├── tool-types.ts        # Shared type definitions
+│       └── workspace-types.ts   # Project & task type definitions
 ├── skills/                      # Built-in skills (shipped with app)
 │   ├── az-avatar-tutorial/      # Interactive onboarding
 │   ├── docx/                    # Word document skill
@@ -179,6 +197,14 @@ az-avatar/
     ├── conversations/           # Per-conversation data
     │   ├── *-history.json       # Full message history (for UI)
     │   └── *-distilled.md       # AI-maintained context notes
+    ├── projects/                 # Project data (each project in its own subfolder)
+    │   ├── _index.json          # Project index
+    │   └── <proj-id>/           # One folder per project
+    │       ├── project.md       # Project definition
+    │       └── <task-id>.md     # Tasks belonging to this project
+    ├── tasks/                   # Standalone tasks (not in any project)
+    │   ├── _index.json          # Task index
+    │   └── <task-id>.md         # Task files
     ├── skills/personal/         # User-created skills
     └── models/                  # Local ML models (Whisper)
 ```
@@ -274,6 +300,8 @@ All user data lives in `~/.az-avatar/`:
 | `long-term-memory/` | Persistent knowledge base | ✅ AI + user |
 | `conversations/` | Chat history + distilled memory | App + AI |
 | `skills/personal/` | User-created skills | ✅ AI + user |
+| `projects/` | Project folders with tasks | ✅ AI + user |
+| `tasks/` | Standalone tasks | ✅ AI + user |
 | `models/` | Local ML models (Whisper) | App (auto-download) |
 
 ---

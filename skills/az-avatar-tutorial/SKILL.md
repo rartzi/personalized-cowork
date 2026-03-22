@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.2.0
+version: 1.3.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -16,6 +16,8 @@ tools:
   - outlook_read_inbox
   - take_screenshot
   - execute_command
+  - workspace_create_project
+  - workspace_create_task
 ---
 
 # AZ-Avatar Tutorial
@@ -54,6 +56,7 @@ Present a quick overview of what you can do. Use a concise bullet list:
 **📋 Editor** — A built-in artifact editor for collaborative document creation
 **🧠 Memory** — Long-term and short-term memory that persists across sessions
 **🎯 Skills** — Reusable instruction sets that guide specific tasks
+**📋 Workspace** — Built-in project & task management with a navigator sidebar
 **🔌 MCPs** — Connect to external services via the Model Context Protocol
 
 ### Step 3: Interactive Demo — Editor
@@ -68,7 +71,18 @@ Show available skills:
 - Briefly explain that skills are like "recipes" — they encode expertise so the avatar can repeat complex tasks consistently
 - Mention they can create their own skills by asking
 
-### Step 5: Deep Dive — Terminal & CLI Access
+### Step 5: Interactive Demo — Workspace
+Show the workspace navigator (should already be open by default on the left side):
+- Explain that AZ-Avatar has a **built-in project & task manager** — the Navigator sidebar
+- **Projects** group related tasks together. Each project gets its own folder on disk with a description, plan, and resources.
+- **Tasks** have goals, step checklists (`- [ ]`), resources, and status tracking (To Do → In Progress → Done → Blocked)
+- Demonstrate by using `workspace_create_project` and `workspace_create_task` to create a sample project with a task
+- Show that conversations are **linked** to tasks — the header bar shows which task/project you're working on
+- Explain status management: right-click for context menu, click the status icon to quick-toggle, or use the header dropdown
+- **Archive**: completed tasks move to a collapsible archive section — they're preserved, not deleted
+- All data is stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
+
+### Step 6: Deep Dive — Terminal & CLI Access
 Explain that the avatar has **full access to the user's terminal**. This is a superpower:
 
 1. **Install anything** — "Need a Python library? A Node package? A brew formula? I'll install it for you."
@@ -81,7 +95,7 @@ Explain that the avatar has **full access to the user's terminal**. This is a su
 
 **Key point**: Unlike browser-based AI tools, I'm not sandboxed. I run **on your machine**, with access to your real file system, your real terminal, and your real tools. That's what makes me an *agent* and not just a chatbot.
 
-### Step 6: Deep Dive — Working With Your Documents
+### Step 7: Deep Dive — Working With Your Documents
 Explain that the avatar works **directly with files on the user's machine** — no uploads, no cloud round-trips:
 
 1. **Read anything** — "Point me to a file and I'll read it. Word docs, Excel sheets, PDFs, PowerPoints, code files, CSVs, JSON — whatever's on your disk."
@@ -95,7 +109,7 @@ Explain that the avatar works **directly with files on the user's machine** — 
 
 **Key point**: The user never has to upload, download, copy-paste, or manually transfer content. "Just tell me where the file is — I'll handle the rest."
 
-### Step 7: Deep Dive — Skill Creation
+### Step 8: Deep Dive — Skill Creation
 Walk through how to create a personal skill. Explain the workflow conversationally:
 
 1. **The interview** — Tell the user: "Just describe what you want automated. I'll ask a few questions to understand the trigger, the steps, and the expected output."
@@ -113,7 +127,7 @@ Walk through how to create a personal skill. Explain the workflow conversational
 
 **Key point**: Skills are **portable** — they belong to YOU. If you move teams, change roles, or switch companies, your skills travel with your avatar. They're your encoded expertise.
 
-### Step 8: Deep Dive — MCPs (Model Context Protocol)
+### Step 9: Deep Dive — MCPs (Model Context Protocol)
 Explain MCPs in accessible terms:
 
 1. **The analogy** — "Think of MCPs like USB-C ports for AI. They're a universal standard that lets me plug into any service — Jira, Confluence, ServiceNow, Databricks, your internal APIs — through a standard interface."
@@ -124,7 +138,7 @@ Explain MCPs in accessible terms:
    - Example: "Build me an MCP server that connects to our Jira instance so I can create and query tickets from here."
 4. **Enterprise vision** — "In the agentic enterprise, MCPs are the building blocks. Every team publishes MCP servers for their services, and agents like me discover and use them through an AI Gateway. It's APIs, but for agents."
 
-### Step 9: What to Try Next
+### Step 10: What to Try Next
 Suggest concrete things they could try right now, personalized to their role:
 1. "Ask me to review a document relevant to your work"
 2. "Ask me to check your recent emails"
@@ -136,7 +150,7 @@ Suggest concrete things they could try right now, personalized to their role:
 
 End with: **"Chat is work. And the agent is yours."** 🎯
 
-### Step 10: Want More Details?
+### Step 11: Want More Details?
 After the closing line, add a brief invitation:
 - Tell the user: "If you want to go deeper on any of these topics — memory, documents, A2A agents, MCPs, the editor, voice, or anything else — just say **'give me more details'** and I'll do a comprehensive deep dive on every capability."
 - Frame it as: "This tour was the highlights reel. The deep dive is the full documentary."
