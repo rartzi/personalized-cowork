@@ -1891,6 +1891,17 @@ function createWindow() {
   // Prevent external/unknown links from opening new empty Electron windows
   // avatar:// links are handled in the renderer via CustomEvent dispatch
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    // Check for avatar:// URLs (may be wrapped by Vite in dev: http://localhost:5173/avatar://...)
+    if (url.includes('avatar://')) {
+      // Forward to renderer as internal navigation — don't open externally
+      const avatarMatch = url.match(/avatar:\/\/.+/);
+      if (avatarMatch) {
+        mainWindow?.webContents.executeJavaScript(
+          `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarMatch[0]}' } }))`
+        );
+      }
+      return { action: 'deny' };
+    }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);
     }
@@ -1901,19 +1912,20 @@ function createWindow() {
   mainWindow.webContents.on('will-navigate', (event, url) => {
     // Allow file:// (initial load and reloads)
     if (url.startsWith('file://')) return;
+    // In dev mode, allow localhost navigations (HMR) UNLESS they contain avatar://
+    if (url.startsWith('http://localhost') && !url.includes('avatar://')) return;
     // Block ALL other navigation
     event.preventDefault();
     console.log('[will-navigate] blocked:', url);
-    // Extract avatar:// URL — in dev mode Vite rewrites it to http://localhost:5173/avatar://...
+    // Extract avatar:// URL (may be embedded in dev URL)
     const avatarMatch = url.match(/avatar:\/\/.+/);
     if (avatarMatch) {
-      const avatarUrl = avatarMatch[0];
       mainWindow?.webContents.executeJavaScript(
-        `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarUrl}' } }))`
+        `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarMatch[0]}' } }))`
       );
       return;
     }
-    // Open http/https URLs externally
+    // Open external http/https URLs in the default browser
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);
     }
@@ -2762,6 +2774,17 @@ function setupIpcHandlers() {
 
       // Prevent external/unknown links from opening new empty Electron windows
       editorWindow.webContents.setWindowOpenHandler(({ url }) => {
+        // Check for avatar:// URLs (may be wrapped by Vite in dev: http://localhost:5173/avatar://...)
+        if (url.includes('avatar://')) {
+          // Forward to main window renderer as internal navigation
+          const avatarMatch = url.match(/avatar:\/\/.+/);
+          if (avatarMatch) {
+            mainWindow?.webContents.executeJavaScript(
+              `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarMatch[0]}' } }))`
+            );
+          }
+          return { action: 'deny' };
+        }
         if (url.startsWith('http://') || url.startsWith('https://')) {
           shell.openExternal(url);
         }
@@ -2771,14 +2794,14 @@ function setupIpcHandlers() {
       // Prevent the editor window from navigating away
       editorWindow.webContents.on('will-navigate', (event, url) => {
         if (url.startsWith('file://')) return;
+        if (url.startsWith('http://localhost') && !url.includes('avatar://')) return;
         event.preventDefault();
         console.log('[editor will-navigate] blocked:', url);
-        // Extract avatar:// URL — in dev mode Vite rewrites it to http://localhost:5173/avatar://...
+        // Extract avatar:// URL (may be embedded in dev URL)
         const avatarMatch = url.match(/avatar:\/\/.+/);
         if (avatarMatch) {
-          const avatarUrl = avatarMatch[0];
           mainWindow?.webContents.executeJavaScript(
-            `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarUrl}' } }))`
+            `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: '${avatarMatch[0]}' } }))`
           );
           return;
         }
