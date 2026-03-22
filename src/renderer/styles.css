@@ -231,11 +231,13 @@ body {
 
 /* Code blocks in messages */
 .message-content code {
-  background-color: rgba(0, 0, 0, 0.3);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #e06c75;
   padding: 2px 6px;
   border-radius: 4px;
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-size: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .message-content pre {
@@ -1652,11 +1654,13 @@ body {
 }
 
 .editor-preview code {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #e06c75;
   padding: 2px 5px;
   border-radius: 3px;
   font-family: 'SF Mono', 'Fira Code', Consolas, Monaco, monospace;
   font-size: 0.9em;
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .editor-preview pre {
