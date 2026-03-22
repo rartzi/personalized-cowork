@@ -1966,7 +1966,7 @@ function App() {
             onClick={() => setShowWorkspaceNav(!showWorkspaceNav)}
             title="Navigator: projects, tasks & chats"
           >
-            📋 Navigator
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style={{marginRight: 4, verticalAlign: 'middle'}}><path d="M0 1h16v14H0V1zm1 1v12h4V2H1zm5 0v12h9V2H6z" fillRule="evenodd"/></svg>Navigator
           </button>
           <button
             className={`tools-button ${showToolExecutions ? 'active' : ''}`}
