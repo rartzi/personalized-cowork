@@ -759,6 +759,8 @@ function App() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showProjectView, setShowProjectView] = useState(false);
   const [showWorkspaceNav, setShowWorkspaceNav] = useState(false);
+  const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
+  const bumpWorkspaceRefresh = useCallback(() => setWorkspaceRefreshKey(k => k + 1), []);
 
   // Tracks which conversations are actively streaming (for UI indicators)
   const [streamingConversationIds, setStreamingConversationIds] = useState<Set<string>>(new Set());
@@ -969,6 +971,11 @@ function App() {
             : t
         );
         activeToolsMapRef.current.set(chunkConvId, updatedTools);
+        // Refresh navigator when AI workspace tools complete
+        const completedTool = prevTools.find(t => t.id === chunk.tool_result!.tool_use_id);
+        if (completedTool?.name?.startsWith('workspace_') && !chunk.tool_result!.is_error) {
+          bumpWorkspaceRefresh();
+        }
         if (isActiveConv) {
           setActiveTools(updatedTools);
         }
@@ -1609,12 +1616,13 @@ function App() {
           setStreamingContent('');
           setActiveTools([]);
           setIsLoading(false);
+          bumpWorkspaceRefresh();
         }
       }
     } catch (err) {
       console.error('Failed to create task:', err);
     }
-  }, []);
+  }, [bumpWorkspaceRefresh]);
 
   const handleNewProject = useCallback(async (title: string) => {
     if (!title) return;
@@ -1629,19 +1637,21 @@ function App() {
         setActiveProjectId(result.project.id);
         setActiveTaskId(null);
         setShowProjectView(true);
+        bumpWorkspaceRefresh();
       }
     } catch (err) {
       console.error('Failed to create project:', err);
     }
-  }, []);
+  }, [bumpWorkspaceRefresh]);
 
   const handleTaskStatusChange = useCallback(async (taskId: string, status: TaskStatus) => {
     try {
       await window.api.workspaceUpdateTask({ id: taskId, status });
+      bumpWorkspaceRefresh();
     } catch (err) {
       console.error('Failed to update task status:', err);
     }
-  }, []);
+  }, [bumpWorkspaceRefresh]);
 
   const handleTaskClose = useCallback(() => {
     setActiveTaskId(null);
@@ -2284,6 +2294,7 @@ function App() {
             activeConversationId={activeConversationId}
             conversationList={conversationList}
             streamingConversationIds={streamingConversationIds}
+            refreshKey={workspaceRefreshKey}
             onClose={() => setShowWorkspaceNav(false)}
             onSelectChat={handleSwitchConversation}
             onSelectTask={handleSelectTask}

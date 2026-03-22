@@ -34,6 +34,7 @@ interface Props {
   onNewProject: (name: string) => void;
   onRenameConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
+  refreshKey?: number;
   style?: React.CSSProperties;
 }
 
@@ -106,6 +107,7 @@ export default function WorkspaceNavigator({
   onNewProject,
   onRenameConversation,
   onDeleteConversation,
+  refreshKey,
   style,
 }: Props) {
   const [tasks, setTasks] = useState<TaskMeta[]>([]);
@@ -130,7 +132,7 @@ export default function WorkspaceNavigator({
     }
   }, []);
 
-  useEffect(() => { loadWorkspace(); }, [loadWorkspace]);
+  useEffect(() => { loadWorkspace(); }, [loadWorkspace, refreshKey]);
 
   // Section toggle
   const toggleSection = (section: string) => {
