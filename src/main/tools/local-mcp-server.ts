@@ -921,10 +921,26 @@ export class LocalMcpServer {
       // Screenshot tool
       {
         name: 'take_screenshot',
-        description: 'Take a screenshot of the current screen. Returns the image so you can see what is on the user\'s screen. Use this when you need visual context.',
+        description: 'Take a screenshot of all displays. Returns JPEG images. To reduce context bloat, use the crop parameter to capture only a specific region. Workflow: (1) first call without crop to see the full screen, (2) identify the region of interest, (3) call again with crop coordinates to get just that region.',
         inputSchema: {
           type: 'object',
-          properties: {},
+          properties: {
+            crop: {
+              type: 'object',
+              description: 'Crop to a specific region (in pixels, relative to the 1200px-wide resized image). Omit to capture full screen.',
+              properties: {
+                x: { type: 'number', description: 'Left offset in pixels' },
+                y: { type: 'number', description: 'Top offset in pixels' },
+                width: { type: 'number', description: 'Width in pixels' },
+                height: { type: 'number', description: 'Height in pixels' },
+              },
+              required: ['x', 'y', 'width', 'height'],
+            },
+            displayIndex: {
+              type: 'number',
+              description: 'Capture only this display (0-based). Omit to capture all displays.',
+            },
+          },
           required: [],
         },
       },
@@ -1006,7 +1022,7 @@ export class LocalMcpServer {
         return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
       // Screenshot
       case 'take_screenshot':
-        return this.takeScreenshot();
+        return this.takeScreenshot(args.crop as any, args.displayIndex as number | undefined);
       // speak tool removed — TTS is now auto-triggered in the agentic loop
 
       // Skills operations
@@ -2491,7 +2507,8 @@ export class LocalMcpServer {
    * Only captures visible (on-screen) windows — no hidden windows behind others.
    * Each display is captured at full Retina resolution, then resized to 1200px wide.
    * Saved as JPEG (quality 0.7) to keep base64 payload under ~500KB per display.
-   * Returns separate images per display for maximum clarity.
+   * Supports optional cropping to reduce context bloat — crop coordinates are in
+   * pixels relative to the 1200px-wide resized image.
    * Safety cap: images >800KB base64 are dropped to prevent oversized API requests.
    */
   // ─── Skills tool implementations ─────────────────────────────────────────
@@ -2683,21 +2700,29 @@ export class LocalMcpServer {
     }
   }
 
-  private async takeScreenshot(): Promise<any> {
+  private async takeScreenshot(crop?: { x: number; y: number; width: number; height: number }, displayIndex?: number): Promise<any> {
     try {
       const images: string[] = [];
       const tmpDir = '/tmp/az-avatar-screenshots';
       // __dirname is dist/main/tools/ at runtime, so go up 3 levels to project root
       const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
 
+      // Build crop arg for Python script: "x,y,w,h" or "none"
+      const cropArg = crop ? `${crop.x},${crop.y},${crop.width},${crop.height}` : 'none';
+
       // Try Python Core Graphics script first (accurate visible-only capture)
       // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
       try {
-        const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7`, shellOptions());
+        const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7 ${cropArg}`, shellOptions());
         const result = JSON.parse(stdout.trim());
 
         if (result.displays && result.displays.length > 0) {
-          for (const display of result.displays) {
+          // Filter to specific display if requested
+          const displays = displayIndex !== undefined
+            ? result.displays.filter((_: any, i: number) => i === displayIndex)
+            : result.displays;
+
+          for (const display of displays) {
             try {
               const imageBuffer = await fs.readFile(display.path);
               const base64 = imageBuffer.toString('base64');
@@ -2744,16 +2769,17 @@ export class LocalMcpServer {
       }
 
       // Return multiple images
+      const cropHint = crop ? '' : ' To reduce context, call take_screenshot again with crop coordinates (x, y, width, height in pixels relative to this 1200px-wide image) to capture only the region of interest.';
       if (safeImages.length === 1) {
         return {
           __image: true,
-          text: 'Screenshot captured (1 display).',
+          text: `Screenshot captured (1 display).${cropHint}`,
           imageDataUrl: safeImages[0],
         };
       } else {
         return {
           __images: true,
-          text: `Screenshots captured (${safeImages.length} displays).`,
+          text: `Screenshots captured (${safeImages.length} displays).${cropHint}`,
           imageDataUrls: safeImages,
         };
       }
