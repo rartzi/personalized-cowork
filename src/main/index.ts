@@ -1897,6 +1897,19 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // Prevent the main window from navigating away from the app
+  // (e.g. clicking an avatar:// link that wasn't caught by React)
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    // Allow file:// and the initial load URL
+    if (!url.startsWith('file://')) {
+      event.preventDefault();
+      if (url.startsWith('http://') || url.startsWith('https://')) {
+        shell.openExternal(url);
+      }
+    }
+  });
+
+
   // Notify renderer of fullscreen changes so it can adjust header padding
   // (macOS traffic lights disappear in fullscreen, so left padding should shrink)
   mainWindow.on('enter-full-screen', () => {
@@ -2744,6 +2757,17 @@ function setupIpcHandlers() {
         }
         return { action: 'deny' };
       });
+
+      // Prevent the editor window from navigating away
+      editorWindow.webContents.on('will-navigate', (event, url) => {
+        if (!url.startsWith('file://')) {
+          event.preventDefault();
+          if (url.startsWith('http://') || url.startsWith('https://')) {
+            shell.openExternal(url);
+          }
+        }
+      });
+
 
       // Sync tabs back to main window before the editor window closes
       editorWindow.on('close', (event) => {
