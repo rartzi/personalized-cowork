@@ -2,10 +2,11 @@
  * WorkspaceManager — CRUD for Tasks and Projects.
  *
  * Storage layout:
- *   ~/.az-avatar/tasks/_index.json   — TasksIndex
- *   ~/.az-avatar/tasks/<id>.md       — individual task files
- *   ~/.az-avatar/projects/_index.json — ProjectsIndex
- *   ~/.az-avatar/projects/<id>.md     — individual project files
+ *   ~/.az-avatar/tasks/_index.json                  — TasksIndex
+ *   ~/.az-avatar/tasks/<id>.md                      — standalone task files
+ *   ~/.az-avatar/projects/_index.json               — ProjectsIndex
+ *   ~/.az-avatar/projects/<proj-id>/project.md      — project file (in its own subfolder)
+ *   ~/.az-avatar/projects/<proj-id>/<task-id>.md    — tasks belonging to a project
  *
  * Each MD file uses YAML frontmatter for metadata and Markdown body for content.
  */
@@ -35,6 +36,19 @@ function ensureDir(dir: string): void {
 
 function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Resolve the file path for a task — project tasks live inside the project folder */
+function taskFilePath(taskId: string, projectId?: string): string {
+  if (projectId) {
+    return path.join(PROJECTS_DIR, projectId, `${taskId}.md`);
+  }
+  return path.join(TASKS_DIR, `${taskId}.md`);
+}
+
+/** Resolve the file path for a project */
+function projectFilePath(projectId: string): string {
+  return path.join(PROJECTS_DIR, projectId, 'project.md');
 }
 
 /** Serialize YAML frontmatter + markdown body into a .md string */
@@ -75,7 +89,6 @@ function parseMarkdown(content: string): { frontmatter: Record<string, any>; bod
     if (kv) {
       currentKey = kv[1];
       let val = kv[2].trim();
-      // Try JSON parse for quoted strings, booleans, numbers
       if (val) {
         try { val = JSON.parse(val); } catch { /* keep as string */ }
       }
@@ -85,6 +98,45 @@ function parseMarkdown(content: string): { frontmatter: Record<string, any>; bod
 
   const body = content.slice(endIdx + 4).replace(/^\n/, '');
   return { frontmatter: fm, body };
+}
+
+// ---------------------------------------------------------------------------
+// Migration — move files from old flat layout to new project-subfolder layout
+// ---------------------------------------------------------------------------
+
+export function migrateWorkspaceLayout(): void {
+  ensureDir(TASKS_DIR);
+  ensureDir(PROJECTS_DIR);
+
+  // 1. Migrate project files: projects/<id>.md → projects/<id>/project.md
+  const projectsIndex = loadProjectsIndex();
+  for (const proj of projectsIndex.projects) {
+    const oldPath = path.join(PROJECTS_DIR, `${proj.id}.md`);
+    const newDir = path.join(PROJECTS_DIR, proj.id);
+    const newPath = path.join(newDir, 'project.md');
+
+    if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
+      ensureDir(newDir);
+      fs.renameSync(oldPath, newPath);
+      console.log(`[workspace] Migrated project: ${oldPath} → ${newPath}`);
+    }
+  }
+
+  // 2. Migrate project tasks: tasks/<task-id>.md → projects/<proj-id>/<task-id>.md
+  const tasksIndex = loadTasksIndex();
+  for (const task of tasksIndex.tasks) {
+    if (!task.projectId) continue;
+
+    const oldPath = path.join(TASKS_DIR, `${task.id}.md`);
+    const newDir = path.join(PROJECTS_DIR, task.projectId);
+    const newPath = path.join(newDir, `${task.id}.md`);
+
+    if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
+      ensureDir(newDir);
+      fs.renameSync(oldPath, newPath);
+      console.log(`[workspace] Migrated task: ${oldPath} → ${newPath}`);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -141,8 +193,9 @@ export function createTask(params: CreateTaskParams, conversationId: string): Ta
 
   const body = params.body || defaultTaskBody(params.title);
   const md = toMarkdown(taskMetaToFrontmatter(meta), body);
-  ensureDir(TASKS_DIR);
-  fs.writeFileSync(path.join(TASKS_DIR, `${id}.md`), md, 'utf-8');
+  const filePath = taskFilePath(id, params.projectId);
+  ensureDir(path.dirname(filePath));
+  fs.writeFileSync(filePath, md, 'utf-8');
 
   // Update index
   const index = loadTasksIndex();
@@ -158,7 +211,11 @@ export function createTask(params: CreateTaskParams, conversationId: string): Ta
 }
 
 export function getTask(id: string): Task | null {
-  const filePath = path.join(TASKS_DIR, `${id}.md`);
+  // Look up projectId from index to find the right file
+  const index = loadTasksIndex();
+  const meta = index.tasks.find(t => t.id === id);
+  const filePath = taskFilePath(id, meta?.projectId);
+
   if (!fs.existsSync(filePath)) return null;
 
   const { frontmatter, body } = parseMarkdown(fs.readFileSync(filePath, 'utf-8'));
@@ -178,14 +235,24 @@ export function updateTask(params: UpdateTaskParams): Task | null {
   const task = getTask(params.id);
   if (!task) return null;
 
+  const oldProjectId = task.projectId;
   if (params.title !== undefined) task.title = params.title;
   if (params.status !== undefined) task.status = params.status;
   if (params.body !== undefined) task.body = params.body;
   if (params.projectId !== undefined) task.projectId = params.projectId;
   task.updatedAt = new Date().toISOString();
 
+  // If projectId changed, move the file
+  const newProjectId = task.projectId;
+  if (oldProjectId !== newProjectId) {
+    const oldPath = taskFilePath(task.id, oldProjectId);
+    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+  }
+
   const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
-  fs.writeFileSync(path.join(TASKS_DIR, `${task.id}.md`), md, 'utf-8');
+  const newPath = taskFilePath(task.id, newProjectId);
+  ensureDir(path.dirname(newPath));
+  fs.writeFileSync(newPath, md, 'utf-8');
 
   // Update index
   const index = loadTasksIndex();
@@ -203,7 +270,7 @@ export function deleteTask(id: string): boolean {
   if (!task) return false;
 
   // Remove file
-  const filePath = path.join(TASKS_DIR, `${id}.md`);
+  const filePath = taskFilePath(id, task.projectId);
   if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
 
   // Remove from index
@@ -244,8 +311,9 @@ export function createProject(params: CreateProjectParams, conversationId: strin
   const taskIds: string[] = [];
   const fm = { ...projectMetaToFrontmatter(meta), taskIds };
   const md = toMarkdown(fm, body);
-  ensureDir(PROJECTS_DIR);
-  fs.writeFileSync(path.join(PROJECTS_DIR, `${id}.md`), md, 'utf-8');
+  const projDir = path.join(PROJECTS_DIR, id);
+  ensureDir(projDir);
+  fs.writeFileSync(path.join(projDir, 'project.md'), md, 'utf-8');
 
   // Update index
   const index = loadProjectsIndex();
@@ -256,7 +324,7 @@ export function createProject(params: CreateProjectParams, conversationId: strin
 }
 
 export function getProject(id: string): Project | null {
-  const filePath = path.join(PROJECTS_DIR, `${id}.md`);
+  const filePath = projectFilePath(id);
   if (!fs.existsSync(filePath)) return null;
 
   const { frontmatter, body } = parseMarkdown(fs.readFileSync(filePath, 'utf-8'));
@@ -286,7 +354,7 @@ export function updateProject(params: UpdateProjectParams): Project | null {
 
   const fm = { ...projectMetaToFrontmatter(project), taskIds: project.taskIds };
   const md = toMarkdown(fm, project.body);
-  fs.writeFileSync(path.join(PROJECTS_DIR, `${project.id}.md`), md, 'utf-8');
+  fs.writeFileSync(projectFilePath(project.id), md, 'utf-8');
 
   // Update index
   const index = loadProjectsIndex();
@@ -303,35 +371,43 @@ export function deleteProject(id: string): boolean {
   const project = getProject(id);
   if (!project) return false;
 
-  // Remove file
-  const filePath = path.join(PROJECTS_DIR, `${id}.md`);
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  // Remove the entire project directory (project.md + task files)
+  const projDir = path.join(PROJECTS_DIR, id);
+
+  // But first, move task files back to standalone tasks dir
+  for (const taskId of project.taskIds) {
+    const taskPath = path.join(projDir, `${taskId}.md`);
+    if (fs.existsSync(taskPath)) {
+      const standalonePath = path.join(TASKS_DIR, `${taskId}.md`);
+      fs.renameSync(taskPath, standalonePath);
+    }
+    // Clear projectId in index
+    const tIndex = loadTasksIndex();
+    const tIdx = tIndex.tasks.findIndex(t => t.id === taskId);
+    if (tIdx >= 0) {
+      tIndex.tasks[tIdx].projectId = undefined;
+      tIndex.tasks[tIdx].updatedAt = new Date().toISOString();
+      saveTasksIndex(tIndex);
+    }
+    // Update task frontmatter
+    const task = getTask(taskId);
+    if (task) {
+      task.projectId = undefined;
+      task.updatedAt = new Date().toISOString();
+      const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
+      fs.writeFileSync(path.join(TASKS_DIR, `${taskId}.md`), md, 'utf-8');
+    }
+  }
+
+  // Remove project directory (should only contain project.md now)
+  if (fs.existsSync(projDir)) {
+    fs.rmSync(projDir, { recursive: true, force: true });
+  }
 
   // Remove from index
   const index = loadProjectsIndex();
   index.projects = index.projects.filter(p => p.id !== id);
   saveProjectsIndex(index);
-
-  // Note: we do NOT delete the project's tasks here — they become standalone.
-  // Unlink them from the project instead.
-  for (const taskId of project.taskIds) {
-    const task = getTask(taskId);
-    if (task) {
-      updateTask({ id: taskId, ...({} as any) });
-      // Clear projectId by rewriting
-      task.projectId = undefined;
-      task.updatedAt = new Date().toISOString();
-      const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
-      fs.writeFileSync(path.join(TASKS_DIR, `${taskId}.md`), md, 'utf-8');
-      const tIndex = loadTasksIndex();
-      const tIdx = tIndex.tasks.findIndex(t => t.id === taskId);
-      if (tIdx >= 0) {
-        tIndex.tasks[tIdx].projectId = undefined;
-        tIndex.tasks[tIdx].updatedAt = task.updatedAt;
-        saveTasksIndex(tIndex);
-      }
-    }
-  }
 
   return true;
 }
@@ -365,7 +441,7 @@ function addTaskToProject(projectId: string, taskId: string): void {
     project.updatedAt = new Date().toISOString();
     const fm = { ...projectMetaToFrontmatter(project), taskIds: project.taskIds };
     const md = toMarkdown(fm, project.body);
-    fs.writeFileSync(path.join(PROJECTS_DIR, `${projectId}.md`), md, 'utf-8');
+    fs.writeFileSync(projectFilePath(projectId), md, 'utf-8');
   }
 }
 
@@ -376,7 +452,49 @@ function removeTaskFromProject(projectId: string, taskId: string): void {
   project.updatedAt = new Date().toISOString();
   const fm = { ...projectMetaToFrontmatter(project), taskIds: project.taskIds };
   const md = toMarkdown(fm, project.body);
-  fs.writeFileSync(path.join(PROJECTS_DIR, `${projectId}.md`), md, 'utf-8');
+  fs.writeFileSync(projectFilePath(projectId), md, 'utf-8');
+}
+
+/** Move a standalone task into a project (or between projects) */
+export function addExistingTaskToProject(projectId: string, taskId: string): boolean {
+  const task = getTask(taskId);
+  if (!task) return false;
+
+  const oldProjectId = task.projectId;
+
+  // Remove from old project if applicable
+  if (oldProjectId) {
+    removeTaskFromProject(oldProjectId, taskId);
+  }
+
+  // Move file to new project directory
+  const oldPath = taskFilePath(taskId, oldProjectId);
+  const newPath = taskFilePath(taskId, projectId);
+  ensureDir(path.dirname(newPath));
+
+  if (fs.existsSync(oldPath)) {
+    fs.renameSync(oldPath, newPath);
+  }
+
+  // Update task frontmatter with new projectId
+  task.projectId = projectId;
+  task.updatedAt = new Date().toISOString();
+  const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
+  fs.writeFileSync(newPath, md, 'utf-8');
+
+  // Update tasks index
+  const index = loadTasksIndex();
+  const idx = index.tasks.findIndex(t => t.id === taskId);
+  if (idx >= 0) {
+    index.tasks[idx].projectId = projectId;
+    index.tasks[idx].updatedAt = task.updatedAt;
+    saveTasksIndex(index);
+  }
+
+  // Add to new project
+  addTaskToProject(projectId, taskId);
+
+  return true;
 }
 
 // ---------------------------------------------------------------------------

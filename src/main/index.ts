@@ -2954,6 +2954,7 @@ app.whenReady().then(() => {
   });
 
   setupIpcHandlers();
+  workspace.migrateWorkspaceLayout();
   createWindow();
 
   // Start A2A server for agent-to-agent communication

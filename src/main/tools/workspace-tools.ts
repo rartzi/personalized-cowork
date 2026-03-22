@@ -279,16 +279,12 @@ export class WorkspaceTools {
   private addTaskToProject(taskId: string, projectId: string) {
     const task = workspace.getTask(taskId);
     if (!task) throw new Error(`Task ${taskId} not found`);
-    if (task.projectId) throw new Error(`Task "${task.title}" already belongs to project ${task.projectId}`);
 
     const project = workspace.getProject(projectId);
     if (!project) throw new Error(`Project ${projectId} not found`);
 
-    // Update task to reference the project
-    workspace.updateTask({ id: taskId, projectId } as any);
-    // Add task to project's taskIds
-    project.taskIds.push(taskId);
-    workspace.updateProject({ id: projectId, taskIds: project.taskIds } as any);
+    const success = workspace.addExistingTaskToProject(projectId, taskId);
+    if (!success) throw new Error(`Failed to add task ${taskId} to project ${projectId}`);
 
     return this.wrap({
       message: `Task "${task.title}" added to project "${project.title}"`,
