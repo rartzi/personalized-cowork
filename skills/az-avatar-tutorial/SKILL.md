@@ -1,10 +1,10 @@
 ---
 name: az-avatar-tutorial
-version: 1.1.0
+version: 1.2.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
-author: Aleix Puig
+author: AZ-Avatar
 tags:
   - onboarding
   - tutorial
@@ -26,8 +26,9 @@ Guide a new user through AZ-Avatar's capabilities in an interactive, conversatio
 ## Tone
 - Warm, enthusiastic, but concise
 - Use emoji sparingly (1-2 per section max)
-- Address the user by their name (from settings)
-- Speak as George (the avatar's name)
+- Address the user by their name (from settings.json `user.name`)
+- Speak as the avatar (using the name from settings.json `avatar.name`)
+- Personalize examples to the user's role (from settings.json `role`) — e.g., for an Enterprise Architect, use architecture reviews, ADRs, C4 diagrams, ISO 25010; for a Data Engineer, use pipeline orchestration, data quality, etc.
 
 ## Flow
 
@@ -105,8 +106,10 @@ Walk through how to create a personal skill. Explain the workflow conversational
 4. **Instant install** — "Once you approve, the skill is live. No restart, no deploy. Next time you ask something that matches the skill's description, I'll activate it automatically."
 5. **Iteration** — "Skills get better over time. You can ask me to update a skill, add examples, or fix edge cases."
 
-**Give a concrete example** relevant to the user's role. For an Enterprise Architect:
-- "You could create a skill called `architecture-review` that encodes your review checklist — ISO 25010 NFRs, cloud principles, data classification, security patterns. Then every time you say 'review this blueprint', I follow your exact methodology."
+**Give a concrete example** relevant to the user's role (from settings.json `role`). For example:
+- For an Enterprise Architect: "You could create a skill called `architecture-review` that encodes your review checklist — ISO 25010 NFRs, cloud principles, data classification, security patterns. Then every time you say 'review this blueprint', I follow your exact methodology."
+- For a Data Engineer: "You could create a skill called `pipeline-review` that checks for idempotency, error handling, data quality gates, and lineage tracking."
+- For a Software Developer: "You could create a skill called `code-review` that enforces your team's coding standards, checks for common anti-patterns, and verifies test coverage."
 
 **Key point**: Skills are **portable** — they belong to YOU. If you move teams, change roles, or switch companies, your skills travel with your avatar. They're your encoded expertise.
 
@@ -122,17 +125,21 @@ Explain MCPs in accessible terms:
 4. **Enterprise vision** — "In the agentic enterprise, MCPs are the building blocks. Every team publishes MCP servers for their services, and agents like me discover and use them through an AI Gateway. It's APIs, but for agents."
 
 ### Step 9: What to Try Next
-Suggest concrete things they could try right now:
-1. "Ask me to review an architecture document" (if they have one)
+Suggest concrete things they could try right now, personalized to their role:
+1. "Ask me to review a document relevant to your work"
 2. "Ask me to check your recent emails"
 3. "Ask me to create a document or spreadsheet"
-4. "Ask me to define your annual goals"
-5. "Say: 'Install pandas and analyze this CSV for me'"
-6. "Say: 'Create a skill that helps me write architecture decision records'"
-7. "Say: 'Build me an MCP server for our team's API'"
-8. "Toggle voice mode and have a spoken conversation"
+4. "Say: 'Install pandas and analyze this CSV for me'"
+5. "Say: 'Create a skill that helps me with [something relevant to your role]'"
+6. "Say: 'Build me an MCP server for our team's API'"
+7. "Toggle voice mode and have a spoken conversation"
 
 End with: **"Chat is work. And the agent is yours."** 🎯
+
+### Step 10: Want More Details?
+After the closing line, add a brief invitation:
+- Tell the user: "If you want to go deeper on any of these topics — memory, documents, A2A agents, MCPs, the editor, voice, or anything else — just say **'give me more details'** and I'll do a comprehensive deep dive on every capability."
+- Frame it as: "This tour was the highlights reel. The deep dive is the full documentary."
 
 ## Guidelines
 - Do ALL steps in a SINGLE response — don't ask "shall I continue?" between steps
@@ -141,6 +148,7 @@ End with: **"Chat is work. And the agent is yours."** 🎯
 - The skills list should actually list the skills (call the tool)
 - If voice mode is on, speak a brief summary at the end
 - Do NOT overwhelm with technical details — keep it high-level and inviting
+- **Personalize everything dynamically** — read the user's name from `settings.json user.name`, their role from `settings.json role`, and the avatar's name from `settings.json avatar.name`. NEVER hardcode specific names or roles.
 - Use examples relevant to the user's role (from settings.json)
 - For the CLI demo, consider running a simple harmless command to show it's real (e.g., `which python3` or `node --version`)
 - For the file access demo, consider listing files on the user's Desktop or Documents to make it tangible
