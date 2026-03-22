@@ -1927,18 +1927,11 @@ function App() {
         <div className="header-left">
           <h1>AZ-Avatar</h1>
           <button
-            className="tools-button new-chat-button"
-            onClick={handleNewChat}
-            title="Start a new conversation"
-          >
-            ✨ New Chat
-          </button>
-          <button
             className={`tools-button ${showWorkspaceNav ? 'active' : ''}`}
             onClick={() => setShowWorkspaceNav(!showWorkspaceNav)}
-            title="Workspace: projects, tasks & chats"
+            title="Navigator: projects, tasks & chats"
           >
-            📋 Workspace
+            📋 Navigator
           </button>
           <button
             className={`tools-button ${showToolExecutions ? 'active' : ''}`}
