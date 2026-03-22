@@ -14,29 +14,22 @@ AZ-Avatar is a local-first AI assistant built as an Electron desktop app. It con
 
 The company operates as a unified AI-native organization where all work — across departments, functions, and systems — is orchestrated by interconnected agents. Human workers interact with this enterprise-wide intelligence through a single conversational interface: their Avatar.
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         THE ENTERPRISE                          │
-│                                                                 │
-│   ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐          │
-│   │ Finance │  │   HR    │  │  Legal  │  │   Eng   │  ...     │
-│   │  Agent  │  │  Agent  │  │  Agent  │  │  Agent  │          │
-│   └────┬────┘  └────┬────┘  └────┬────┘  └────┬────┘          │
-│        └────────────┴─────┬──────┴────────────┘                │
-│                     ┌─────┴─────┐                               │
-│                     │    A2A    │  (Agent-to-Agent Protocol)    │
-│                     └─────┬─────┘                               │
-└───────────────────────────┼─────────────────────────────────────┘
-                            │
-                     ┌──────┴──────┐
-                     │  AZ-Avatar  │
-                     │  (Your AI)  │
-                     └──────┬──────┘
-                            │
-                       ┌────┴────┐
-                       │  Human  │
-                       │ Worker  │
-                       └─────────┘
+```mermaid
+graph TD
+    subgraph Enterprise["THE ENTERPRISE"]
+        F["Finance Agent"]
+        H["HR Agent"]
+        L["Legal Agent"]
+        E["Eng Agent"]
+        More["..."]
+        A2A["A2A Protocol"]
+        F --> A2A
+        H --> A2A
+        L --> A2A
+        E --> A2A
+    end
+    A2A --> AZ["AZ-Avatar (Your AI)"]
+    AZ --> HW["Human Worker"]
 ```
 
 ### Core Principles
@@ -194,23 +187,15 @@ az-avatar/
 
 The AI's context is assembled from multiple sources in this order:
 
-```
-┌─────────────────────────────────┐
-│ 1. settings.json                │  Identity, preferences
-├─────────────────────────────────┤
-│ 2. Hardcoded system prompt      │  Core rules, tool docs
-├─────────────────────────────────┤
-│ 3. system-prompt.md             │  User personality & guidelines
-├─────────────────────────────────┤
-│ 4. long-term-memory.md (index)  │  Cross-session knowledge
-├─────────────────────────────────┤
-│ 5. *-distilled.md               │  Per-conversation context
-├─────────────────────────────────┤
-│ 6. Skills catalog + active skill│  Dynamic capabilities
-├─────────────────────────────────┤
-│ 7. Last 40 messages             │  Recent conversation window
-└─────────────────────────────────┘
-```
+| Layer | Source | Contents |
+|-------|--------|----------|
+| 1 | `settings.json` | Identity, preferences |
+| 2 | Hardcoded system prompt | Core rules, tool docs |
+| 3 | `system-prompt.md` | User personality & guidelines |
+| 4 | `long-term-memory.md` (index) | Cross-session knowledge |
+| 5 | `*-distilled.md` | Per-conversation context |
+| 6 | Skills catalog + active skill | Dynamic capabilities |
+| 7 | Last 40 messages | Recent conversation window |
 
 ### Tech Stack
 
