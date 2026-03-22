@@ -1898,14 +1898,22 @@ function createWindow() {
   });
 
   // Prevent the main window from navigating away from the app
-  // (e.g. clicking an avatar:// link that wasn't caught by React)
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    // Allow file:// and the initial load URL
-    if (!url.startsWith('file://')) {
-      event.preventDefault();
-      if (url.startsWith('http://') || url.startsWith('https://')) {
-        shell.openExternal(url);
-      }
+    // Allow file:// (initial load and reloads)
+    if (url.startsWith('file://')) return;
+    // Block ALL other navigation
+    event.preventDefault();
+    console.log('[will-navigate] blocked:', url);
+    // Forward avatar:// links to the renderer as a CustomEvent
+    if (url.startsWith('avatar://')) {
+      mainWindow?.webContents.executeJavaScript(
+        `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: ${JSON.stringify(url)} } }))`
+      );
+      return;
+    }
+    // Open http/https URLs externally
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      shell.openExternal(url);
     }
   });
 
@@ -2760,11 +2768,18 @@ function setupIpcHandlers() {
 
       // Prevent the editor window from navigating away
       editorWindow.webContents.on('will-navigate', (event, url) => {
-        if (!url.startsWith('file://')) {
-          event.preventDefault();
-          if (url.startsWith('http://') || url.startsWith('https://')) {
-            shell.openExternal(url);
-          }
+        if (url.startsWith('file://')) return;
+        event.preventDefault();
+        console.log('[editor will-navigate] blocked:', url);
+        // Forward avatar:// links to the MAIN window renderer (where the handler lives)
+        if (url.startsWith('avatar://')) {
+          mainWindow?.webContents.executeJavaScript(
+            `window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: ${JSON.stringify(url)} } }))`
+          );
+          return;
+        }
+        if (url.startsWith('http://') || url.startsWith('https://')) {
+          shell.openExternal(url);
         }
       });
 
