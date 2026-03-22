@@ -78,6 +78,30 @@ function highlightCode(code: string, language: string | null): string {
 // Custom ReactMarkdown components — renders ```mermaid blocks as diagrams
 // and applies Prism syntax highlighting to fenced code blocks
 const markdownComponents = {
+  a({ href, children, ...props }: any) {
+    // Handle avatar:// internal navigation links
+    if (href && href.startsWith('avatar://')) {
+      return (
+        <a
+          href="#"
+          onClick={(e: React.MouseEvent) => {
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent('avatar-navigate', { detail: { url: href } }));
+          }}
+          style={{ cursor: 'pointer', color: '#7c6fe0', textDecoration: 'underline' }}
+          {...props}
+        >
+          {children}
+        </a>
+      );
+    }
+    // External links — open in browser
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+        {children}
+      </a>
+    );
+  },
   pre({ children, ...props }: any) {
     const child = React.Children.toArray(children)[0] as any;
     if (child?.props?.className && /language-mermaid/.test(child.props.className)) {

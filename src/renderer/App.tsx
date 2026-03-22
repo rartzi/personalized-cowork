@@ -1580,7 +1580,7 @@ function App() {
         const statusEmoji: Record<string, string> = { planning: '📋', active: '🚀', completed: '✅', archived: '📦' };
         const taskLines = (p.tasks || []).map((t: any) => {
           const check = t.status === 'done' ? '✅' : t.status === 'in-progress' ? '🔄' : t.status === 'blocked' ? '🚫' : '⬜';
-          return `| ${check} | ${t.title} | ${t.status} |`;
+          return `| ${check} | [${t.title}](avatar://task/${t.id}) | ${t.status} |`;
         });
         const md = [
           `# ${statusEmoji[p.status] || '📋'} ${p.title}`,
@@ -1616,6 +1616,29 @@ function App() {
       console.error('Failed to load project for editor:', err);
     }
   }, []);
+
+  // Listen for avatar:// navigation links (from editor markdown)
+  useEffect(() => {
+    const handler = async (e: Event) => {
+      const url = (e as CustomEvent).detail?.url as string;
+      if (!url) return;
+      const match = url.match(/^avatar:\/\/task\/(.+)$/);
+      if (match) {
+        const taskId = match[1];
+        try {
+          const res = await window.api.workspaceGetTask(taskId);
+          if (res.success && res.task) {
+            handleSelectTask(res.task as any);
+          }
+        } catch (err) {
+          console.error('Failed to navigate to task:', err);
+        }
+      }
+    };
+    window.addEventListener('avatar-navigate', handler);
+    return () => window.removeEventListener('avatar-navigate', handler);
+  }, [handleSelectTask]);
+
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
     try {
