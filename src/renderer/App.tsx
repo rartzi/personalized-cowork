@@ -52,7 +52,7 @@ import azLogo from './assets/az-icon.png';
 import VoiceInput from './VoiceInput';
 import WorkspaceNavigator from './WorkspaceNavigator';
 import TaskView from './TaskView';
-import ProjectView from './ProjectView';
+// ProjectView no longer rendered inline — project description shown in editor
 import type { TaskMeta, ProjectMeta, TaskStatus } from '../shared/workspace-types';
 import './workspace.css';
 
@@ -1550,10 +1550,71 @@ function App() {
   }, []);
 
   const handleSelectProject = useCallback(async (project: ProjectMeta) => {
-    // Show the project overview (not its chat)
     setActiveProjectId(project.id);
     setActiveTaskId(null);
-    setShowProjectView(true);
+    setShowProjectView(false); // Don't show overlay — project goes to editor
+
+    // Switch to the project's conversation (chat)
+    if (project.conversationId) {
+      try {
+        const result = await window.api.switchConversation(project.conversationId);
+        if (result.success && result.data) {
+          setActiveConversationId(project.conversationId);
+          setMessages(result.data.messages || []);
+          setError(null);
+          streamingContentRef.current = '';
+          setStreamingContent('');
+          setActiveTools([]);
+          setIsLoading(false);
+        }
+      } catch (err) {
+        console.error('Failed to switch to project conversation:', err);
+      }
+    }
+
+    // Show project description in the editor
+    try {
+      const res = await window.api.workspaceGetProject(project.id);
+      if (res.success && res.project) {
+        const p = res.project;
+        const statusEmoji: Record<string, string> = { planning: '📋', active: '🚀', completed: '✅', archived: '📦' };
+        const taskLines = (p.tasks || []).map((t: any) => {
+          const check = t.status === 'done' ? '✅' : t.status === 'in-progress' ? '🔄' : t.status === 'blocked' ? '🚫' : '⬜';
+          return `| ${check} | ${t.title} | ${t.status} |`;
+        });
+        const md = [
+          `# ${statusEmoji[p.status] || '📋'} ${p.title}`,
+          '',
+          `**Status:** ${p.status} &nbsp; **Tasks:** ${(p.tasks || []).length}`,
+          '',
+          p.body || '_No description yet._',
+          '',
+          '---',
+          '',
+          '## Tasks',
+          '',
+          '| | Task | Status |',
+          '|---|------|--------|',
+          ...(taskLines.length > 0 ? taskLines : ['| | _No tasks yet_ | |']),
+        ].join('\n');
+
+        // Open in editor as a markdown preview
+        setEditorVisible(true);
+        setTabs(prev => {
+          const projectTabTitle = `📁 ${p.title}`;
+          const existing = prev.find(t => t.title === projectTabTitle);
+          if (existing) {
+            setActiveTabId(existing.id);
+            return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+          }
+          const newTab = createTab(projectTabTitle, md, 'text');
+          setActiveTabId(newTab.id);
+          return [...prev, newTab];
+        });
+      }
+    } catch (err) {
+      console.error('Failed to load project for editor:', err);
+    }
   }, []);
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
@@ -2312,16 +2373,6 @@ function App() {
           </>
         )}
         <div className="chat-area">
-        {/* Project overview replaces chat when a project is selected */}
-        {showProjectView && activeProjectId ? (
-          <ProjectView
-            projectId={activeProjectId}
-            onSelectTask={handleProjectSelectTask}
-            onNewTask={handleNewTask}
-            onOpenChat={handleProjectOpenChat}
-          />
-        ) : (
-        <>
         {/* Task header bar when working on a task */}
         {activeTaskId && (
           <TaskView
@@ -2377,8 +2428,6 @@ function App() {
 
         )}
         </div>
-        </>
-        )}
         </div>{/* end chat-area */}
 
         {editorVisible && (
