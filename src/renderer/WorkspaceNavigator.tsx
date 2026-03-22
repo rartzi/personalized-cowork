@@ -32,6 +32,7 @@ interface Props {
   onNewProject: () => void;
   onRenameConversation: (id: string) => void;
   onDeleteConversation: (id: string) => void;
+  style?: React.CSSProperties;
 }
 
 // --- Status helpers ---
@@ -68,6 +69,7 @@ export default function WorkspaceNavigator({
   onNewProject,
   onRenameConversation,
   onDeleteConversation,
+  style,
 }: Props) {
   const [tasks, setTasks] = useState<TaskMeta[]>([]);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
@@ -126,7 +128,7 @@ export default function WorkspaceNavigator({
   );
 
   return (
-    <div className="workspace-navigator">
+    <div className="workspace-navigator" style={style}>
       <div className="workspace-nav-header">
         <span>📋 Workspace</span>
       </div>

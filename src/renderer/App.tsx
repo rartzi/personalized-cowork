@@ -794,6 +794,11 @@ function App() {
   const [editorWidthPercent, setEditorWidthPercent] = useState(50);
   const isResizingRef = useRef(false);
   const mainContentRef = useRef<HTMLDivElement>(null);
+  // Horizontal resize state for navigator panel
+  const [navWidthPx, setNavWidthPx] = useState(280);
+  const isResizingNavRef = useRef(false);
+
+
 
 
 
@@ -1832,6 +1837,36 @@ function App() {
     document.addEventListener('mouseup', onMouseUp);
   }, []);
 
+  // ─── Navigator resize handlers ────────────────────────────────────
+  const handleNavResizeMouseDown = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizingNavRef.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if (!isResizingNavRef.current || !mainContentRef.current) return;
+      const rect = mainContentRef.current.getBoundingClientRect();
+      const mouseX = moveEvent.clientX - rect.left;
+      // Clamp between 180px and 500px
+      const newWidth = Math.min(500, Math.max(180, mouseX));
+      setNavWidthPx(newWidth);
+    };
+
+    const onMouseUp = () => {
+      isResizingNavRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+    };
+
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mouseup', onMouseUp);
+  }, []);
+
+
+
 
   // ─── Setup screen ─────────────────────────────────────────────────
   if (needsSetup === null) {
@@ -2250,7 +2285,9 @@ function App() {
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`} ref={mainContentRef}>
         {/* Docked Workspace Navigator */}
         {showWorkspaceNav && (
+          <>
           <WorkspaceNavigator
+            style={{ width: navWidthPx, flex: 'none' }}
             activeConversationId={activeConversationId}
             conversationList={conversationList}
             streamingConversationIds={streamingConversationIds}
@@ -2264,6 +2301,11 @@ function App() {
             onRenameConversation={handleRenameConversation}
             onDeleteConversation={handleDeleteConversation}
           />
+          <div
+            className="resize-handle"
+            onMouseDown={handleNavResizeMouseDown}
+          />
+          </>
         )}
         <div className="chat-area">
         {/* Project overview replaces chat when a project is selected */}
