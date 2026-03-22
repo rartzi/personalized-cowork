@@ -1463,7 +1463,6 @@ function App() {
         setActiveConversationId(id);
         setMessages(result.data.messages || []);
         setShowConversationList(false);
-        setShowWorkspaceNav(false);
         setActiveTaskId(null);
         setActiveProjectId(null);
         setShowProjectView(false);
@@ -1532,7 +1531,6 @@ function App() {
         setActiveTaskId(task.id);
         setActiveProjectId(null);
         setShowProjectView(false);
-        setShowWorkspaceNav(false);
         setError(null);
         streamingContentRef.current = '';
         setStreamingContent('');
@@ -1549,7 +1547,6 @@ function App() {
     setActiveProjectId(project.id);
     setActiveTaskId(null);
     setShowProjectView(true);
-    setShowWorkspaceNav(false);
   }, []);
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
@@ -1607,7 +1604,6 @@ function App() {
           setActiveTaskId(result.task.id);
           setActiveProjectId(null);
           setShowProjectView(false);
-          setShowWorkspaceNav(false);
           setError(null);
           streamingContentRef.current = '';
           setStreamingContent('');
@@ -1633,7 +1629,6 @@ function App() {
         setActiveProjectId(result.project.id);
         setActiveTaskId(null);
         setShowProjectView(true);
-        setShowWorkspaceNav(false);
       }
     } catch (err) {
       console.error('Failed to create project:', err);
