@@ -879,6 +879,9 @@ function App() {
   const activeToolsMapRef = useRef<Map<string, ToolExecution[]>>(new Map());
   const streamingConversationsRef = useRef<Set<string>>(new Set());
   const messagesMapRef = useRef<Map<string, Message[]>>(new Map());
+  // Per-conversation editor tabs cache
+  const editorTabsMapRef = useRef<Map<string, { tabs: EditorTab[]; activeTabId: string }>>(new Map());
+
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
   const pendingActiveTabIdRef = useRef<string | null>(null);
@@ -1538,6 +1541,15 @@ function App() {
   const handleNewChat = useCallback(async () => {
     // Create a new conversation without confirmation prompt
     try {
+      // Save current editor tabs before switching away
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.createConversation();
       if (result.success && result.data) {
         setActiveConversationId(result.data.id);
@@ -1551,6 +1563,9 @@ function App() {
         streamingContentRef.current = '';
         setActiveTools([]);
         setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
+        // Clear editor for new conversation
+        setEditorTabs([]);
+        setActiveTabId('');
       }
     } catch (err) {
       console.error('Failed to create new conversation:', err);
@@ -1591,6 +1606,14 @@ function App() {
         messagesMapRef.current.set(currentConvId, [...(messagesMapRef.current.get(currentConvId) || messages)]);
       }
 
+      // Save current editor tabs state before switching away
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.switchConversation(id);
       if (result.success && result.data) {
         setActiveConversationId(id);
@@ -1607,12 +1630,21 @@ function App() {
           streamingContentRef.current = streamingContentMapRef.current.get(id) || '';
           setStreamingContent(streamingContentRef.current);
           setActiveTools(activeToolsMapRef.current.get(id) || []);
-          // isLoading derived from streamingConversationIds
         } else {
           streamingContentRef.current = '';
           setStreamingContent('');
           setActiveTools([]);
-          // isLoading derived from streamingConversationIds
+        }
+
+        // Restore editor tabs for the target conversation
+        const savedEditorState = editorTabsMapRef.current.get(id);
+        if (savedEditorState && savedEditorState.tabs.length > 0) {
+          setEditorTabs(savedEditorState.tabs);
+          setActiveTabId(savedEditorState.activeTabId);
+        } else {
+          // No saved tabs — clear editor
+          setEditorTabs([]);
+          setActiveTabId('');
         }
       }
     } catch (err) {
@@ -1624,6 +1656,8 @@ function App() {
     try {
       const result = await window.api.deleteConversation(id);
       if (result.success && result.data) {
+        // Remove cached editor tabs for deleted conversation
+        editorTabsMapRef.current.delete(id);
         setConversationList(result.data.conversations);
         if (result.data.activeId !== activeConversationId) {
           setActiveConversationId(result.data.activeId);
@@ -1635,6 +1669,15 @@ function App() {
           } else {
             setMessages([]);
             setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
+          }
+          // Restore editor tabs for the new active conversation
+          const savedEditorState = editorTabsMapRef.current.get(result.data.activeId);
+          if (savedEditorState && savedEditorState.tabs.length > 0) {
+            setEditorTabs(savedEditorState.tabs);
+            setActiveTabId(savedEditorState.activeTabId);
+          } else {
+            setEditorTabs([]);
+            setActiveTabId('');
           }
         }
       }
@@ -1687,6 +1730,15 @@ function App() {
   const handleSelectTask = useCallback(async (task: TaskMeta) => {
     // Switch to the task's conversation and track the active task
     try {
+      // Save current editor tabs before switching away
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.switchConversation(task.conversationId);
       if (result.success && result.data) {
         setActiveConversationId(task.conversationId);
@@ -1725,6 +1777,15 @@ function App() {
     // Switch to the project's conversation (chat)
     if (project.conversationId) {
       try {
+        // Save current editor tabs before switching away
+        const currentConvId = activeConversationIdRef.current;
+        if (currentConvId) {
+          editorTabsMapRef.current.set(currentConvId, {
+            tabs: [...editorTabsRef.current],
+            activeTabId: activeTabIdRef.current,
+          });
+        }
+
         const result = await window.api.switchConversation(project.conversationId);
         if (result.success && result.data) {
           setActiveConversationId(project.conversationId);
@@ -1829,6 +1890,15 @@ function App() {
 
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
     try {
+      // Save current editor tabs before switching away
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.switchConversation(conversationId);
       if (result.success && result.data) {
         setActiveConversationId(conversationId);
@@ -1848,6 +1918,15 @@ function App() {
 
   const handleProjectSelectTask = useCallback(async (taskId: string, conversationId: string) => {
     try {
+      // Save current editor tabs before switching away
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.switchConversation(conversationId);
       if (result.success && result.data) {
         setActiveConversationId(conversationId);
@@ -1872,6 +1951,15 @@ function App() {
   const handleNewTask = useCallback(async (title: string, projectId?: string) => {
     if (!title) return;
     try {
+      // Save current editor tabs before switching away
+      const currentConvId = activeConversationIdRef.current;
+      if (currentConvId) {
+        editorTabsMapRef.current.set(currentConvId, {
+          tabs: [...editorTabsRef.current],
+          activeTabId: activeTabIdRef.current,
+        });
+      }
+
       const result = await window.api.workspaceCreateTask({ title, projectId });
       if (result.success && result.task) {
         // Switch to the new task's conversation
@@ -1895,6 +1983,9 @@ function App() {
           setActiveTools([]);
           // isLoading derived from streamingConversationIds
           bumpWorkspaceRefresh();
+          // Clear editor for new task conversation
+          setEditorTabs([]);
+          setActiveTabId('');
         }
       }
     } catch (err) {
@@ -2394,7 +2485,7 @@ function App() {
           <div className="task-view-header minimal-header">
             <div className="task-view-left" />
             <div className="task-view-right">
-              <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
+              <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} conversationId={activeConversationId} />
               <button
                 className="reset-context-btn"
                 onClick={handleResetContext}
