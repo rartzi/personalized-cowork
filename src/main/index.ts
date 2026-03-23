@@ -840,6 +840,69 @@ function estimateTotalContextChars(messages: any[]): number {
 }
 
 /**
+ * Estimate the baseline context size from system prompt, settings, memories, tool defs, etc.
+ * This is the "floor" — even an empty conversation uses this much context.
+ * Cached to avoid re-reading files on every switch.
+ */
+let cachedBaselineChars: number | null = null;
+let baselineCacheTime = 0;
+const BASELINE_CACHE_TTL = 60000; // Refresh every 60s
+
+function estimateSystemPromptBaseline(): number {
+  const now = Date.now();
+  if (cachedBaselineChars !== null && (now - baselineCacheTime) < BASELINE_CACHE_TTL) {
+    return cachedBaselineChars;
+  }
+
+  let total = 0;
+
+  // Settings
+  const settings = loadSettings();
+  if (settings) total += settings.length + 50; // +50 for XML tags
+
+  // Hardcoded system prompt (~2KB)
+  total += 2500;
+
+  // User system prompt from file
+  const userPrompt = loadSystemPrompt();
+  if (userPrompt) total += userPrompt.length + 50;
+
+  // Long-term memory
+  const ltm = loadLongTermMemory();
+  if (ltm) total += ltm.length + 80;
+
+  // Tool definitions (rough estimate: ~200 chars per tool × ~40 tools)
+  total += 8000;
+
+  // Skills catalog (~2KB)
+  total += 2000;
+
+  // Misc overhead (XML tags, instructions, formatting)
+  total += 1000;
+
+  cachedBaselineChars = total;
+  baselineCacheTime = now;
+  console.log(`System prompt baseline estimate: ~${(total / 1024).toFixed(1)}KB (~${Math.floor(total / CHARS_PER_TOKEN / 1000)}K tokens)`);
+  return total;
+}
+
+/**
+ * Compute context usage object for a set of messages, including the system prompt baseline.
+ * Used by switch-conversation, load-conversation, and anywhere we need to report context usage
+ * without building the full LLM payload.
+ */
+function computeContextUsage(messages: any[]): { percent: number; tokens: number; maxTokens: number } {
+  const baselineChars = estimateSystemPromptBaseline();
+  const messageChars = estimateTotalContextChars(messages);
+  const totalChars = baselineChars + messageChars;
+  const tokens = Math.floor(totalChars / CHARS_PER_TOKEN);
+  const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
+  return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
+}
+
+
+
+/**
  * Distill a conversation: ask the LLM to summarize the conversation so far,
  * then save the summary to the conversation's short-term memory file.
  * Returns the summary text, or null if distillation failed.
@@ -2396,7 +2459,7 @@ function setupIpcHandlers() {
       index.conversations.unshift(meta);
       index.activeId = id;
       saveConversationsIndex(index);
-      return { success: true, data: { id, meta, index } };
+      return { success: true, data: { id, meta, index }, contextUsage: computeContextUsage([]) };
     } catch (error) {
       console.error('Failed to create conversation:', error);
       return { success: false, error: String(error) };
@@ -2411,18 +2474,14 @@ function setupIpcHandlers() {
       if (!exists) return { success: false, error: `Conversation ${id} not found` };
       index.activeId = id;
       saveConversationsIndex(index);
-      // Load and return the conversation messages + context usage
+      // Load and return the conversation messages + context usage (including system prompt baseline)
       const convPath = getConversationPath(id);
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        // Compute context usage for the loaded conversation
-        const contextChars = estimateTotalContextChars(data.messages || []);
-        const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
-        const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
-        return { success: true, data, contextUsage: { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW } };
+        return { success: true, data, contextUsage: computeContextUsage(data.messages || []) };
       }
-      return { success: true, data: { messages: [], timestamp: '' }, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
+      return { success: true, data: { messages: [], timestamp: '' }, contextUsage: computeContextUsage([]) };
     } catch (error) {
       console.error('Failed to switch conversation:', error);
       return { success: false, error: String(error) };
@@ -2518,18 +2577,14 @@ function setupIpcHandlers() {
     try {
       const index = loadConversationsIndex();
       const targetId = id || index.activeId;
-      if (!targetId) return { success: true, data: null, index, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
+      if (!targetId) return { success: true, data: null, index, contextUsage: computeContextUsage([]) };
       const convPath = getConversationPath(targetId);
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        // Compute context usage for the loaded conversation
-        const contextChars = estimateTotalContextChars(data.messages || []);
-        const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
-        const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
-        return { success: true, data, activeId: targetId, index, contextUsage: { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW } };
+        return { success: true, data, activeId: targetId, index, contextUsage: computeContextUsage(data.messages || []) };
       }
-      return { success: true, data: null, activeId: targetId, index, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
+      return { success: true, data: null, activeId: targetId, index, contextUsage: computeContextUsage([]) };
     } catch (error) {
       console.error('Failed to load conversation:', error);
       return { success: false, error: String(error) };
