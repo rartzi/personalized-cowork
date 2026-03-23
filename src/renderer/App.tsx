@@ -205,6 +205,8 @@ declare global {
       abortStream: (conversationId?: string) => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
+      listModels: () => Promise<{ success: boolean; models?: { id: string; owned_by: string }[]; currentModel?: string; error?: string }>;
+      switchModel: (modelId: string) => Promise<{ success: boolean; model?: string; error?: string }>;
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
       onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: EditorTabType; filePath?: string; fileDataUrl?: string }) => void) => () => void;
@@ -814,6 +816,9 @@ function App() {
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
+  const [showModelPicker, setShowModelPicker] = useState(false);
+  const [availableModels, setAvailableModels] = useState<{ id: string; owned_by: string }[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState('');
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
@@ -956,6 +961,19 @@ function App() {
     }).catch(() => {});
   }, []);
 
+  // Close model picker dropdown when clicking outside
+  useEffect(() => {
+    if (!showModelPicker) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as HTMLElement;
+      if (!target.closest('.model-picker-wrapper')) {
+        setShowModelPicker(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showModelPicker]);
+
   useEffect(() => {
     // Don't load config/tools/conversations if setup is needed
     if (needsSetup !== false) return;
@@ -1087,6 +1105,50 @@ function App() {
     }
   }, [messages, activeConversationId]);
 
+  // Refresh task/project editor tab after workspace tool completes
+  const refreshWorkspaceEditorTab = useCallback(async (tool: ToolExecution) => {
+    const statusEmoji: Record<string, string> = { todo: '⬜', 'in-progress': '🔄', done: '✅', blocked: '🚫' };
+    try {
+      if (tool.name === 'workspace_update_task' || tool.name === 'workspace_create_task') {
+        const taskId = (tool.input as any)?.id || (tool.input as any)?.taskId;
+        if (!taskId) return;
+        const res = await window.api.workspaceGetTask(taskId);
+        if (!res.success || !res.task) return;
+        const task = res.task;
+        const taskTabTitle = `📋 ${task.title}`;
+        const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
+        const md = [
+          `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
+          '', `**Status:** ${task.status}${projectLink}`, '', '---', '',
+          task.body || '_No description yet._',
+        ].join('\n');
+        setEditorTabs(prev => {
+          const existing = prev.find(t => t.title === taskTabTitle);
+          if (existing) return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+          return prev; // tab not open — don't create one
+        });
+      } else if (tool.name === 'workspace_update_project' || tool.name === 'workspace_create_project') {
+        const projectId = (tool.input as any)?.id || (tool.input as any)?.projectId;
+        if (!projectId) return;
+        const res = await window.api.workspaceGetProject(projectId);
+        if (!res.success || !res.project) return;
+        const project = res.project;
+        const projTabTitle = `📁 ${project.title}`;
+        const md = [
+          `# ${project.title}`, '', `**Status:** ${project.status}`, '', '---', '',
+          project.body || '_No description yet._',
+        ].join('\n');
+        setEditorTabs(prev => {
+          const existing = prev.find(t => t.title === projTabTitle);
+          if (existing) return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+          return prev;
+        });
+      }
+    } catch (err) {
+      console.error('Failed to refresh workspace editor tab:', err);
+    }
+  }, []);
+
   // Handle streaming responses — routes chunks to the correct conversation
   // even if the user is viewing a different conversation (background streaming)
   useEffect(() => {
@@ -1128,10 +1190,12 @@ function App() {
             : t
         );
         activeToolsMapRef.current.set(chunkConvId, updatedTools);
-        // Refresh navigator when AI workspace tools complete
+        // Refresh navigator and editor tabs when AI workspace tools complete
         const completedTool = prevTools.find(t => t.id === chunk.tool_result!.tool_use_id);
         if (completedTool?.name?.startsWith('workspace_') && !chunk.tool_result!.is_error) {
           bumpWorkspaceRefresh();
+          // Also refresh the task/project editor tab if it's open
+          refreshWorkspaceEditorTab(completedTool);
         }
         if (isActiveConv) {
           setActiveTools(updatedTools);
@@ -2515,9 +2579,69 @@ function App() {
         </div>
         <div className="header-info">
           {config && (
-            <span className="config-info">
-              {config.model.split('/').pop()?.split(':')[0] || config.model}
-            </span>
+            <div className="model-picker-wrapper">
+              <button
+                className="model-picker-button"
+                onClick={async () => {
+                  if (showModelPicker) {
+                    setShowModelPicker(false);
+                    return;
+                  }
+                  setShowModelPicker(true);
+                  if (availableModels.length === 0) {
+                    setModelsLoading(true);
+                    try {
+                      const result = await window.api.listModels();
+                      if (result.success && result.models) {
+                        setAvailableModels(result.models);
+                      }
+                    } catch (err) {
+                      console.error('Failed to list models:', err);
+                    } finally {
+                      setModelsLoading(false);
+                    }
+                  }
+                }}
+                title="Click to switch AI model"
+              >
+                {config.model.split('/').pop()?.split(':')[0] || config.model}
+                <span className="model-picker-caret">▾</span>
+              </button>
+              {showModelPicker && (
+                <div className="model-picker-dropdown">
+                  {modelsLoading ? (
+                    <div className="model-picker-loading">Loading models…</div>
+                  ) : (
+                    availableModels.map(m => {
+                      const shortName = m.id.split('/').pop() || m.id;
+                      const isActive = m.id === config.model;
+                      return (
+                        <button
+                          key={m.id}
+                          className={`model-picker-item${isActive ? ' active' : ''}`}
+                          onClick={async () => {
+                            if (isActive) {
+                              setShowModelPicker(false);
+                              return;
+                            }
+                            const result = await window.api.switchModel(m.id);
+                            if (result.success) {
+                              setConfig({ ...config, model: m.id });
+                            }
+                            setShowModelPicker(false);
+                          }}
+                          title={m.id}
+                        >
+                          <span className="model-picker-item-name">{shortName}</span>
+                          <span className="model-picker-item-provider">{m.owned_by}</span>
+                          {isActive && <span className="model-picker-item-check">✓</span>}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
           )}
           <button
             className="tools-button"

@@ -3251,6 +3251,58 @@ function setupIpcHandlers() {
     };
   });
 
+  // List available models from the AI Gateway
+  ipcMain.handle('list-models', async () => {
+    try {
+      if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
+        return { success: false, error: 'AI Gateway not configured' };
+      }
+      const response = await fetch(`${TRUEFOUNDRY_GATEWAY}/models`, {
+        headers: {
+          'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!response.ok) {
+        return { success: false, error: `Gateway returned ${response.status}` };
+      }
+      const data = await response.json();
+      // Filter to chat-capable models (exclude embeddings, image-gen, rerank, transcribe, audio, etc.)
+      const excludePatterns = /embed|rerank|image|imagen|transcribe|tts|whisper|sonic|audio|chirp/i;
+      const models = (data.data || [])
+        .filter((m: any) => !excludePatterns.test(m.id))
+        .map((m: any) => ({ id: m.id, owned_by: m.owned_by }));
+      return { success: true, models, currentModel: AZ_AVATAR_AI_MODEL };
+    } catch (error) {
+      console.error('Failed to list models:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // Switch to a different AI model at runtime + persist to settings.json
+  ipcMain.handle('switch-model', async (_event, modelId: string) => {
+    try {
+      if (!modelId || typeof modelId !== 'string') {
+        return { success: false, error: 'Invalid model ID' };
+      }
+      // Update in-memory model
+      AZ_AVATAR_AI_MODEL = modelId;
+      // Persist to settings.json
+      if (fs.existsSync(SETTINGS_PATH)) {
+        const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
+        const settings = JSON.parse(raw);
+        if (!settings['AI Gateway']) settings['AI Gateway'] = {};
+        settings['AI Gateway']['AI Model'] = modelId;
+        fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
+      }
+      console.log('Switched AI model to:', modelId);
+      return { success: true, model: modelId };
+    } catch (error) {
+      console.error('Failed to switch model:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
   // Voice transcription via local whisper-cli
   const whisperService = new WhisperService();
   

@@ -48,6 +48,16 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('get-config');
   },
 
+  // List available AI models from the gateway
+  listModels: (): Promise<{ success: boolean; models?: { id: string; owned_by: string }[]; currentModel?: string; error?: string }> => {
+    return ipcRenderer.invoke('list-models');
+  },
+
+  // Switch to a different AI model
+  switchModel: (modelId: string): Promise<{ success: boolean; model?: string; error?: string }> => {
+    return ipcRenderer.invoke('switch-model', modelId);
+  },
+
   // Tool discovery
   discoverTools: (): Promise<McpTool[]> => {
     return ipcRenderer.invoke('discover-tools');
