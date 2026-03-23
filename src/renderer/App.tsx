@@ -913,6 +913,10 @@ function App() {
   const pendingActiveTabIdRef = useRef<string | null>(null);
   const voiceAutoSendPendingRef = useRef(false);
 
+  // Refs for task/project IDs (needed inside callbacks for editor tab keying)
+  const activeTaskIdRef = useRef<string | null>(null);
+  const activeProjectIdRef = useRef<string | null>(null);
+
   // Keep refs in sync with state
   useEffect(() => {
     activeConversationIdRef.current = activeConversationId;
@@ -920,6 +924,21 @@ function App() {
   useEffect(() => {
     conversationListRef.current = conversationList;
   }, [conversationList]);
+  useEffect(() => {
+    activeTaskIdRef.current = activeTaskId;
+  }, [activeTaskId]);
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
+
+  /** Returns the key used to store/restore editor tabs: taskId > projectId > conversationId.
+   *  Pass overrides when the target entity IDs are known but not yet set in state/refs. */
+  const getEditorContextKey = useCallback((overrides?: { taskId?: string | null; projectId?: string | null; conversationId?: string }) => {
+    if (overrides) {
+      return overrides.taskId || overrides.projectId || overrides.conversationId || '';
+    }
+    return activeTaskIdRef.current || activeProjectIdRef.current || activeConversationIdRef.current || '';
+  }, []);
 
   // Load config and discover tools on mount
   useEffect(() => {
@@ -962,9 +981,11 @@ function App() {
         if (result.contextUsage) {
           setContextUsage(result.contextUsage);
         }
-        // Restore editor tabs for the active conversation from localStorage cache
+        // Restore editor tabs — try entity key first (task/project), then conversationId
         if (result.activeId) {
-          const savedEditorState = editorTabsMapRef.current.get(result.activeId);
+          const lastEntityKey = localStorage.getItem('lastEditorContextKey');
+          const savedEditorState = (lastEntityKey && editorTabsMapRef.current.get(lastEntityKey))
+            || editorTabsMapRef.current.get(result.activeId);
           if (savedEditorState && savedEditorState.tabs.length > 0) {
             setEditorTabs(savedEditorState.tabs);
             setActiveTabId(savedEditorState.activeTabId);
@@ -1007,15 +1028,16 @@ function App() {
       if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
       try {
         // Save current tabs to the map before persisting
-        const convId = activeConversationIdRef.current;
-        if (convId) {
-          editorTabsMapRef.current.set(convId, {
+        const editorKey = getEditorContextKey();
+        if (editorKey) {
+          editorTabsMapRef.current.set(editorKey, {
             tabs: [...editorTabsRef.current],
             activeTabId: activeTabIdRef.current,
           });
         }
         const entries = Array.from(editorTabsMapRef.current.entries());
         localStorage.setItem('editorTabsMap', JSON.stringify(entries));
+        localStorage.setItem('lastEditorContextKey', editorKey || '');
       } catch { /* best effort */ }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1265,16 +1287,16 @@ function App() {
         setActiveTabId(pendingId);
       }
     }
-    // Persist current conversation's editor tabs to the map and localStorage
-    const convId = activeConversationIdRef.current;
-    if (convId) {
-      editorTabsMapRef.current.set(convId, {
+    // Persist current entity's editor tabs to the map and localStorage
+    const editorKey = getEditorContextKey();
+    if (editorKey) {
+      editorTabsMapRef.current.set(editorKey, {
         tabs: [...editorTabs],
         activeTabId: activeTabIdRef.current,
       });
       persistEditorTabsMap();
     }
-  }, [editorTabs, activeTabId, persistEditorTabsMap]);
+  }, [editorTabs, activeTabId, persistEditorTabsMap, getEditorContextKey]);
 
   // Handle editor IPC events (mount once)
   useEffect(() => {
@@ -1606,9 +1628,9 @@ function App() {
     // Create a new conversation without confirmation prompt
     try {
       // Save current editor tabs before switching away
-      const currentConvId = activeConversationIdRef.current;
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -1671,8 +1693,9 @@ function App() {
       }
 
       // Save current editor tabs state before switching away
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -1796,9 +1819,9 @@ function App() {
     // Switch to the task's conversation and track the active task
     try {
       // Save current editor tabs before switching away
-      const currentConvId = activeConversationIdRef.current;
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -1823,16 +1846,22 @@ function App() {
       console.error('Failed to select task:', err);
     }
 
-    // Show task details in editor
+    // Show task details in editor — or restore saved tabs
     try {
-      const res = await window.api.workspaceGetTask(task.id);
-      if (res.success && res.task) {
-        showTaskInEditor(res.task);
+      const savedEditorState = editorTabsMapRef.current.get(task.id);
+      if (savedEditorState && savedEditorState.tabs.length > 0) {
+        setEditorTabs(savedEditorState.tabs);
+        setActiveTabId(savedEditorState.activeTabId);
+      } else {
+        const res = await window.api.workspaceGetTask(task.id);
+        if (res.success && res.task) {
+          showTaskInEditor(res.task);
+        }
       }
     } catch (err) {
       console.error('Failed to load task for editor:', err);
     }
-  }, [showTaskInEditor, bumpWorkspaceRefresh]);
+  }, [showTaskInEditor, bumpWorkspaceRefresh, getEditorContextKey]);
 
   const handleSelectProject = useCallback(async (project: ProjectMeta) => {
     setActiveProjectId(project.id);
@@ -1843,9 +1872,9 @@ function App() {
     if (project.conversationId) {
       try {
         // Save current editor tabs before switching away
-        const currentConvId = activeConversationIdRef.current;
-        if (currentConvId) {
-          editorTabsMapRef.current.set(currentConvId, {
+        const currentEditorKey = getEditorContextKey();
+        if (currentEditorKey) {
+          editorTabsMapRef.current.set(currentEditorKey, {
             tabs: [...editorTabsRef.current],
             activeTabId: activeTabIdRef.current,
           });
@@ -1867,10 +1896,15 @@ function App() {
       }
     }
 
-    // Show project description in the editor
+    // Show project description in the editor — or restore saved tabs
     try {
-      const res = await window.api.workspaceGetProject(project.id);
-      if (res.success && res.project) {
+      const savedEditorState = editorTabsMapRef.current.get(project.id);
+      if (savedEditorState && savedEditorState.tabs.length > 0) {
+        setEditorTabs(savedEditorState.tabs);
+        setActiveTabId(savedEditorState.activeTabId);
+      } else {
+        const res = await window.api.workspaceGetProject(project.id);
+        if (res.success && res.project) {
         const p = res.project;
         const statusEmoji: Record<string, string> = { planning: '📋', active: '🚀', completed: '✅', archived: '📦' };
         const taskLines = (p.tasks || []).map((t: any) => {
@@ -1907,10 +1941,11 @@ function App() {
           return [...prev, newTab];
         });
       }
+      }
     } catch (err) {
       console.error('Failed to load project for editor:', err);
     }
-  }, []);
+  }, [getEditorContextKey]);
 
   // Listen for avatar:// navigation links (from editor markdown)
   useEffect(() => {
@@ -1956,9 +1991,9 @@ function App() {
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
     try {
       // Save current editor tabs before switching away
-      const currentConvId = activeConversationIdRef.current;
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -1979,14 +2014,24 @@ function App() {
     } catch (err) {
       console.error('Failed to open project chat:', err);
     }
-  }, []);
+
+    // Restore saved editor tabs for this project's chat context
+    const projectKey = activeProjectIdRef.current;
+    if (projectKey) {
+      const savedEditorState = editorTabsMapRef.current.get(projectKey);
+      if (savedEditorState && savedEditorState.tabs.length > 0) {
+        setEditorTabs(savedEditorState.tabs);
+        setActiveTabId(savedEditorState.activeTabId);
+      }
+    }
+  }, [getEditorContextKey]);
 
   const handleProjectSelectTask = useCallback(async (taskId: string, conversationId: string) => {
     try {
       // Save current editor tabs before switching away
-      const currentConvId = activeConversationIdRef.current;
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -2011,15 +2056,31 @@ function App() {
     } catch (err) {
       console.error('Failed to select project task:', err);
     }
-  }, []);
+
+    // Restore saved editor tabs for this task, or show task details
+    try {
+      const savedEditorState = editorTabsMapRef.current.get(taskId);
+      if (savedEditorState && savedEditorState.tabs.length > 0) {
+        setEditorTabs(savedEditorState.tabs);
+        setActiveTabId(savedEditorState.activeTabId);
+      } else {
+        const res = await window.api.workspaceGetTask(taskId);
+        if (res.success && res.task) {
+          showTaskInEditor(res.task);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load task for editor:', err);
+    }
+  }, [getEditorContextKey, showTaskInEditor]);
 
   const handleNewTask = useCallback(async (title: string, projectId?: string) => {
     if (!title) return;
     try {
       // Save current editor tabs before switching away
-      const currentConvId = activeConversationIdRef.current;
-      if (currentConvId) {
-        editorTabsMapRef.current.set(currentConvId, {
+      const currentEditorKey = getEditorContextKey();
+      if (currentEditorKey) {
+        editorTabsMapRef.current.set(currentEditorKey, {
           tabs: [...editorTabsRef.current],
           activeTabId: activeTabIdRef.current,
         });
@@ -2056,7 +2117,7 @@ function App() {
     } catch (err) {
       console.error('Failed to create task:', err);
     }
-  }, [bumpWorkspaceRefresh]);
+  }, [bumpWorkspaceRefresh, getEditorContextKey]);
 
   const handleNewProject = useCallback(async (title: string) => {
     if (!title) return;
