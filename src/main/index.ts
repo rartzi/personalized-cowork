@@ -476,7 +476,7 @@ function estimateMessageSize(msg: any): number {
     let size = 0;
     for (const part of msg.content) {
       if (part.type === 'text') size += (part.text || '').length;
-      else if (part.type === 'image_url') size += 1000; // fixed estimate for images
+      else if (part.type === 'image_url') size += 300000; // ~85K tokens × 4 chars/token — images are huge context consumers
     }
     return size;
   }
@@ -537,14 +537,15 @@ function trimContextBloat(messages: any[]): any[] {
   const MAX_CONTEXT_BUDGET = 120000; // ~30K tokens worth of messages
 
   // Tier thresholds (measured from the END of the array)
-  const IMAGE_KEEP_LAST = 6;
-  const FULL_CONTENT_LAST = 10;     // keep full content in last 10
-  const MODERATE_TRIM_LAST = 20;    // moderate trim for messages 11-20 from end
+  // Aggressive settings: images are ~85K tokens each, so keep very few
+  const IMAGE_KEEP_LAST = 2;        // only last 2 messages keep images (was 6)
+  const FULL_CONTENT_LAST = 4;      // keep full content in last 4 (was 10)
+  const MODERATE_TRIM_LAST = 8;     // moderate trim for messages 5-8 from end (was 20)
 
-  const TOOL_LIMIT_AGGRESSIVE = 500;
-  const TOOL_LIMIT_MODERATE = 2000;
-  const ASSISTANT_LIMIT_AGGRESSIVE = 1000;
-  const ASSISTANT_LIMIT_MODERATE = 4000;
+  const TOOL_LIMIT_AGGRESSIVE = 300;   // was 500
+  const TOOL_LIMIT_MODERATE = 1000;    // was 2000
+  const ASSISTANT_LIMIT_AGGRESSIVE = 500;  // was 1000
+  const ASSISTANT_LIMIT_MODERATE = 2000;   // was 4000
 
   let trimmedCount = 0;
   let charsSaved = 0;
@@ -825,7 +826,7 @@ const CHARS_PER_TOKEN = 4;
 const MODEL_CONTEXT_WINDOW = 200000;
 
 /** Trigger distillation when context reaches this percentage of the window */
-const DISTILLATION_THRESHOLD = 0.80;
+const DISTILLATION_THRESHOLD = 0.90;
 
 /** Max chars before we trigger distillation (80% of 200K tokens × 4 chars/token) */
 const MAX_CONTEXT_CHARS = Math.floor(MODEL_CONTEXT_WINDOW * DISTILLATION_THRESHOLD * CHARS_PER_TOKEN);
@@ -1345,9 +1346,19 @@ Core rules:
 
         const summary = await distillConversation(conversationMessages, conversationId);
         if (summary) {
-          // Rebuild: keep only system message (which will reload with the new memory)
-          // and the most recent user message
-          const lastUserMsg = [...conversationMessages].reverse().find(m => m.role === 'user');
+          // Rebuild: keep system message + last few messages (not just 1)
+          // This preserves recent continuity while the summary captures older context
+          const nonSystemMessages = conversationMessages.filter(m => m.role !== 'system');
+          let keepMessages = nonSystemMessages.slice(-5); // keep last 5 messages
+          keepMessages = ensureToolCallIntegrity(keepMessages);
+          // Ensure first non-system message is 'user' (required by Anthropic)
+          while (keepMessages.length > 0 && keepMessages[0].role !== 'user') {
+            keepMessages = keepMessages.slice(1);
+          }
+          if (keepMessages.length === 0) {
+            const lastUserMsg = [...nonSystemMessages].reverse().find(m => m.role === 'user');
+            if (lastUserMsg) keepMessages = [lastUserMsg];
+          }
 
           // Reload system prompt with the fresh distilled memory
           const freshShortTermMemory = loadShortTermMemory(conversationId);
@@ -1363,14 +1374,14 @@ Core rules:
             freshShortTermMemoryBlock.trim()
           ) || currentSystemContent + freshShortTermMemoryBlock;
 
-          // Reset conversation messages
+          // Reset conversation messages: system + keepMessages (last 5)
           conversationMessages.length = 0;
           conversationMessages.push({ role: 'system', content: updatedSystemContent });
-          if (lastUserMsg) {
-            conversationMessages.push(lastUserMsg);
+          for (const msg of keepMessages) {
+            conversationMessages.push(msg);
           }
 
-          console.log(`Distillation complete. Conversation reset to ${conversationMessages.length} messages.`);
+          console.log(`Distillation complete. Conversation reset to ${conversationMessages.length} messages (system + ${keepMessages.length} kept).`);
         } else {
           console.warn('Distillation failed, falling back to emergency trim');
         }
