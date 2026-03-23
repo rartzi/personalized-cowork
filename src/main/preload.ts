@@ -32,9 +32,9 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.send('chat-stream', messages, options);
   },
 
-  // Abort current streaming generation
-  abortStream: () => {
-    ipcRenderer.send('chat-stream-abort');
+  // Abort streaming generation for a specific conversation (or fallback to current)
+  abortStream: (conversationId?: string) => {
+    ipcRenderer.send('chat-stream-abort', conversationId);
   },
 
   onStreamChunk: (callback: (chunk: StreamChunk) => void) => {

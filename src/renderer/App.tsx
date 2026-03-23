@@ -202,7 +202,7 @@ declare global {
     api: {
       chat: (messages: Message[]) => Promise<{ success: boolean; content?: string; error?: string }>;
       chatStream: (messages: Message[], options?: { voiceMode?: boolean; conversationId?: string }) => void;
-      abortStream: () => void;
+      abortStream: (conversationId?: string) => void;
       onStreamChunk: (callback: (chunk: StreamChunk) => void) => () => void;
       getConfig: () => Promise<Config>;
       discoverTools: () => Promise<McpTool[]>;
@@ -808,7 +808,9 @@ function App() {
   const [setupReloading, setSetupReloading] = useState(false);
 
   const [input, setInput] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  // isLoading is derived from whether the active conversation is streaming
+  // This ensures the send/stop button always reflects the correct state
+  const isLoading = streamingConversationIds.has(activeConversationId);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
@@ -1065,7 +1067,7 @@ function App() {
         });
         if (isActiveConv) {
           setError(chunk.error || 'An error occurred');
-          setIsLoading(false);
+          // isLoading derived from streamingConversationIds
           streamingContentRef.current = '';
           setStreamingContent('');
         }
@@ -1094,7 +1096,7 @@ function App() {
             setActiveTools([]);
             activeToolsMapRef.current.delete(chunkConvId);
           }, 2000);
-          setIsLoading(false);
+          // isLoading derived from streamingConversationIds
         } else {
           // Background conversation — append message to cached messages and save to disk
           const cachedMessages = messagesMapRef.current.get(chunkConvId) || [];
@@ -1485,7 +1487,7 @@ function App() {
     setPendingImages([]);
     setPendingFiles([]);
     setError(null);
-    setIsLoading(true);
+    // isLoading derived from streamingConversationIds
     streamingContentRef.current = '';
     setStreamingContent('');
     setActiveTools([]); // Clear previous tool executions
@@ -1522,7 +1524,7 @@ function App() {
 
     // Use streaming
     window.api.chatStream(messagesToSend, { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
-  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode, activeConversationId, activeTaskId, activeTaskStatus, bumpWorkspaceRefresh]);
+  }, [input, streamingConversationIds, messages, pendingImages, pendingFiles, voiceMode, activeConversationId, activeTaskId, activeTaskStatus, bumpWorkspaceRefresh]);
 
   // Auto-send voice transcripts: when VoiceInput triggers onAutoSend,
   // set the input and flag, then this effect fires handleSubmit on the next render.
@@ -1531,7 +1533,7 @@ function App() {
       voiceAutoSendPendingRef.current = false;
       handleSubmit();
     }
-  }, [input, isLoading, handleSubmit]);
+  }, [input, streamingConversationIds, activeConversationId, handleSubmit]);
 
   const handleNewChat = useCallback(async () => {
     // Create a new conversation without confirmation prompt
@@ -1605,12 +1607,12 @@ function App() {
           streamingContentRef.current = streamingContentMapRef.current.get(id) || '';
           setStreamingContent(streamingContentRef.current);
           setActiveTools(activeToolsMapRef.current.get(id) || []);
-          setIsLoading(true);
+          // isLoading derived from streamingConversationIds
         } else {
           streamingContentRef.current = '';
           setStreamingContent('');
           setActiveTools([]);
-          setIsLoading(false);
+          // isLoading derived from streamingConversationIds
         }
       }
     } catch (err) {
@@ -1698,7 +1700,7 @@ function App() {
         streamingContentRef.current = '';
         setStreamingContent('');
         setActiveTools([]);
-        setIsLoading(false);
+        // isLoading derived from streamingConversationIds
       }
     } catch (err) {
       console.error('Failed to select task:', err);
@@ -1732,7 +1734,7 @@ function App() {
           streamingContentRef.current = '';
           setStreamingContent('');
           setActiveTools([]);
-          setIsLoading(false);
+          // isLoading derived from streamingConversationIds
         }
       } catch (err) {
         console.error('Failed to switch to project conversation:', err);
@@ -1837,7 +1839,7 @@ function App() {
         streamingContentRef.current = '';
         setStreamingContent('');
         setActiveTools([]);
-        setIsLoading(false);
+        // isLoading derived from streamingConversationIds
       }
     } catch (err) {
       console.error('Failed to open project chat:', err);
@@ -1860,7 +1862,7 @@ function App() {
         streamingContentRef.current = '';
         setStreamingContent('');
         setActiveTools([]);
-        setIsLoading(false);
+        // isLoading derived from streamingConversationIds
       }
     } catch (err) {
       console.error('Failed to select project task:', err);
@@ -1891,7 +1893,7 @@ function App() {
           streamingContentRef.current = '';
           setStreamingContent('');
           setActiveTools([]);
-          setIsLoading(false);
+          // isLoading derived from streamingConversationIds
           bumpWorkspaceRefresh();
         }
       }
@@ -2421,11 +2423,16 @@ function App() {
                 };
                 setMessages([tutorialMessage]);
                 setError(null);
-                setIsLoading(true);
                 streamingContentRef.current = '';
                 setStreamingContent('');
                 setActiveTools([]);
                 isNearBottomRef.current = true;
+                // Register this conversation as streaming
+                if (activeConversationId) {
+                  streamingConversationsRef.current.add(activeConversationId);
+                  streamingContentMapRef.current.set(activeConversationId, '');
+                  setStreamingConversationIds(prev => new Set(prev).add(activeConversationId));
+                }
                 window.api.chatStream([tutorialMessage], { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
               }}
             >
@@ -2537,7 +2544,7 @@ function App() {
               rows={1}
             />
             {isLoading ? (
-              <button className="stop-button" onClick={() => window.api.abortStream()}>
+              <button className="stop-button" onClick={() => window.api.abortStream(activeConversationId || undefined)}>
                 <span className="stop-spinner"></span>
                 <span className="stop-label">Stop</span>
               </button>

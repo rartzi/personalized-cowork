@@ -210,7 +210,9 @@ function getToolDiscovery(): ToolDiscoveryService {
   return toolDiscovery;
 }
 
-// Abort controller for stopping generation mid-stream
+// Abort controllers per conversation — allows concurrent streams and per-conversation abort
+const abortControllers = new Map<string, AbortController>();
+// Fallback for streams without a conversationId
 let currentAbortController: AbortController | null = null;
 
 /**
@@ -2068,10 +2070,17 @@ function setupIpcHandlers() {
 
   // Handle streaming chat messages with tool support
   ipcMain.on('chat-stream', async (event, messages: ChatMessage[], options?: { voiceMode?: boolean; conversationId?: string }) => {
-    // Create a new AbortController for this stream session
-    currentAbortController = new AbortController();
-    const { signal } = currentAbortController;
     const convId = options?.conversationId;
+    // Create a new AbortController for this stream session
+    const abortController = new AbortController();
+    const { signal } = abortController;
+    if (convId) {
+      // Abort any existing stream for this conversation before starting a new one
+      const existing = abortControllers.get(convId);
+      if (existing) existing.abort();
+      abortControllers.set(convId, abortController);
+    }
+    currentAbortController = abortController;
 
     await chatStreamWithTools(
       messages,
@@ -2084,7 +2093,8 @@ function setupIpcHandlers() {
       (result) => event.sender.send('chat-stream-chunk', { type: 'tool_result', tool_result: result, conversationId: convId }),
       (error) => event.sender.send('chat-stream-chunk', { type: 'error', error, conversationId: convId }),
       () => {
-        currentAbortController = null;
+        if (convId) abortControllers.delete(convId);
+        if (currentAbortController === abortController) currentAbortController = null;
         event.sender.send('chat-stream-chunk', { type: 'done', conversationId: convId });
       },
       signal,
@@ -2092,10 +2102,14 @@ function setupIpcHandlers() {
     );
   });
 
-  // Abort current streaming generation
-  ipcMain.on('chat-stream-abort', () => {
-    if (currentAbortController) {
-      console.log('Aborting current stream...');
+  // Abort streaming generation — supports per-conversation abort
+  ipcMain.on('chat-stream-abort', (_event, conversationId?: string) => {
+    if (conversationId && abortControllers.has(conversationId)) {
+      console.log(`Aborting stream for conversation ${conversationId}...`);
+      abortControllers.get(conversationId)!.abort();
+      abortControllers.delete(conversationId);
+    } else if (currentAbortController) {
+      console.log('Aborting current stream (fallback)...');
       currentAbortController.abort();
       currentAbortController = null;
     }
