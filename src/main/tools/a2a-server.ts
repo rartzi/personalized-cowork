@@ -152,9 +152,9 @@ export class A2AServer {
     };
   }
 
-  /** Start the HTTP server, retrying on EADDRINUSE */
+  /** Start the HTTP server, killing stale processes on EADDRINUSE */
   async start(): Promise<number> {
-    const maxRetries = 20;
+    const maxRetries = 5;
     let port = this.config.port;
 
     for (let attempt = 0; attempt < maxRetries; attempt++) {
@@ -163,7 +163,17 @@ export class A2AServer {
         return this.actualPort;
       } catch (err: any) {
         if (err.code === 'EADDRINUSE') {
-          console.log(`[A2A Server] Port ${port} in use, trying ${port + 1}...`);
+          // On first attempt for this port, try to kill the stale process
+          if (attempt === 0) {
+            console.log(`[A2A Server] Port ${port} in use — attempting to kill stale process...`);
+            const killed = await this.killProcessOnPort(port);
+            if (killed) {
+              // Wait for OS to release the port
+              await new Promise(r => setTimeout(r, 500));
+              continue; // retry same port
+            }
+          }
+          console.log(`[A2A Server] Port ${port} still in use, trying ${port + 1}...`);
           port++;
           continue;
         }
@@ -171,6 +181,47 @@ export class A2AServer {
       }
     }
     throw new Error(`[A2A Server] No available port found in range ${this.config.port}-${this.config.port + maxRetries}`);
+  }
+
+  /**
+   * Kill the process occupying a given port.
+   * Uses `lsof` on macOS/Linux to find the PID, then sends SIGKILL.
+   * Returns true if a process was found and killed, false otherwise.
+   */
+  private async killProcessOnPort(port: number): Promise<boolean> {
+    try {
+      const { exec } = require('child_process');
+      const { promisify } = require('util');
+      const execAsync = promisify(exec);
+
+      // Find PIDs listening on the port (works on macOS and Linux)
+      const { stdout } = await execAsync(
+        `lsof -ti tcp:${port} -sTCP:LISTEN`,
+        { shell: '/bin/sh' }
+      ).catch(() => ({ stdout: '' }));
+
+      const pids = stdout.trim().split('\n').filter((p: string) => p.length > 0);
+      if (pids.length === 0) {
+        console.log(`[A2A Server] No process found on port ${port}`);
+        return false;
+      }
+
+      for (const pid of pids) {
+        try {
+          process.kill(parseInt(pid, 10), 'SIGKILL');
+          console.log(`[A2A Server] Killed stale process ${pid} on port ${port}`);
+        } catch (killErr: any) {
+          // ESRCH = process already gone — that's fine
+          if (killErr.code !== 'ESRCH') {
+            console.warn(`[A2A Server] Failed to kill PID ${pid}:`, killErr.message);
+          }
+        }
+      }
+      return true;
+    } catch (err) {
+      console.warn('[A2A Server] killProcessOnPort failed:', err);
+      return false;
+    }
   }
 
   /** Try to listen on a specific port. Rejects with EADDRINUSE if taken. */
