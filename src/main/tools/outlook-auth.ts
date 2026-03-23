@@ -2,10 +2,9 @@ import * as msal from '@azure/msal-node';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow } from 'electron';
 
-// Use 'common' to allow any Azure AD tenant (or personal MS account).
-// Azure AD will route to the correct tenant based on the user's credentials.
+// AstraZeneca tenant authority
 const AUTHORITY_HOST = 'https://login.microsoftonline.com/af8e89a3-d9ac-422f-ad06-cc4eb4214314';
 const PUBLIC_CLIENT_ID = '1a7b1c48-8d45-4a42-8c1a-88eafe365742';
 
@@ -21,21 +20,19 @@ const SCOPES = [
 ];
 
 // Redirect URI for Electron native app
-const REDIRECT_URI = `https://login.microsoftonline.com/common/oauth2/nativeapp`;
+const REDIRECT_URI = 'https://login.microsoftonline.com/common/oauth2/nativeapp';
 
 import { AZ_AVATAR_DIR } from '../config';
 
 const TOKEN_CACHE_PATH = path.join(AZ_AVATAR_DIR, 'outlook-token-cache.json');
 
 /**
- * Outlook Authentication using MSAL with interactive login.
- * 
+ * Outlook & SharePoint Authentication using MSAL with interactive login.
+ *
  * Uses OAuth2 Authorization Code flow with PKCE via a popup BrowserWindow.
- * This provides a true SSO experience:
  * 1. On first use, opens a Microsoft login popup
  * 2. User signs in (or is auto-signed in via SSO)
  * 3. Token is cached and refreshed silently from then on
- * 4. No more device codes or manual intervention during agentic loops
  */
 export class OutlookAuth {
   private pca: msal.PublicClientApplication;
@@ -56,7 +53,7 @@ export class OutlookAuth {
               if (fs.existsSync(TOKEN_CACHE_PATH)) {
                 ctx.tokenCache.deserialize(fs.readFileSync(TOKEN_CACHE_PATH, 'utf-8'));
               }
-            } catch (e) { /* ignore */ }
+            } catch { /* ignore */ }
           },
           afterCacheAccess: async (ctx: msal.TokenCacheContext) => {
             if (ctx.cacheHasChanged) {
@@ -71,20 +68,14 @@ export class OutlookAuth {
     this.pca = new msal.PublicClientApplication(config);
   }
 
-  /**
-   * Set the main window reference (needed for positioning the auth popup)
-   */
+  /** Set the main window reference (for positioning the auth popup). */
   setMainWindow(window: BrowserWindow) {
     this.mainWindow = window;
   }
 
   /**
-   * Get an access token, using silent auth first, then interactive popup.
-   * 
-   * This is the main entry point. It:
-   * 1. Tries to get a cached/refreshed token silently
-   * 2. If that fails, opens an interactive login popup
-   * 3. Deduplicates concurrent auth requests (only one popup at a time)
+   * Get an access token — silent first, then interactive popup.
+   * Deduplicates concurrent auth requests (only one popup at a time).
    */
   async getToken(): Promise<string> {
     // Try silent first (cached/refresh token)
@@ -100,7 +91,7 @@ export class OutlookAuth {
           console.log('[OutlookAuth] Token acquired silently');
           return result.accessToken;
         }
-      } catch (e) {
+      } catch {
         console.log('[OutlookAuth] Silent token acquisition failed, will try interactive');
       }
     }
@@ -117,23 +108,12 @@ export class OutlookAuth {
     return this.authInProgress;
   }
 
-  /**
-   * Open a popup BrowserWindow for Microsoft SSO login.
-   * 
-   * Uses Authorization Code flow with PKCE:
-   * - Opens Microsoft login page in a child window
-   * - Captures the auth code from the redirect
-   * - Exchanges it for tokens via MSAL
-   * - Closes the popup automatically
-   */
+  /** Open a popup BrowserWindow for Microsoft SSO login (PKCE flow). */
   private async acquireTokenInteractive(): Promise<string> {
     console.log('[OutlookAuth] Starting interactive authentication...');
 
-    // Generate PKCE verifier and challenge
     const verifier = this.generateCodeVerifier();
     const challenge = this.generateCodeChallenge(verifier);
-
-    // Build the auth URL
     const authUrl = await this.buildAuthUrl(challenge);
 
     // Open login popup and capture the auth code
@@ -159,35 +139,34 @@ export class OutlookAuth {
     throw new Error('Interactive authentication failed — no access token received');
   }
 
-  /**
-   * Build the Microsoft OAuth2 authorization URL with PKCE.
-   */
   private async buildAuthUrl(codeChallenge: string): Promise<string> {
-    const authCodeUrlParams: msal.AuthorizationUrlRequest = {
+    return await this.pca.getAuthCodeUrl({
       scopes: SCOPES,
       redirectUri: REDIRECT_URI,
       codeChallenge,
       codeChallengeMethod: 'S256',
-    };
-
-    return await this.pca.getAuthCodeUrl(authCodeUrlParams);
+    });
   }
 
   /**
-   * Open a BrowserWindow popup for the Microsoft login page.
-   * Returns the authorization code captured from the redirect.
+   * Open a BrowserWindow popup for Microsoft login.
+   * Returns the authorization code from the redirect.
+   *
+   * IMPORTANT: Do NOT set `parent` on macOS — it causes the main window
+   * to go black when the popup closes (Electron rendering bug).
+   * Instead we position the popup near the main window manually.
    */
   private openAuthPopup(authUrl: string): Promise<string> {
     return new Promise((resolve, reject) => {
-      // Calculate popup position (center on main window or screen)
-      const parentBounds = this.mainWindow?.getBounds();
+      // Position popup centered on main window
+      const mainBounds = this.mainWindow?.getBounds();
       const popupWidth = 500;
       const popupHeight = 700;
-      const x = parentBounds
-        ? Math.round(parentBounds.x + (parentBounds.width - popupWidth) / 2)
+      const x = mainBounds
+        ? Math.round(mainBounds.x + (mainBounds.width - popupWidth) / 2)
         : undefined;
-      const y = parentBounds
-        ? Math.round(parentBounds.y + (parentBounds.height - popupHeight) / 2)
+      const y = mainBounds
+        ? Math.round(mainBounds.y + (mainBounds.height - popupHeight) / 2)
         : undefined;
 
       const authWindow = new BrowserWindow({
@@ -195,12 +174,13 @@ export class OutlookAuth {
         height: popupHeight,
         x,
         y,
-        parent: this.mainWindow || undefined,
+        // Do NOT set parent — causes black screen on macOS when popup closes
         modal: false,
         show: false,
         closable: true,
         minimizable: false,
         maximizable: false,
+        alwaysOnTop: true,
         webPreferences: {
           nodeIntegration: false,
           contextIsolation: true,
@@ -210,24 +190,48 @@ export class OutlookAuth {
         autoHideMenuBar: true,
       });
 
-      // Show once ready to avoid white flash
+      let settled = false;
+
+      /** Safely resolve/reject exactly once, then restore main window focus. */
+      const finish = (error?: Error, code?: string) => {
+        if (settled) return;
+        settled = true;
+
+        // Remove listeners to prevent double-fire
+        authWindow.removeAllListeners('closed');
+
+        // Close popup if still open
+        if (!authWindow.isDestroyed()) {
+          authWindow.close();
+        }
+
+        // Always restore main window focus to prevent black screen
+        this.restoreMainWindow();
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve(code!);
+        }
+      };
+
+      // Show once ready
       authWindow.once('ready-to-show', () => {
         authWindow.show();
       });
 
-      // Handle user closing the window
+      // User closed the window manually
       authWindow.on('closed', () => {
-        reject(new Error('Authentication cancelled — login window was closed'));
+        finish(new Error('Authentication cancelled — login window was closed'));
       });
 
-      // Watch for the redirect that carries the auth code
+      // Watch for redirects carrying the auth code
       authWindow.webContents.on('will-redirect', (_event, url) => {
-        this.handleRedirect(url, authWindow, resolve, reject);
+        this.handleRedirect(url, finish);
       });
 
-      // Also watch navigation events (some flows use navigation instead of redirect)
       authWindow.webContents.on('will-navigate', (_event, url) => {
-        this.handleRedirect(url, authWindow, resolve, reject);
+        this.handleRedirect(url, finish);
       });
 
       // Load the auth URL
@@ -240,25 +244,20 @@ export class OutlookAuth {
    */
   private handleRedirect(
     url: string,
-    authWindow: BrowserWindow,
-    resolve: (code: string) => void,
-    reject: (error: Error) => void,
+    finish: (error?: Error, code?: string) => void,
   ) {
     try {
       const parsedUrl = new URL(url);
 
-      // Check if this is our redirect URI
       if (!url.startsWith(REDIRECT_URI)) {
-        return; // Not our redirect, ignore
+        return; // Not our redirect
       }
 
-      // Check for errors
+      // Check for errors from the auth server
       const error = parsedUrl.searchParams.get('error');
       if (error) {
-        const errorDescription = parsedUrl.searchParams.get('error_description') || error;
-        authWindow.removeAllListeners('closed');
-        authWindow.close();
-        reject(new Error(`Authentication error: ${errorDescription}`));
+        const desc = parsedUrl.searchParams.get('error_description') || error;
+        finish(new Error(`Authentication error: ${desc}`));
         return;
       }
 
@@ -266,33 +265,48 @@ export class OutlookAuth {
       const code = parsedUrl.searchParams.get('code');
       if (code) {
         console.log('[OutlookAuth] Authorization code captured');
-        authWindow.removeAllListeners('closed');
-        authWindow.close();
-        resolve(code);
-        return;
+        finish(undefined, code);
       }
-    } catch (e) {
-      // URL parsing error — not our redirect
+    } catch {
+      // URL parsing error — not our redirect, ignore
     }
   }
 
   /**
-   * Generate a PKCE code verifier (random string, 43-128 chars).
+   * Restore the main window after the auth popup closes.
+   * Prevents black screen on macOS by ensuring the window is shown and focused.
    */
+  private restoreMainWindow() {
+    try {
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        // On macOS, the main window can lose rendering after a child popup closes.
+        // Force it to show, focus, and invalidate the shadow to trigger a repaint.
+        if (this.mainWindow.isMinimized()) {
+          this.mainWindow.restore();
+        }
+        this.mainWindow.show();
+        this.mainWindow.focus();
+
+        // Force a repaint by toggling shadow (macOS-specific fix)
+        if (process.platform === 'darwin') {
+          this.mainWindow.setHasShadow(false);
+          this.mainWindow.setHasShadow(true);
+        }
+      }
+    } catch (e) {
+      console.error('[OutlookAuth] Error restoring main window:', e);
+    }
+  }
+
   private generateCodeVerifier(): string {
     return crypto.randomBytes(32).toString('base64url');
   }
 
-  /**
-   * Generate a PKCE code challenge from a verifier (S256 method).
-   */
   private generateCodeChallenge(verifier: string): string {
     return crypto.createHash('sha256').update(verifier).digest('base64url');
   }
 
-  /**
-   * Sign out: clear cached tokens and account.
-   */
+  /** Sign out: clear cached tokens and account. */
   async signOut(): Promise<void> {
     try {
       if (fs.existsSync(TOKEN_CACHE_PATH)) {
@@ -305,17 +319,13 @@ export class OutlookAuth {
     }
   }
 
-  /**
-   * Check if user is currently authenticated (has cached account).
-   */
+  /** Check if user is currently authenticated (has cached account). */
   async isAuthenticated(): Promise<boolean> {
     const accounts = await this.pca.getTokenCache().getAllAccounts();
     return accounts.length > 0;
   }
 
-  /**
-   * Get the current user's display info.
-   */
+  /** Get the current user's display info. */
   async getAccountInfo(): Promise<{ username: string; name?: string } | null> {
     const accounts = await this.pca.getTokenCache().getAllAccounts();
     if (accounts.length > 0) {
