@@ -1096,7 +1096,7 @@ You have access to a skills system. No skills are currently installed. When a us
 </skill_creation_instructions>`;
 
     const voiceBlock = voiceEnabled
-      ? `\n<voice_mode>\nVoice mode is ON. Your response will be read aloud via text-to-speech. Keep responses concise and conversational (2-4 sentences for simple questions). Avoid excessive markdown, code blocks, or long lists — they sound unnatural when spoken. For complex responses, give a brief spoken summary and mention the user can read details on screen.\n</voice_mode>\n`
+      ? `\n<voice_mode>\nVoice mode is ON. Your response will be read aloud via text-to-speech.\nCRITICAL RULES FOR VOICE:\n- Your written response is ALSO spoken aloud. Do NOT write long responses — the user hears every word.\n- For simple questions: 1-2 sentences max.\n- After using tools or completing tasks: say a SHORT summary of what was done (e.g. "Done, I created the file and committed it"). Do NOT repeat details, code, or lists — the user can already see them on screen.\n- NEVER read out file contents, code blocks, long lists, or technical details. Just summarise the outcome.\n- Be conversational and natural, as if talking to a colleague.\n- If there are important details, say "you can see the details on screen".\n</voice_mode>\n`
       : '';
 
 
