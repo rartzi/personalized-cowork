@@ -165,6 +165,17 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
+  // Silently set the kernel's working directory to the notebook's folder
+  const setCwd = useCallback(async (kernelId: string) => {
+    if (!filePath) return;
+    const dir = filePath.substring(0, filePath.lastIndexOf('/'));
+    if (!dir) return;
+    const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const code = `import os; os.chdir('${escaped}')`;
+    console.log(`[Notebook] Setting kernel cwd to: ${dir}`);
+    await api.jupyterExecute(kernelId, code, '__cwd__');
+  }, [filePath]);
+
   // Start kernel by spec name (uses ref to avoid stale closure)
   const startKernel = useCallback(async (specName: string) => {
     setStatusMsg(`Starting kernel: ${specName}...`);
@@ -176,11 +187,12 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     if (result.success) {
       setActiveKernel(result.kernel);
       setKernelBusy(false);
+      await setCwd(result.kernel.id);
       setStatusMsg(`Kernel ready: ${specName}`);
     } else {
       setStatusMsg(`Failed to start kernel: ${result.error || 'unknown error'}`);
     }
-  }, []);
+  }, [setCwd]);
 
   // Server & Kernel Management
   const startServer = useCallback(async () => {
@@ -234,8 +246,11 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     await api.jupyterRestartKernel(activeKernelRef.current.id);
     execCountRef.current = 0;
     setKernelBusy(false);
+    // Brief pause so kernel is ready to accept execute requests
+    await new Promise(r => setTimeout(r, 500));
+    await setCwd(activeKernelRef.current.id);
     setStatusMsg('Kernel restarted.');
-  }, []);
+  }, [setCwd]);
 
   const interruptKernel = useCallback(async () => {
     if (!activeKernelRef.current) return;
