@@ -497,6 +497,44 @@ export function addExistingTaskToProject(projectId: string, taskId: string): boo
   return true;
 }
 
+/** Detach a task from its project and make it standalone */
+export function detachTaskFromProject(taskId: string): boolean {
+  const task = getTask(taskId);
+  if (!task || !task.projectId) return false;
+
+  const oldProjectId = task.projectId;
+
+  // Move file from project dir to standalone tasks dir
+  const oldPath = taskFilePath(taskId, oldProjectId);
+  const newPath = taskFilePath(taskId, undefined);
+  ensureDir(path.dirname(newPath));
+  if (fs.existsSync(oldPath)) {
+    fs.renameSync(oldPath, newPath);
+  }
+
+  // Update task frontmatter
+  task.projectId = undefined;
+  task.updatedAt = new Date().toISOString();
+  const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
+  fs.writeFileSync(newPath, md, 'utf-8');
+
+  // Update tasks index
+  const index = loadTasksIndex();
+  const idx = index.tasks.findIndex(t => t.id === taskId);
+  if (idx >= 0) {
+    index.tasks[idx].projectId = undefined;
+    index.tasks[idx].updatedAt = task.updatedAt;
+    saveTasksIndex(index);
+  }
+
+  // Remove from project's taskIds
+  removeTaskFromProject(oldProjectId, taskId);
+
+  return true;
+}
+
+
+
 // ---------------------------------------------------------------------------
 // Conversion helpers
 // ---------------------------------------------------------------------------

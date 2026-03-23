@@ -758,3 +758,48 @@
   background-color: rgba(255, 255, 255, 0.15);
   transform: scale(1.2);
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   DRAG & DROP (move tasks between projects/standalone)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Drag handle — visible on hover */
+.workspace-drag-handle {
+  font-size: 12px;
+  color: var(--text-secondary);
+  opacity: 0;
+  cursor: grab;
+  flex-shrink: 0;
+  padding: 0 2px;
+  transition: opacity 0.15s;
+  user-select: none;
+}
+
+.workspace-item.task:hover .workspace-drag-handle {
+  opacity: 0.5;
+}
+
+.workspace-item.task:hover .workspace-drag-handle:hover {
+  opacity: 1;
+}
+
+/* Dragging state (on the dragged element) */
+.workspace-item.task.dragging {
+  opacity: 0.35;
+}
+
+/* Drop target highlight — project groups */
+.workspace-project-group.drop-target {
+  background-color: rgba(131, 0, 81, 0.12);
+  border-radius: 6px;
+  outline: 2px dashed var(--az-magenta);
+  outline-offset: -2px;
+}
+
+/* Drop target highlight — Tasks section (for detaching) */
+.workspace-section.drop-target {
+  background-color: rgba(131, 0, 81, 0.08);
+  border-radius: 6px;
+  outline: 2px dashed var(--az-magenta);
+  outline-offset: -2px;
+}

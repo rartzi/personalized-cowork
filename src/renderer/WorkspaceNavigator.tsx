@@ -1,6 +1,7 @@
 /**
  * WorkspaceNavigator — sidebar component showing Projects, Tasks, and Chats
- * in a tree structure. Supports status changes and archiving completed items.
+ * in a tree structure. Supports drag-and-drop to move tasks between projects
+ * and standalone, status changes, and archiving completed items.
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
@@ -26,6 +27,9 @@ interface ContextMenuState {
   y: number;
   item: { type: 'task'; meta: TaskMeta } | { type: 'project'; meta: ProjectMeta };
 }
+
+/** Drag-and-drop MIME type for task moves */
+const DRAG_TYPE = 'application/x-workspace-task';
 
 interface Props {
   activeConversationId: string;
@@ -206,6 +210,7 @@ export default function WorkspaceNavigator({
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState<CreatingMode>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
   // Load tasks and projects
   const loadWorkspace = useCallback(async () => {
@@ -267,11 +272,90 @@ export default function WorkspaceNavigator({
     if (!onTaskStatusChange) return;
     const nextStatus: TaskStatus = task.status === 'done' ? 'todo' : 'done';
     onTaskStatusChange(task.id, nextStatus);
-    // Optimistically update local state
     setTasks(prev => prev.map(t => t.id === task.id ? { ...t, status: nextStatus } : t));
   };
 
-  // Separate items into active and archived
+  // ─── Drag & Drop ────────────────────────────────────────────────────
+
+  /** Start dragging a task */
+  const handleDragStart = (e: React.DragEvent, task: TaskMeta) => {
+    e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({
+      taskId: task.id,
+      sourceProjectId: task.projectId || null,
+    }));
+    e.dataTransfer.effectAllowed = 'move';
+    // Style the dragged element
+    (e.currentTarget as HTMLElement).classList.add('dragging');
+  };
+
+  const handleDragEnd = (e: React.DragEvent) => {
+    (e.currentTarget as HTMLElement).classList.remove('dragging');
+    setDragOverTarget(null);
+  };
+
+  /** Check if a drag event contains a workspace task */
+  const hasTaskDrag = (e: React.DragEvent): boolean =>
+    e.dataTransfer.types.includes(DRAG_TYPE);
+
+  /** Allow drop on valid targets */
+  const handleDragOver = (e: React.DragEvent, targetId: string) => {
+    if (!hasTaskDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    setDragOverTarget(targetId);
+  };
+
+  const handleDragLeave = (e: React.DragEvent, targetId: string) => {
+    // Only clear if we're leaving the target (not entering a child)
+    const related = e.relatedTarget as Node | null;
+    if (related && (e.currentTarget as Node).contains(related)) return;
+    if (dragOverTarget === targetId) setDragOverTarget(null);
+  };
+
+  /** Drop a task onto a project */
+  const handleDropOnProject = async (e: React.DragEvent, projectId: string) => {
+    e.preventDefault();
+    setDragOverTarget(null);
+    const raw = e.dataTransfer.getData(DRAG_TYPE);
+    if (!raw) return;
+    const { taskId, sourceProjectId } = JSON.parse(raw);
+    if (sourceProjectId === projectId) return; // already in this project
+
+    // Optimistic update
+    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, projectId } : t));
+    // Expand the target project to show the moved task
+    setExpandedProjects(prev => new Set([...prev, projectId]));
+
+    const result = await window.api.workspaceMoveTaskToProject(taskId, projectId);
+    if (!result.success) {
+      console.error('Failed to move task to project:', result.error);
+      loadWorkspace(); // revert
+    }
+  };
+
+  /** Drop a task onto the standalone Tasks section (detach from project) */
+  const handleDropOnTasks = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOverTarget(null);
+    const raw = e.dataTransfer.getData(DRAG_TYPE);
+    if (!raw) return;
+    const { taskId, sourceProjectId } = JSON.parse(raw);
+    if (!sourceProjectId) return; // already standalone
+
+    // Optimistic update
+    setTasks(prev => prev.map(t =>
+      t.id === taskId ? { ...t, projectId: undefined } : t
+    ));
+
+    const result = await window.api.workspaceDetachTaskFromProject(taskId);
+    if (!result.success) {
+      console.error('Failed to detach task from project:', result.error);
+      loadWorkspace(); // revert
+    }
+  };
+
+  // ─── Data partitioning ──────────────────────────────────────────────
+
   const activeProjects = projects.filter(p => p.status !== 'archived' && p.status !== 'completed');
   const archivedProjects = projects.filter(p => p.status === 'archived' || p.status === 'completed');
 
@@ -284,7 +368,6 @@ export default function WorkspaceNavigator({
 
   const standaloneTasks = tasks.filter(t => !t.projectId && t.status !== 'done');
   const doneTasks = tasks.filter(t => !t.projectId && t.status === 'done');
-
   const hasArchived = archivedProjects.length > 0 || doneTasks.length > 0;
 
   // Conversations that are NOT tied to tasks/projects
@@ -294,58 +377,70 @@ export default function WorkspaceNavigator({
     c => !taskConvIds.has(c.id) && !projectConvIds.has(c.id)
   );
 
-  // Render a project group (reused for active and archived)
-  const renderProject = (project: ProjectMeta) => (
-    <div key={project.id} className="workspace-project-group">
-      <div
-        className={`workspace-item project${
-          activeConversationId === project.conversationId ? ' active' : ''
-        }`}
-        onClick={() => onSelectProject(project)}
-        onContextMenu={(e) => handleContextMenu(e, { type: 'project', meta: project })}
-      >
-        <span className="workspace-item-icon">{STATUS_ICONS[project.status]}</span>
-        <span className="workspace-item-title">{project.title}</span>
-        <button
-          className="workspace-expand-btn"
-          onClick={(e) => { e.stopPropagation(); toggleProject(project.id); }}
-          title={expandedProjects.has(project.id) ? 'Collapse' : 'Expand'}
-        >
-          {expandedProjects.has(project.id) ? '▾' : '▸'}
-        </button>
-      </div>
-      {expandedProjects.has(project.id) && (
-        <div className="workspace-project-tasks">
-          {(tasksByProject.get(project.id) || []).map(task => renderTask(task, true))}
-          {creating && typeof creating === 'object' && creating.projectId === project.id ? (
-            <InlineNameInput
-              placeholder="Task name…"
-              onSubmit={(name) => handleCreateTask(name, project.id)}
-              onCancel={() => setCreating(null)}
-            />
-          ) : (
-            <button
-              className="workspace-add-task-btn"
-              onClick={() => {
-                setCreating({ type: 'project-task', projectId: project.id });
-                setExpandedProjects(prev => new Set([...prev, project.id]));
-              }}
-            >
-              + Add task
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  // ─── Render helpers ─────────────────────────────────────────────────
 
-  // Render a task item (reused for standalone and project tasks)
+  const renderProject = (project: ProjectMeta) => {
+    const isDropTarget = dragOverTarget === `project:${project.id}`;
+    return (
+      <div
+        key={project.id}
+        className={`workspace-project-group${isDropTarget ? ' drop-target' : ''}`}
+        onDragOver={(e) => handleDragOver(e, `project:${project.id}`)}
+        onDragLeave={(e) => handleDragLeave(e, `project:${project.id}`)}
+        onDrop={(e) => handleDropOnProject(e, project.id)}
+      >
+        <div
+          className={`workspace-item project${
+            activeConversationId === project.conversationId ? ' active' : ''
+          }`}
+          onClick={() => onSelectProject(project)}
+          onContextMenu={(e) => handleContextMenu(e, { type: 'project', meta: project })}
+        >
+          <span className="workspace-item-icon">{STATUS_ICONS[project.status]}</span>
+          <span className="workspace-item-title">{project.title}</span>
+          <button
+            className="workspace-expand-btn"
+            onClick={(e) => { e.stopPropagation(); toggleProject(project.id); }}
+            title={expandedProjects.has(project.id) ? 'Collapse' : 'Expand'}
+          >
+            {expandedProjects.has(project.id) ? '▾' : '▸'}
+          </button>
+        </div>
+        {expandedProjects.has(project.id) && (
+          <div className="workspace-project-tasks">
+            {(tasksByProject.get(project.id) || []).map(task => renderTask(task, true))}
+            {creating && typeof creating === 'object' && creating.projectId === project.id ? (
+              <InlineNameInput
+                placeholder="Task name…"
+                onSubmit={(name) => handleCreateTask(name, project.id)}
+                onCancel={() => setCreating(null)}
+              />
+            ) : (
+              <button
+                className="workspace-add-task-btn"
+                onClick={() => {
+                  setCreating({ type: 'project-task', projectId: project.id });
+                  setExpandedProjects(prev => new Set([...prev, project.id]));
+                }}
+              >
+                + Add task
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderTask = (task: TaskMeta, nested = false) => (
     <div
       key={task.id}
       className={`workspace-item task${nested ? ' nested' : ''}${
         activeConversationId === task.conversationId ? ' active' : ''
       }${task.status === 'done' ? ' done' : ''}`}
+      draggable
+      onDragStart={(e) => handleDragStart(e, task)}
+      onDragEnd={handleDragEnd}
       onClick={() => onSelectTask(task)}
       onContextMenu={(e) => handleContextMenu(e, { type: 'task', meta: task })}
     >
@@ -357,8 +452,13 @@ export default function WorkspaceNavigator({
         {STATUS_ICONS[task.status]}
       </span>
       <span className="workspace-item-title">{task.title}</span>
+      <span className="workspace-drag-handle" title="Drag to move">⠿</span>
     </div>
   );
+
+  // ─── Main render ────────────────────────────────────────────────────
+
+  const isTasksSectionDropTarget = dragOverTarget === 'tasks-section';
 
   return (
     <div className="workspace-navigator" style={style}>
@@ -413,8 +513,13 @@ export default function WorkspaceNavigator({
           )}
         </div>
 
-        {/* --- Standalone Tasks --- */}
-        <div className="workspace-section">
+        {/* --- Standalone Tasks (drop target to detach from project) --- */}
+        <div
+          className={`workspace-section${isTasksSectionDropTarget ? ' drop-target' : ''}`}
+          onDragOver={(e) => handleDragOver(e, 'tasks-section')}
+          onDragLeave={(e) => handleDragLeave(e, 'tasks-section')}
+          onDrop={handleDropOnTasks}
+        >
           <div className="workspace-section-header" onClick={() => toggleSection('tasks')}>
             <span className="workspace-chevron">
               {expandedSections.has('tasks') ? '▾' : '▸'}
