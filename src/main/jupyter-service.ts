@@ -2,7 +2,7 @@
  * JupyterService — manages a local Jupyter server and communicates with kernels.
  *
  * Lifecycle:
- *   ensureServer()  → spawns `jupyter server` if not already running
+ *   ensureServer()  → discovers Python envs, registers kernelspecs, spawns server
  *   stopServer()    → shuts it down
  *
  * Kernel operations (all proxy to the Jupyter REST API):
@@ -20,10 +20,16 @@
  *   putContents(path, content) → save notebook file
  */
 
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, spawn, execFile } from 'child_process';
 import { EventEmitter } from 'events';
+import { promisify } from 'util';
+import { existsSync, readdirSync } from 'fs';
+import { join, basename } from 'path';
+import { homedir } from 'os';
 import WebSocket from 'ws';
 import { v4 as uuidv4 } from 'uuid';
+
+const execFileAsync = promisify(execFile);
 
 // ---------------------------------------------------------------------------
 // Types
@@ -53,6 +59,13 @@ export interface ExecutionCallbacks {
   onError: (error: string) => void;
 }
 
+interface DiscoveredEnv {
+  pythonPath: string;
+  version: string;
+  name: string;       // kernelspec name, e.g. "python3.11"
+  displayName: string; // e.g. "Python 3.11 (Framework)"
+}
+
 // ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
@@ -64,11 +77,159 @@ export class JupyterService extends EventEmitter {
   private wsConnections = new Map<string, WebSocket>();
   private starting = false;
   private jupyterPath = '/opt/homebrew/bin/jupyter';
-  private port = 0; // Will be assigned dynamically
+  private port = 0;
+  private envsDiscovered = false;
 
   /** Returns true if the server is running and reachable. */
   get isRunning(): boolean {
     return !!this.serverProcess && !!this.baseUrl;
+  }
+
+  // -------------------------------------------------------------------------
+  // Python environment discovery
+  // -------------------------------------------------------------------------
+
+  /**
+   * Discover Python interpreters on the system that have ipykernel installed.
+   * Scans: macOS Framework, Homebrew, /usr/local/bin, conda envs, pyenv, venvs.
+   */
+  async discoverPythonEnvironments(): Promise<DiscoveredEnv[]> {
+    const candidates: { path: string; label: string }[] = [];
+
+    // 1. macOS Framework Pythons (e.g. /Library/Frameworks/Python.framework/Versions/X.Y)
+    const frameworkBase = '/Library/Frameworks/Python.framework/Versions';
+    if (existsSync(frameworkBase)) {
+      try {
+        for (const ver of readdirSync(frameworkBase)) {
+          if (ver === 'Current') continue;
+          const bin = join(frameworkBase, ver, 'bin', 'python3');
+          if (existsSync(bin)) {
+            candidates.push({ path: bin, label: `Framework` });
+          }
+        }
+      } catch { /* ignore permission errors */ }
+    }
+
+    // 2. Homebrew Pythons (e.g. /opt/homebrew/bin/python3.14)
+    const brewBin = '/opt/homebrew/bin';
+    if (existsSync(brewBin)) {
+      try {
+        for (const f of readdirSync(brewBin)) {
+          if (/^python3\.\d+$/.test(f)) {
+            candidates.push({ path: join(brewBin, f), label: 'Homebrew' });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    // 3. /usr/local/bin Pythons
+    const localBin = '/usr/local/bin';
+    if (existsSync(localBin)) {
+      try {
+        for (const f of readdirSync(localBin)) {
+          if (/^python3\.\d+$/.test(f)) {
+            candidates.push({ path: join(localBin, f), label: 'Local' });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    // 4. Conda environments
+    const condaDirs = [
+      join(homedir(), 'miniconda3', 'envs'),
+      join(homedir(), 'anaconda3', 'envs'),
+      join(homedir(), 'miniforge3', 'envs'),
+      join(homedir(), '.conda', 'envs'),
+    ];
+    for (const condaEnvs of condaDirs) {
+      if (!existsSync(condaEnvs)) continue;
+      try {
+        for (const env of readdirSync(condaEnvs)) {
+          const bin = join(condaEnvs, env, 'bin', 'python3');
+          if (existsSync(bin)) {
+            candidates.push({ path: bin, label: `conda:${env}` });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    // 5. Pyenv versions
+    const pyenvRoot = join(homedir(), '.pyenv', 'versions');
+    if (existsSync(pyenvRoot)) {
+      try {
+        for (const ver of readdirSync(pyenvRoot)) {
+          const bin = join(pyenvRoot, ver, 'bin', 'python3');
+          if (existsSync(bin)) {
+            candidates.push({ path: bin, label: `pyenv:${ver}` });
+          }
+        }
+      } catch { /* ignore */ }
+    }
+
+    // Deduplicate by resolving real paths
+    const seen = new Set<string>();
+    const unique: typeof candidates = [];
+    for (const c of candidates) {
+      try {
+        const { stdout } = await execFileAsync(c.path, ['-c', 'import sys; print(sys.executable)'], { timeout: 5000 });
+        const realPath = stdout.trim();
+        if (!seen.has(realPath)) {
+          seen.add(realPath);
+          unique.push({ ...c, path: realPath });
+        }
+      } catch {
+        // Skip broken symlinks
+      }
+    }
+
+    // For each candidate, check ipykernel and get version
+    const envs: DiscoveredEnv[] = [];
+    await Promise.all(unique.map(async (c) => {
+      try {
+        const { stdout } = await execFileAsync(c.path, [
+          '-c',
+          'import ipykernel, sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")',
+        ], { timeout: 5000 });
+        const version = stdout.trim();
+        const name = `python${version}`;
+        envs.push({
+          pythonPath: c.path,
+          version,
+          name,
+          displayName: `Python ${version} (${c.label})`,
+        });
+      } catch {
+        // ipykernel not installed — skip
+      }
+    }));
+
+    // Sort by version descending
+    envs.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+    console.log(`[JupyterService] Discovered ${envs.length} Python environments:`,
+      envs.map(e => `${e.displayName} → ${e.pythonPath}`));
+    return envs;
+  }
+
+  /**
+   * Register discovered Python environments as Jupyter kernelspecs.
+   * Uses `python -m ipykernel install --user` for each environment.
+   */
+  async registerKernelSpecs(envs: DiscoveredEnv[]): Promise<void> {
+    const results = await Promise.allSettled(envs.map(async (env) => {
+      try {
+        const { stdout, stderr } = await execFileAsync(env.pythonPath, [
+          '-m', 'ipykernel', 'install', '--user',
+          `--name=${env.name}`,
+          `--display-name=${env.displayName}`,
+        ], { timeout: 15000 });
+        console.log(`[JupyterService] Registered kernel "${env.name}":`, stdout.trim());
+        if (stderr.trim()) console.warn(`[JupyterService] stderr for "${env.name}":`, stderr.trim());
+      } catch (err: any) {
+        console.warn(`[JupyterService] Failed to register "${env.name}":`, err.message);
+      }
+    }));
+    const ok = results.filter(r => r.status === 'fulfilled').length;
+    console.log(`[JupyterService] Registered ${ok}/${envs.length} kernelspecs`);
   }
 
   // -------------------------------------------------------------------------
@@ -79,7 +240,6 @@ export class JupyterService extends EventEmitter {
   async ensureServer(): Promise<string> {
     if (this.isRunning) return this.baseUrl;
     if (this.starting) {
-      // Wait for the ongoing start to finish
       return new Promise((resolve, reject) => {
         const check = setInterval(() => {
           if (this.isRunning) { clearInterval(check); resolve(this.baseUrl); }
@@ -89,8 +249,22 @@ export class JupyterService extends EventEmitter {
     }
 
     this.starting = true;
+
+    // Discover and register Python environments (once per session)
+    if (!this.envsDiscovered) {
+      try {
+        const envs = await this.discoverPythonEnvironments();
+        if (envs.length > 0) {
+          await this.registerKernelSpecs(envs);
+        }
+        this.envsDiscovered = true;
+      } catch (err: any) {
+        console.warn('[JupyterService] Environment discovery failed:', err.message);
+        // Continue anyway — the default python3 kernel should still work
+      }
+    }
+
     this.token = uuidv4().replace(/-/g, '');
-    // Pick a random port in the ephemeral range (49152–65535)
     this.port = 49152 + Math.floor(Math.random() * 16383);
 
     return new Promise((resolve, reject) => {
@@ -122,7 +296,6 @@ export class JupyterService extends EventEmitter {
       let output = '';
       const onData = (chunk: Buffer) => {
         output += chunk.toString();
-        // Jupyter prints a "running at" message when ready
         const ready = output.includes('Jupyter Server') && output.includes('is running at');
         if (ready && !this.baseUrl) {
           this.baseUrl = `http://localhost:${this.port}`;
@@ -149,7 +322,6 @@ export class JupyterService extends EventEmitter {
         this.emit('server-stopped');
       });
 
-      // Timeout after 15 seconds
       setTimeout(() => {
         if (this.starting) {
           this.starting = false;
@@ -163,7 +335,6 @@ export class JupyterService extends EventEmitter {
 
   /** Stop the Jupyter server. */
   async stopServer(): Promise<void> {
-    // Close all WebSocket connections first
     for (const [id, ws] of this.wsConnections) {
       ws.close();
       this.wsConnections.delete(id);
@@ -204,7 +375,7 @@ export class JupyterService extends EventEmitter {
   /** List available kernel specs (runtimes), with retry for server startup race. */
   async listKernelSpecs(): Promise<KernelSpec[]> {
     const maxRetries = 5;
-    const retryDelay = 500; // ms
+    const retryDelay = 500;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         console.log(`[JupyterService] listKernelSpecs attempt ${attempt}/${maxRetries} → ${this.baseUrl}/api/kernelspecs`);
@@ -220,7 +391,7 @@ export class JupyterService extends EventEmitter {
           displayName: ks.spec.display_name,
           language: ks.spec.language,
         }));
-        console.log(`[JupyterService] Found ${specs.length} kernel specs:`, specs.map(s => s.name));
+        console.log(`[JupyterService] Found ${specs.length} kernel specs:`, specs.map(s => `${s.name} (${s.displayName})`));
         return specs;
       } catch (err: any) {
         console.warn(`[JupyterService] listKernelSpecs attempt ${attempt} failed:`, err.message);
@@ -228,7 +399,7 @@ export class JupyterService extends EventEmitter {
         throw err;
       }
     }
-    return []; // Should not reach here
+    return [];
   }
 
   private delay(ms: number): Promise<void> {
@@ -268,7 +439,6 @@ export class JupyterService extends EventEmitter {
 
   /** Stop a running kernel. */
   async stopKernel(kernelId: string): Promise<void> {
-    // Close WebSocket first
     const ws = this.wsConnections.get(kernelId);
     if (ws) { ws.close(); this.wsConnections.delete(kernelId); }
 
@@ -337,7 +507,6 @@ export class JupyterService extends EventEmitter {
     const msgId = uuidv4();
     const session = uuidv4();
 
-    // Jupyter wire protocol: execute_request
     const msg = {
       header: {
         msg_id: msgId,
@@ -361,7 +530,6 @@ export class JupyterService extends EventEmitter {
       channel: 'shell',
     };
 
-    // Listen for responses related to this message
     const handler = (data: WebSocket.Data) => {
       try {
         const reply = JSON.parse(data.toString());
@@ -390,13 +558,11 @@ export class JupyterService extends EventEmitter {
           case 'status':
             callbacks.onStatus(content.execution_state);
             if (content.execution_state === 'idle') {
-              // Execution finished
               ws.removeListener('message', handler);
               callbacks.onDone();
             }
             break;
           case 'execute_reply':
-            // This comes on the shell channel — status tells us when done
             if (content.status === 'error') {
               callbacks.onOutput({
                 type: 'error',
