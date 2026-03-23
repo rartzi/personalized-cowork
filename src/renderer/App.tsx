@@ -2223,7 +2223,7 @@ function App() {
 
   const handleRenameTask = useCallback(async (taskId: string, newTitle: string) => {
     try {
-      await window.api.workspaceUpdateTask(taskId, { title: newTitle });
+      await window.api.workspaceUpdateTask({ id: taskId, title: newTitle });
       bumpWorkspaceRefresh();
     } catch (err) {
       console.error('Failed to rename task:', err);
@@ -2232,7 +2232,7 @@ function App() {
 
   const handleRenameProject = useCallback(async (projectId: string, newTitle: string) => {
     try {
-      await window.api.workspaceUpdateProject(projectId, { title: newTitle });
+      await window.api.workspaceUpdateProject({ id: projectId, title: newTitle });
       bumpWorkspaceRefresh();
     } catch (err) {
       console.error('Failed to rename project:', err);
