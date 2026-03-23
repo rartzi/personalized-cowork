@@ -362,4 +362,11 @@ export class ToolDiscoveryService {
   getSessionId(): string | null {
     return this.mcpSessionId;
   }
+
+  /** Get the last discovered tools from cache (without triggering discovery). */
+  getLastDiscoveredTools(): McpTool[] {
+    return this.cachedTools || [];
+  }
+
+
 }

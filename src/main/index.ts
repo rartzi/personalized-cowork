@@ -846,46 +846,112 @@ function estimateTotalContextChars(messages: any[]): number {
  * This is the "floor" — even an empty conversation uses this much context.
  * Cached to avoid re-reading files on every switch.
  */
-let cachedBaselineChars: number | null = null;
-let baselineCacheTime = 0;
-const BASELINE_CACHE_TTL = 60000; // Refresh every 60s
+// Context baseline measurement — see measureContextBaseline()
 
-function estimateSystemPromptBaseline(): number {
+/**
+ * Measure the actual context components by building them the same way the LLM call does.
+ * Returns a detailed breakdown of each component's char count.
+ * Cached with a TTL to avoid re-reading files and re-discovering tools on every switch.
+ */
+interface ContextBreakdown {
+  settings: number;
+  hardcodedPrompt: number;
+  userPrompt: number;
+  longTermMemory: number;
+  toolsInPrompt: number;     // Tool names+descriptions in system message
+  toolDefinitions: number;   // Full JSON schemas sent as `tools` parameter
+  skillsCatalog: number;
+  overhead: number;          // XML tags, instructions, formatting
+}
+
+let cachedBreakdown: ContextBreakdown | null = null;
+let breakdownCacheTime = 0;
+const BREAKDOWN_CACHE_TTL = 60000; // Refresh every 60s
+
+function measureContextBaseline(): ContextBreakdown {
   const now = Date.now();
-  if (cachedBaselineChars !== null && (now - baselineCacheTime) < BASELINE_CACHE_TTL) {
-    return cachedBaselineChars;
+  if (cachedBreakdown !== null && (now - breakdownCacheTime) < BREAKDOWN_CACHE_TTL) {
+    return cachedBreakdown;
   }
 
-  let total = 0;
-
-  // Settings
+  // 1. Settings
   const settings = loadSettings();
-  if (settings) total += settings.length + 50; // +50 for XML tags
+  const settingsChars = settings ? `\n<user_settings>\n${settings}\n</user_settings>`.length : 0;
 
-  // Hardcoded system prompt (~2KB)
-  total += 2500;
+  // 2. Hardcoded system prompt — measure the actual template
+  // (This is an approximation of the hardcoded prompt in handleChat; we measure a representative version)
+  const hardcodedPromptChars = 2200; // The actual hardcoded block is ~2.2KB of text
 
-  // User system prompt from file
+  // 3. User system prompt from file
   const userPrompt = loadSystemPrompt();
-  if (userPrompt) total += userPrompt.length + 50;
+  const userPromptChars = userPrompt ? `\n<user_system_prompt>\n${userPrompt}\n</user_system_prompt>`.length : 0;
 
-  // Long-term memory
+  // 4. Long-term memory
   const ltm = loadLongTermMemory();
-  if (ltm) total += ltm.length + 80;
+  const ltmChars = ltm ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/long-term-memory.md">\n${ltm}\n</long_term_memory>`.length : 0;
 
-  // Tool definitions (rough estimate: ~200 chars per tool × ~40 tools)
-  total += 8000;
+  // 5. Tool names+descriptions in system message + instruction wrapper
+  let toolsInPromptChars = 0;
+  let toolDefsChars = 0;
+  try {
+    const td = getToolDiscovery();
+    const tools = td.getLastDiscoveredTools?.() || [];
+    if (tools.length > 0) {
+      // What goes into the system message content
+      const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
+      const toolsBlock = `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
+      toolsInPromptChars = toolsBlock.length;
 
-  // Skills catalog (~2KB)
-  total += 2000;
+      // What goes as the separate `tools` parameter — full JSON schemas
+      const toolDefinitions = tools.map((t: any) => ({
+        type: 'function',
+        function: { name: t.name, description: t.description, parameters: t.input_schema },
+      }));
+      toolDefsChars = JSON.stringify(toolDefinitions).length;
+    }
+  } catch {
+    // If tool discovery hasn't run yet, use a reasonable estimate
+    toolsInPromptChars = 6000;
+    toolDefsChars = 25000;
+  }
 
-  // Misc overhead (XML tags, instructions, formatting)
-  total += 1000;
+  // 6. Skills catalog
+  let skillsChars = 0;
+  try {
+    const localMcpServer = getToolDiscovery().getLocalMcpServer();
+    const skillsManager = localMcpServer.getSkillsManager();
+    const skillsCatalogXml = skillsManager.getCatalogXml();
+    // Includes the <available_skills> block + skill_usage_instructions + skill_creation_instructions
+    skillsChars = skillsCatalogXml ? skillsCatalogXml.length + 2000 : 2000; // +2000 for instruction blocks
+  } catch {
+    skillsChars = 3000;
+  }
 
-  cachedBaselineChars = total;
-  baselineCacheTime = now;
-  console.log(`System prompt baseline estimate: ~${(total / 1024).toFixed(1)}KB (~${Math.floor(total / CHARS_PER_TOKEN / 1000)}K tokens)`);
-  return total;
+  // 7. Overhead (short-term memory wrapper, voice mode, misc XML)
+  const overheadChars = 500;
+
+  const breakdown: ContextBreakdown = {
+    settings: settingsChars,
+    hardcodedPrompt: hardcodedPromptChars,
+    userPrompt: userPromptChars,
+    longTermMemory: ltmChars,
+    toolsInPrompt: toolsInPromptChars,
+    toolDefinitions: toolDefsChars,
+    skillsCatalog: skillsChars,
+    overhead: overheadChars,
+  };
+
+  const total = Object.values(breakdown).reduce((a, b) => a + b, 0);
+  cachedBreakdown = breakdown;
+  breakdownCacheTime = now;
+  console.log(`Context baseline measured: ~${(total / 1024).toFixed(1)}KB (~${Math.floor(total / CHARS_PER_TOKEN / 1000)}K tokens) [settings:${(settingsChars/1024).toFixed(1)}K prompt:${(hardcodedPromptChars/1024).toFixed(1)}K user:${(userPromptChars/1024).toFixed(1)}K ltm:${(ltmChars/1024).toFixed(1)}K tools-prompt:${(toolsInPromptChars/1024).toFixed(1)}K tools-json:${(toolDefsChars/1024).toFixed(1)}K skills:${(skillsChars/1024).toFixed(1)}K]`);
+  return breakdown;
+}
+
+/** Get the total baseline chars (all static context components). */
+function getBaselineTotalChars(): number {
+  const b = measureContextBaseline();
+  return Object.values(b).reduce((a, c) => a + c, 0);
 }
 
 /**
@@ -893,9 +959,21 @@ function estimateSystemPromptBaseline(): number {
  * Used by switch-conversation, load-conversation, and anywhere we need to report context usage
  * without building the full LLM payload.
  */
-function computeContextUsage(messages: any[]): { percent: number; tokens: number; maxTokens: number } {
-  const baselineChars = estimateSystemPromptBaseline();
-  const messageChars = estimateTotalContextChars(messages);
+function computeContextUsage(messages: any[], conversationId?: string): { percent: number; tokens: number; maxTokens: number } {
+  const baseline = measureContextBaseline();
+  let baselineChars = Object.values(baseline).reduce((a, b) => a + b, 0);
+
+  // Add short-term memory for this specific conversation
+  if (conversationId) {
+    const stm = loadShortTermMemory(conversationId);
+    if (stm) baselineChars += stm.length + 100; // +100 for XML wrapper
+  }
+
+  // Apply sliding window + trimming to messages (same as LLM call)
+  const allUserMessages = messages.map(toOpenAIMessage);
+  const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
+  const messageChars = estimateTotalContextChars(recentMessages);
+
   const totalChars = baselineChars + messageChars;
   const tokens = Math.floor(totalChars / CHARS_PER_TOKEN);
   const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
@@ -1253,13 +1331,16 @@ Core rules:
 
       // === Context distillation: if context is too large, distill instead of trimming ===
       const contextChars = estimateTotalContextChars(conversationMessages);
+      // Also count tool definitions JSON (sent as separate `tools` parameter, not in messages)
+      const toolDefsChars = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
+      const totalContextChars = contextChars + toolDefsChars;
       // Emit context usage percentage to renderer
-      const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
+      const contextTokens = Math.floor(totalContextChars / CHARS_PER_TOKEN);
       const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
       mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
 
-      if (contextChars > MAX_CONTEXT_CHARS && conversationId) {
-        console.log(`Context size (~${(contextChars / 1024).toFixed(0)}KB chars, ~${Math.floor(contextChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
+      if (totalContextChars > MAX_CONTEXT_CHARS && conversationId) {
+        console.log(`Context size (~${(totalContextChars / 1024).toFixed(0)}KB chars, ~${Math.floor(totalContextChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
         onText('\n\n*[Context distillation in progress — summarizing conversation to stay within limits...]*\n\n');
 
         const summary = await distillConversation(conversationMessages, conversationId);
@@ -2473,7 +2554,7 @@ function setupIpcHandlers() {
       index.conversations.unshift(meta);
       index.activeId = id;
       saveConversationsIndex(index);
-      return { success: true, data: { id, meta, index }, contextUsage: computeContextUsage([]) };
+      return { success: true, data: { id, meta, index }, contextUsage: computeContextUsage([], id) };
     } catch (error) {
       console.error('Failed to create conversation:', error);
       return { success: false, error: String(error) };
@@ -2493,9 +2574,9 @@ function setupIpcHandlers() {
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        return { success: true, data, contextUsage: computeContextUsage(data.messages || []) };
+        return { success: true, data, contextUsage: computeContextUsage(data.messages || [], id) };
       }
-      return { success: true, data: { messages: [], timestamp: '' }, contextUsage: computeContextUsage([]) };
+      return { success: true, data: { messages: [], timestamp: '' }, contextUsage: computeContextUsage([], id) };
     } catch (error) {
       console.error('Failed to switch conversation:', error);
       return { success: false, error: String(error) };
@@ -2591,14 +2672,14 @@ function setupIpcHandlers() {
     try {
       const index = loadConversationsIndex();
       const targetId = id || index.activeId;
-      if (!targetId) return { success: true, data: null, index, contextUsage: computeContextUsage([]) };
+      if (!targetId) return { success: true, data: null, index, contextUsage: computeContextUsage([], undefined) };
       const convPath = getConversationPath(targetId);
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        return { success: true, data, activeId: targetId, index, contextUsage: computeContextUsage(data.messages || []) };
+        return { success: true, data, activeId: targetId, index, contextUsage: computeContextUsage(data.messages || [], targetId) };
       }
-      return { success: true, data: null, activeId: targetId, index, contextUsage: computeContextUsage([]) };
+      return { success: true, data: null, activeId: targetId, index, contextUsage: computeContextUsage([], targetId) };
     } catch (error) {
       console.error('Failed to load conversation:', error);
       return { success: false, error: String(error) };
@@ -2649,51 +2730,17 @@ function setupIpcHandlers() {
       const index = loadConversationsIndex();
       const targetId = conversationId || index.activeId;
 
-      // 1. Settings
-      const settings = loadSettings();
-      const settingsChars = settings ? settings.length + 50 : 0; // +50 for XML wrapper
+      // Use the same measurement function as the context indicator
+      const baseline = measureContextBaseline();
 
-      // 2. Hardcoded system prompt
-      const hardcodedChars = 2500; // approximate constant
-
-      // 3. User system prompt
-      const userPrompt = loadSystemPrompt();
-      const userPromptChars = userPrompt ? userPrompt.length + 50 : 0;
-
-      // 4. Long-term memory
-      const ltm = loadLongTermMemory();
-      const ltmChars = ltm ? ltm.length + 80 : 0;
-
-      // 5. Short-term memory
+      // Short-term memory (conversation-specific)
       let stmChars = 0;
       if (targetId) {
         const stm = loadShortTermMemory(targetId);
-        stmChars = stm ? stm.length + 80 : 0;
+        if (stm) stmChars = stm.length + 100; // +100 for XML wrapper
       }
 
-      // 6. Tool definitions (estimate from discovered tools)
-      let toolDefsChars = 0;
-      try {
-        const td = getToolDiscovery();
-        const tools = await td.discoverTools();
-        const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
-        toolDefsChars = toolsList.length + 500; // +500 for wrapper instructions
-      } catch {
-        toolDefsChars = 8000; // fallback estimate
-      }
-
-      // 7. Skills catalog
-      let skillsChars = 0;
-      try {
-        const localMcpServer = getToolDiscovery().getLocalMcpServer();
-        const skillsManager = localMcpServer.getSkillsManager();
-        const skillsCatalogXml = skillsManager.getCatalogXml();
-        skillsChars = skillsCatalogXml ? skillsCatalogXml.length + 500 : 500;
-      } catch {
-        skillsChars = 2000; // fallback estimate
-      }
-
-      // 8. Conversation messages (recent window)
+      // Conversation messages (recent window — same logic as LLM call)
       let messagesChars = 0;
       let messageCount = 0;
       if (targetId) {
@@ -2710,10 +2757,7 @@ function setupIpcHandlers() {
         }
       }
 
-      // 9. Misc overhead (XML tags, formatting between sections)
-      const miscChars = 1000;
-
-      const totalChars = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolDefsChars + skillsChars + messagesChars + miscChars;
+      const totalChars = Object.values(baseline).reduce((a, b) => a + b, 0) + stmChars + messagesChars;
       const totalTokens = Math.floor(totalChars / CHARS_PER_TOKEN);
 
       const toTokens = (chars: number) => Math.floor(chars / CHARS_PER_TOKEN);
@@ -2721,15 +2765,16 @@ function setupIpcHandlers() {
       return {
         success: true,
         breakdown: {
-          settings: { chars: settingsChars, tokens: toTokens(settingsChars), label: 'Settings (settings.json)' },
-          hardcodedPrompt: { chars: hardcodedChars, tokens: toTokens(hardcodedChars), label: 'Hardcoded System Prompt' },
-          userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
-          longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
+          settings: { chars: baseline.settings, tokens: toTokens(baseline.settings), label: 'Settings (settings.json)' },
+          hardcodedPrompt: { chars: baseline.hardcodedPrompt, tokens: toTokens(baseline.hardcodedPrompt), label: 'Hardcoded System Prompt' },
+          userPrompt: { chars: baseline.userPrompt, tokens: toTokens(baseline.userPrompt), label: 'User System Prompt (system-prompt.md)' },
+          longTermMemory: { chars: baseline.longTermMemory, tokens: toTokens(baseline.longTermMemory), label: 'Long-term Memory' },
           shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
-          toolDefinitions: { chars: toolDefsChars, tokens: toTokens(toolDefsChars), label: 'Tool Definitions' },
-          skillsCatalog: { chars: skillsChars, tokens: toTokens(skillsChars), label: 'Skills Catalog' },
+          toolsInPrompt: { chars: baseline.toolsInPrompt, tokens: toTokens(baseline.toolsInPrompt), label: 'Tool List (in system prompt)' },
+          toolDefinitions: { chars: baseline.toolDefinitions, tokens: toTokens(baseline.toolDefinitions), label: 'Tool Schemas (JSON definitions)' },
+          skillsCatalog: { chars: baseline.skillsCatalog, tokens: toTokens(baseline.skillsCatalog), label: 'Skills Catalog' },
           messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${messageCount} msgs)` },
-          misc: { chars: miscChars, tokens: toTokens(miscChars), label: 'Overhead (XML tags, formatting)' },
+          misc: { chars: baseline.overhead, tokens: toTokens(baseline.overhead), label: 'Overhead (XML tags, formatting)' },
         },
         total: { chars: totalChars, tokens: totalTokens, maxTokens: MODEL_CONTEXT_WINDOW },
       };
@@ -2738,6 +2783,7 @@ function setupIpcHandlers() {
       return { success: false, error: String(error) };
     }
   });
+
 
 
   // =========================================================================
