@@ -760,6 +760,31 @@
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   STREAMING INDICATOR (spinning icon for active conversations)
+   ═══════════════════════════════════════════════════════════════ */
+
+.workspace-streaming-icon {
+  display: inline-block;
+  animation: workspace-spin 1s linear infinite;
+  color: var(--az-magenta);
+  font-size: 14px;
+}
+
+@keyframes workspace-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Subtle glow on the entire item row when streaming */
+.workspace-item.streaming {
+  background-color: rgba(131, 0, 81, 0.08);
+}
+
+.workspace-item.streaming .workspace-item-title {
+  color: var(--az-magenta);
+}
+
+/* ═══════════════════════════════════════════════════════════════
    DRAG & DROP (move tasks between projects/standalone)
    ═══════════════════════════════════════════════════════════════ */
 

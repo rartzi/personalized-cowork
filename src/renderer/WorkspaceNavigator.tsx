@@ -377,10 +377,17 @@ export default function WorkspaceNavigator({
     c => !taskConvIds.has(c.id) && !projectConvIds.has(c.id)
   );
 
+  // ─── Streaming helper ────────────────────────────────────────────────
+
+  /** Check if a conversation is actively streaming a response */
+  const isStreaming = (conversationId: string | undefined): boolean =>
+    !!conversationId && streamingConversationIds.has(conversationId);
+
   // ─── Render helpers ─────────────────────────────────────────────────
 
   const renderProject = (project: ProjectMeta) => {
     const isDropTarget = dragOverTarget === `project:${project.id}`;
+    const projectStreaming = isStreaming(project.conversationId);
     return (
       <div
         key={project.id}
@@ -392,11 +399,15 @@ export default function WorkspaceNavigator({
         <div
           className={`workspace-item project${
             activeConversationId === project.conversationId ? ' active' : ''
-          }`}
+          }${projectStreaming ? ' streaming' : ''}`}
           onClick={() => onSelectProject(project)}
           onContextMenu={(e) => handleContextMenu(e, { type: 'project', meta: project })}
         >
-          <span className="workspace-item-icon">{STATUS_ICONS[project.status]}</span>
+          <span className={`workspace-item-icon${projectStreaming ? '' : ''}`}>
+            {projectStreaming
+              ? <span className="workspace-streaming-icon">⟳</span>
+              : STATUS_ICONS[project.status]}
+          </span>
           <span className="workspace-item-title">{project.title}</span>
           <button
             className="workspace-expand-btn"
@@ -432,29 +443,34 @@ export default function WorkspaceNavigator({
     );
   };
 
-  const renderTask = (task: TaskMeta, nested = false) => (
-    <div
-      key={task.id}
-      className={`workspace-item task${nested ? ' nested' : ''}${
-        activeConversationId === task.conversationId ? ' active' : ''
-      }${task.status === 'done' ? ' done' : ''}`}
-      draggable
-      onDragStart={(e) => handleDragStart(e, task)}
-      onDragEnd={handleDragEnd}
-      onClick={() => onSelectTask(task)}
-      onContextMenu={(e) => handleContextMenu(e, { type: 'task', meta: task })}
-    >
-      <span
-        className={`workspace-item-icon clickable task-status-${task.status}`}
-        onClick={(e) => handleQuickToggle(e, task)}
-        title={task.status === 'done' ? 'Mark as to-do' : 'Mark as done'}
+  const renderTask = (task: TaskMeta, nested = false) => {
+    const taskStreaming = isStreaming(task.conversationId);
+    return (
+      <div
+        key={task.id}
+        className={`workspace-item task${nested ? ' nested' : ''}${
+          activeConversationId === task.conversationId ? ' active' : ''
+        }${task.status === 'done' ? ' done' : ''}${taskStreaming ? ' streaming' : ''}`}
+        draggable
+        onDragStart={(e) => handleDragStart(e, task)}
+        onDragEnd={handleDragEnd}
+        onClick={() => onSelectTask(task)}
+        onContextMenu={(e) => handleContextMenu(e, { type: 'task', meta: task })}
       >
-        {STATUS_ICONS[task.status]}
-      </span>
-      <span className="workspace-item-title">{task.title}</span>
-      <span className="workspace-drag-handle" title="Drag to move">⠿</span>
-    </div>
-  );
+        <span
+          className={`workspace-item-icon clickable task-status-${task.status}`}
+          onClick={(e) => handleQuickToggle(e, task)}
+          title={task.status === 'done' ? 'Mark as to-do' : 'Mark as done'}
+        >
+          {taskStreaming
+            ? <span className="workspace-streaming-icon">⟳</span>
+            : STATUS_ICONS[task.status]}
+        </span>
+        <span className="workspace-item-title">{task.title}</span>
+        <span className="workspace-drag-handle" title="Drag to move">⠿</span>
+      </div>
+    );
+  };
 
   // ─── Main render ────────────────────────────────────────────────────
 
@@ -558,11 +574,13 @@ export default function WorkspaceNavigator({
               {pureChats.map(conv => (
                 <div
                   key={conv.id}
-                  className={`workspace-item chat${conv.id === activeConversationId ? ' active' : ''}`}
+                  className={`workspace-item chat${conv.id === activeConversationId ? ' active' : ''}${streamingConversationIds.has(conv.id) ? ' streaming' : ''}`}
                   onClick={() => onSelectChat(conv.id)}
                 >
                   <span className="workspace-item-icon">
-                    {streamingConversationIds.has(conv.id) ? '⟳' : '💬'}
+                    {streamingConversationIds.has(conv.id)
+                      ? <span className="workspace-streaming-icon">⟳</span>
+                      : '💬'}
                   </span>
                   <span className="workspace-item-title">{conv.title}</span>
                   <span className="workspace-item-date">{formatDate(conv.updatedAt)}</span>
