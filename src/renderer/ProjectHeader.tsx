@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 interface Props {
   projectId: string;
   onClose: () => void;
+  onResetContext?: () => void;
 }
 
 const STATUS_EMOJI: Record<string, string> = {
@@ -16,7 +17,7 @@ const STATUS_EMOJI: Record<string, string> = {
   archived: '📦',
 };
 
-export default function ProjectHeader({ projectId, onClose }: Props) {
+export default function ProjectHeader({ projectId, onClose, onResetContext }: Props) {
   const [project, setProject] = useState<{ title: string; status: string; tasks?: any[] } | null>(null);
 
   const loadProject = useCallback(async () => {
@@ -46,6 +47,15 @@ export default function ProjectHeader({ projectId, onClose }: Props) {
         <span className="project-header-meta">{taskCount} task{taskCount !== 1 ? 's' : ''}</span>
       </div>
       <div className="task-view-right">
+        {onResetContext && (
+          <button
+            className="reset-context-btn"
+            onClick={onResetContext}
+            title="Clear the AI's short-term memory for this conversation"
+          >
+            🧹 Reset Context
+          </button>
+        )}
         <button
           className="task-view-close"
           onClick={onClose}

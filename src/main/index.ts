@@ -2541,7 +2541,24 @@ function setupIpcHandlers() {
     }
   });
 
-
+  // Reset context (clear short-term memory for a conversation)
+  ipcMain.handle('reset-context', async (_event, id?: string) => {
+    try {
+      const index = loadConversationsIndex();
+      const targetId = id || index.activeId;
+      if (targetId) {
+        const memoryPath = getConversationMemoryPath(targetId);
+        if (fs.existsSync(memoryPath)) {
+          fs.writeFileSync(memoryPath, '', 'utf-8');
+          console.log(`[reset-context] Cleared memory: ${memoryPath}`);
+        }
+      }
+      return { success: true };
+    } catch (error) {
+      console.error('Failed to reset context:', error);
+      return { success: false, error: String(error) };
+    }
+  });
 
   // =========================================================================
   // Workspace IPC handlers (Tasks & Projects)
