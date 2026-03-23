@@ -212,11 +212,11 @@ declare global {
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => void;
       saveConversation: (data: { id: string; messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
-      loadConversation: (id?: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; activeId?: string; index?: any; error?: string }>;
+      loadConversation: (id?: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string } | null; activeId?: string; index?: any; contextUsage?: { percent: number; tokens: number; maxTokens: number }; error?: string }>;
       clearConversation: (id?: string) => Promise<{ success: boolean; error?: string }>;
       listConversations: () => Promise<{ success: boolean; data?: { activeId: string; conversations: ConversationMeta[] }; error?: string }>;
       createConversation: (title?: string) => Promise<{ success: boolean; data?: { id: string; meta: ConversationMeta; index: { activeId: string; conversations: ConversationMeta[] } }; error?: string }>;
-      switchConversation: (id: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string }; error?: string }>;
+      switchConversation: (id: string) => Promise<{ success: boolean; data?: { messages: Message[]; timestamp: string }; contextUsage?: { percent: number; tokens: number; maxTokens: number }; error?: string }>;
       renameConversation: (id: string, newTitle: string) => Promise<{ success: boolean; error?: string }>;
       generateConversationTitle: (conversationId: string, userMessage: string, assistantMessage: string) => Promise<{ success: boolean; title?: string; error?: string }>;
 
@@ -926,6 +926,10 @@ function App() {
           console.log('Restored conversation from', result.data.timestamp, `(${result.data.messages.length} messages)`);
           setMessages(result.data.messages);
         }
+        // Restore context usage for the loaded conversation
+        if (result.contextUsage) {
+          setContextUsage(result.contextUsage);
+        }
       }
     }).catch(err => {
       console.error('Failed to restore conversation:', err);
@@ -1535,7 +1539,7 @@ function App() {
         setStreamingContent('');
         streamingContentRef.current = '';
         setActiveTools([]);
-        setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
+        setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
       }
     } catch (err) {
       console.error('Failed to create new conversation:', err);
@@ -1585,7 +1589,7 @@ function App() {
         setActiveProjectId(null);
         setShowProjectView(false);
         setError(null);
-        setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
+        setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
 
         // Restore streaming state if the target conversation has a background stream
         if (streamingConversationsRef.current.has(id)) {
@@ -1616,8 +1620,10 @@ function App() {
           const loadResult = await window.api.switchConversation(result.data.activeId);
           if (loadResult.success && loadResult.data) {
             setMessages(loadResult.data.messages || []);
+            setContextUsage(loadResult.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
           } else {
             setMessages([]);
+            setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
           }
         }
       }
@@ -1674,6 +1680,7 @@ function App() {
       if (result.success && result.data) {
         setActiveConversationId(task.conversationId);
         setMessages(result.data.messages || []);
+        setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
         setActiveTaskId(task.id);
         setActiveProjectId(null);
         setShowProjectView(false);
@@ -1720,6 +1727,7 @@ function App() {
         if (result.success && result.data) {
           setActiveConversationId(project.conversationId);
           setMessages(result.data.messages || []);
+          setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
           setError(null);
           streamingContentRef.current = '';
           setStreamingContent('');
@@ -1823,6 +1831,7 @@ function App() {
       if (result.success && result.data) {
         setActiveConversationId(conversationId);
         setMessages(result.data.messages || []);
+        setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
         setShowProjectView(false);
         setError(null);
         streamingContentRef.current = '';
@@ -1841,6 +1850,7 @@ function App() {
       if (result.success && result.data) {
         setActiveConversationId(conversationId);
         setMessages(result.data.messages || []);
+        setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
         setActiveTaskId(taskId);
         setShowProjectView(false);
         setError(null);
@@ -1864,6 +1874,7 @@ function App() {
         if (convResult.success) {
           setActiveConversationId(result.task.conversationId);
           setMessages(convResult.data?.messages || []);
+          setContextUsage(convResult.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
           // Refresh conversation list
           const listResult = await window.api.listConversations();
           if (listResult.success && listResult.data) {

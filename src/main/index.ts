@@ -2411,14 +2411,18 @@ function setupIpcHandlers() {
       if (!exists) return { success: false, error: `Conversation ${id} not found` };
       index.activeId = id;
       saveConversationsIndex(index);
-      // Load and return the conversation messages
+      // Load and return the conversation messages + context usage
       const convPath = getConversationPath(id);
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        return { success: true, data };
+        // Compute context usage for the loaded conversation
+        const contextChars = estimateTotalContextChars(data.messages || []);
+        const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
+        const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
+        return { success: true, data, contextUsage: { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW } };
       }
-      return { success: true, data: { messages: [], timestamp: '' } };
+      return { success: true, data: { messages: [], timestamp: '' }, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
     } catch (error) {
       console.error('Failed to switch conversation:', error);
       return { success: false, error: String(error) };
@@ -2514,14 +2518,18 @@ function setupIpcHandlers() {
     try {
       const index = loadConversationsIndex();
       const targetId = id || index.activeId;
-      if (!targetId) return { success: true, data: null, index };
+      if (!targetId) return { success: true, data: null, index, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
       const convPath = getConversationPath(targetId);
       if (fs.existsSync(convPath)) {
         const raw = fs.readFileSync(convPath, 'utf-8');
         const data = JSON.parse(raw);
-        return { success: true, data, activeId: targetId, index };
+        // Compute context usage for the loaded conversation
+        const contextChars = estimateTotalContextChars(data.messages || []);
+        const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
+        const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
+        return { success: true, data, activeId: targetId, index, contextUsage: { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW } };
       }
-      return { success: true, data: null, activeId: targetId, index };
+      return { success: true, data: null, activeId: targetId, index, contextUsage: { percent: 0, tokens: 0, maxTokens: MODEL_CONTEXT_WINDOW } };
     } catch (error) {
       console.error('Failed to load conversation:', error);
       return { success: false, error: String(error) };
