@@ -96,6 +96,24 @@ const markdownComponents = {
         </a>
       );
     }
+    // file:// links — open with system default application
+    if (href && href.startsWith('file://')) {
+      const filePath = decodeURIComponent(new URL(href).pathname);
+      return (
+        <a
+          {...rest}
+          href="#"
+          onClick={(e: React.MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            (window as any).api?.openFilePath(filePath);
+          }}
+          style={{ cursor: 'pointer' }}
+        >
+          {children}
+        </a>
+      );
+    }
     // External links — open in browser
     return (
       <a {...rest} href={href} target="_blank" rel="noopener noreferrer">

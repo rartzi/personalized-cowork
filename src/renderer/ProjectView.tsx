@@ -5,6 +5,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { markdownComponents } from './MessageList';
 import type { Project, Task, TaskStatus, ProjectStatus } from '../shared/workspace-types';
 
 interface Props {
@@ -97,7 +98,7 @@ export default function ProjectView({ projectId, onSelectTask, onNewTask, onOpen
       {/* Project body (markdown) */}
       {project.body && (
         <div className="project-view-body">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
             {project.body}
           </ReactMarkdown>
         </div>

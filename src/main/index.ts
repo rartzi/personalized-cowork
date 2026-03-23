@@ -1904,6 +1904,10 @@ function createWindow() {
     }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);
+    } else if (url.startsWith('file://')) {
+      // Open local files with system default app (e.g. Word, Excel)
+      const filePath = decodeURIComponent(new URL(url).pathname);
+      shell.openPath(filePath);
     }
     return { action: 'deny' };
   });
@@ -2178,6 +2182,19 @@ function setupIpcHandlers() {
     await shell.openPath(SETTINGS_PATH);
     return true;
   });
+
+
+  // Open a local file with the system default application
+  ipcMain.handle('open-file-path', async (_event, filePath: string) => {
+    try {
+      const result = await shell.openPath(filePath);
+      // shell.openPath returns empty string on success, error message on failure
+      return { success: !result, error: result || undefined };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
 
   ipcMain.handle('reload-settings', () => {
     const ok = initializeSettings();
@@ -2617,6 +2634,28 @@ function setupIpcHandlers() {
     }
   });
 
+  ipcMain.handle('workspace:move-task-to-project', async (_event, taskId: string, projectId: string) => {
+    try {
+      const success = workspace.addExistingTaskToProject(projectId, taskId);
+      if (!success) return { success: false, error: 'Failed to move task to project' };
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('workspace:detach-task-from-project', async (_event, taskId: string) => {
+    try {
+      const success = workspace.detachTaskFromProject(taskId);
+      if (!success) return { success: false, error: 'Task not found or not in a project' };
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+
+
   // Wire workspace tools into the AI tool system
   const localMcp = getToolDiscovery().getLocalMcpServer();
   localMcp.setCreateConversation((title: string): string => {
@@ -2787,6 +2826,10 @@ function setupIpcHandlers() {
         }
         if (url.startsWith('http://') || url.startsWith('https://')) {
           shell.openExternal(url);
+        } else if (url.startsWith('file://')) {
+          // Open local files with system default app
+          const filePath = decodeURIComponent(new URL(url).pathname);
+          shell.openPath(filePath);
         }
         return { action: 'deny' };
       });

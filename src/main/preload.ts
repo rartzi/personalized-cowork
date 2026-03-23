@@ -198,6 +198,13 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('get-setup-status');
   },
 
+
+  // Open a local file with the system default application
+  openFilePath: (filePath: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('open-file-path', filePath);
+  },
+
+
   openSettingsFile: (): Promise<boolean> => {
     return ipcRenderer.invoke('open-settings-file');
   },
@@ -362,6 +369,16 @@ contextBridge.exposeInMainWorld('api', {
   workspaceDeleteProject: (id: string): Promise<{ success: boolean; error?: string }> => {
     return ipcRenderer.invoke('workspace:delete-project', id);
   },
+
+  workspaceMoveTaskToProject: (taskId: string, projectId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('workspace:move-task-to-project', taskId, projectId);
+  },
+
+  workspaceDetachTaskFromProject: (taskId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('workspace:detach-task-from-project', taskId);
+  },
+
+
 
 
 });
