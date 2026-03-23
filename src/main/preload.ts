@@ -389,6 +389,12 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('reset-context', id);
   },
 
+  getContextBreakdown: (conversationId?: string): Promise<{ success: boolean; breakdown?: any; total?: any; error?: string }> => {
+    return ipcRenderer.invoke('get-context-breakdown', conversationId);
+  },
+
+
+
 
 
 

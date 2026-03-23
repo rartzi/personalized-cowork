@@ -2642,6 +2642,104 @@ function setupIpcHandlers() {
     }
   });
 
+
+  // Get detailed context window breakdown — per-component token counts
+  ipcMain.handle('get-context-breakdown', async (_event, conversationId?: string) => {
+    try {
+      const index = loadConversationsIndex();
+      const targetId = conversationId || index.activeId;
+
+      // 1. Settings
+      const settings = loadSettings();
+      const settingsChars = settings ? settings.length + 50 : 0; // +50 for XML wrapper
+
+      // 2. Hardcoded system prompt
+      const hardcodedChars = 2500; // approximate constant
+
+      // 3. User system prompt
+      const userPrompt = loadSystemPrompt();
+      const userPromptChars = userPrompt ? userPrompt.length + 50 : 0;
+
+      // 4. Long-term memory
+      const ltm = loadLongTermMemory();
+      const ltmChars = ltm ? ltm.length + 80 : 0;
+
+      // 5. Short-term memory
+      let stmChars = 0;
+      if (targetId) {
+        const stm = loadShortTermMemory(targetId);
+        stmChars = stm ? stm.length + 80 : 0;
+      }
+
+      // 6. Tool definitions (estimate from discovered tools)
+      let toolDefsChars = 0;
+      try {
+        const td = getToolDiscovery();
+        const tools = await td.discoverTools();
+        const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
+        toolDefsChars = toolsList.length + 500; // +500 for wrapper instructions
+      } catch {
+        toolDefsChars = 8000; // fallback estimate
+      }
+
+      // 7. Skills catalog
+      let skillsChars = 0;
+      try {
+        const localMcpServer = getToolDiscovery().getLocalMcpServer();
+        const skillsManager = localMcpServer.getSkillsManager();
+        const skillsCatalogXml = skillsManager.getCatalogXml();
+        skillsChars = skillsCatalogXml ? skillsCatalogXml.length + 500 : 500;
+      } catch {
+        skillsChars = 2000; // fallback estimate
+      }
+
+      // 8. Conversation messages (recent window)
+      let messagesChars = 0;
+      let messageCount = 0;
+      if (targetId) {
+        const convPath = path.join(AZ_AVATAR_DIR, 'conversations', `${targetId}.json`);
+        if (fs.existsSync(convPath)) {
+          try {
+            const data = JSON.parse(fs.readFileSync(convPath, 'utf-8'));
+            const msgs = data.messages || [];
+            const allUserMessages = msgs.map(toOpenAIMessage);
+            const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
+            messagesChars = estimateTotalContextChars(recentMessages);
+            messageCount = recentMessages.length;
+          } catch { /* ignore parse errors */ }
+        }
+      }
+
+      // 9. Misc overhead (XML tags, formatting between sections)
+      const miscChars = 1000;
+
+      const totalChars = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolDefsChars + skillsChars + messagesChars + miscChars;
+      const totalTokens = Math.floor(totalChars / CHARS_PER_TOKEN);
+
+      const toTokens = (chars: number) => Math.floor(chars / CHARS_PER_TOKEN);
+
+      return {
+        success: true,
+        breakdown: {
+          settings: { chars: settingsChars, tokens: toTokens(settingsChars), label: 'Settings (settings.json)' },
+          hardcodedPrompt: { chars: hardcodedChars, tokens: toTokens(hardcodedChars), label: 'Hardcoded System Prompt' },
+          userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
+          longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
+          shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
+          toolDefinitions: { chars: toolDefsChars, tokens: toTokens(toolDefsChars), label: 'Tool Definitions' },
+          skillsCatalog: { chars: skillsChars, tokens: toTokens(skillsChars), label: 'Skills Catalog' },
+          messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${messageCount} msgs)` },
+          misc: { chars: miscChars, tokens: toTokens(miscChars), label: 'Overhead (XML tags, formatting)' },
+        },
+        total: { chars: totalChars, tokens: totalTokens, maxTokens: MODEL_CONTEXT_WINDOW },
+      };
+    } catch (error) {
+      console.error('Failed to get context breakdown:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+
   // =========================================================================
   // Workspace IPC handlers (Tasks & Projects)
   // =========================================================================
