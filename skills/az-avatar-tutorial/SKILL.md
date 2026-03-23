@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.4.0
+version: 1.5.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -24,6 +24,20 @@ tools:
 
 ## Purpose
 Guide a new user through AZ-Avatar's capabilities in an interactive, conversational way. This is NOT a monologue — it's a guided tour with demonstrations.
+
+## Visual Design (CRITICAL)
+The tutorial MUST be **visually compelling and polished** — this is the user's first impression of the avatar:
+
+- **Use the editor as a visual showpiece** — the welcome document should be beautifully formatted with rich HTML, not plain markdown
+- **Use colorful headers, gradients, and styled cards** — make it look like a professional landing page, not a README
+- **Use CSS styling** in the editor HTML — background colors, rounded corners, shadows, padding, icons
+- **Use Mermaid diagrams** where appropriate — e.g., show the memory architecture or A2A flow as a visual diagram
+- **Use tables with styled headers** — not plain markdown tables
+- **Use colored badges/pills** for feature categories (e.g., 🟢 Built-in, 🔵 Skills, 🟠 MCPs)
+- **Use horizontal rules and spacing** to break up sections visually
+- **The editor demo (Step 3) should WOW** — create a visually rich HTML welcome card with the user's name, role, a capability overview with icons, and styled sections
+- **Avoid walls of text** — use visual hierarchy, whitespace, and formatting to make content scannable
+- Think of it as a **product onboarding experience**, not a documentation page
 
 ## Tone
 - Warm, enthusiastic, but concise
@@ -61,11 +75,15 @@ Present a quick overview of what you can do. Use a concise bullet list:
 **🤖 A2A Agents** — Discover and collaborate with other AI agents on the network via Google's A2A protocol
 **🔌 MCPs** — Connect to external services via the Model Context Protocol
 
-### Step 3: Interactive Demo — Editor
-Demonstrate the editor by creating a small welcome document:
-- Use `set_editor_content` to create a brief personalized welcome note in markdown
+### Step 3: Interactive Demo — Editor (MAKE IT VISUAL)
+Demonstrate the editor by creating a **visually stunning** welcome document:
+- Use `set_editor_content` with **rich HTML** — not plain markdown
+- Include styled cards with CSS (background gradients, rounded corners, shadows, font imports)
+- Show a personalized hero section with the user's name and role
+- Include a capability grid with icons and colored categories
+- Add a Mermaid diagram showing how the avatar's memory system works
 - Title it "Welcome, {user name}!"
-- Include a few fun facts about what you can help with
+- This should look like a **polished product page**, not a text dump
 - Mention that each task/project gets its own editor tabs, and tabs survive app restarts
 
 ### Step 4: Interactive Demo — Skills
@@ -180,3 +198,4 @@ After the closing line, add a brief invitation:
 - Use examples relevant to the user's role (from settings.json)
 - For the CLI demo, consider running a simple harmless command to show it's real (e.g., `which python3` or `node --version`)
 - For the file access demo, consider listing files on the user's Desktop or Documents to make it tangible
+- **VISUAL QUALITY IS NON-NEGOTIABLE** — every editor output must look polished, styled, and professional. Plain text or unstyled markdown is NOT acceptable for the tutorial.
