@@ -16,9 +16,61 @@ import {
   ImageRun, ExternalHyperlink, TableOfContents,
 } from 'docx';
 
-const execAsync = promisify(exec);
+const execRaw = promisify(exec);
 
-/** Build exec options with a full PATH (macOS Electron inherits a minimal PATH when launched from Finder) */
+/** Shell candidates — fallback order when default shell is unavailable */
+const SHELL_CANDIDATES = ['/bin/zsh', '/bin/bash', '/bin/sh'];
+
+/** Full PATH for macOS Electron (Finder launches with minimal PATH) */
+const FULL_PATH = [
+  '/usr/local/bin',
+  '/opt/homebrew/bin',
+  '/opt/homebrew/sbin',
+  '/usr/bin',
+  '/bin',
+  '/usr/sbin',
+  '/sbin',
+  process.env.PATH || '',
+].join(':');
+
+/**
+ * Resilient exec wrapper — retries with fallback shells on ENOENT.
+ * Prevents infinite retry loops when macOS loses /bin/sh after sleep.
+ */
+async function execAsync(
+  command: string,
+  options: Record<string, unknown> = {}
+): Promise<{ stdout: string; stderr: string }> {
+  const opts = { ...options, env: { ...process.env, ...(options.env as Record<string, string> || {}), PATH: FULL_PATH } };
+
+  // First attempt: use shell:true (default /bin/sh)
+  try {
+    return await execRaw(command, { ...opts, shell: '/bin/sh' });
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT' && err?.message?.includes?.('ENOENT') !== true) {
+      throw err; // Not a shell-not-found error — rethrow as-is
+    }
+  }
+
+  // Fallback: try explicit shell paths
+  for (const shell of SHELL_CANDIDATES) {
+    try {
+      return await execRaw(command, { ...opts, shell });
+    } catch (err: any) {
+      if (err?.code !== 'ENOENT' && err?.message?.includes?.('ENOENT') !== true) {
+        throw err; // Command failed for a real reason — rethrow
+      }
+      // This shell candidate doesn't exist, try next
+    }
+  }
+
+  // All shells exhausted — throw a clear, non-retryable error
+  throw new Error(
+    `Shell not available (tried ${SHELL_CANDIDATES.join(', ')}). ` +
+    `This usually happens after macOS sleep. Try restarting the app.`
+  );
+}
+
 /** Expand ~ to home directory and resolve relative paths */
 function resolvePath(filePath: string): string {
   if (filePath.startsWith('~')) {
@@ -27,23 +79,10 @@ function resolvePath(filePath: string): string {
   return path.resolve(filePath);
 }
 
-
+/** Build exec options with resolved cwd */
 function shellOptions(cwd?: string): Record<string, unknown> {
-  const fullPath = [
-    '/usr/local/bin',
-    '/opt/homebrew/bin',
-    '/opt/homebrew/sbin',
-    '/usr/bin',
-    '/bin',
-    '/usr/sbin',
-    '/sbin',
-    process.env.PATH || '',
-  ].join(':');
-  const opts: Record<string, unknown> = {
-    env: { ...process.env, PATH: fullPath },
-    shell: true,
-  };
-  if (cwd) opts.cwd = cwd;
+  const opts: Record<string, unknown> = {};
+  if (cwd) opts.cwd = resolvePath(cwd);
   return opts;
 }
 
