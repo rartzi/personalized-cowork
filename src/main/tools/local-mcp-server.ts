@@ -1,4 +1,5 @@
 import { OutlookTools } from './outlook-tools';
+import { SharePointTools } from './sharepoint-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
@@ -97,6 +98,7 @@ export class LocalMcpServer {
   private mainWindow: BrowserWindow | null = null;
   private editorWindow: BrowserWindow | null = null;
   private outlookTools: OutlookTools;
+  private sharepointTools: SharePointTools;
   private workspaceTools: WorkspaceTools | null = null;
   private skillsManager: SkillsManager;
   private _voiceMode: boolean = false;
@@ -105,6 +107,8 @@ export class LocalMcpServer {
   constructor() {
     this.sessionId = `local-${Date.now()}`;
     this.outlookTools = new OutlookTools();
+    // SharePoint shares the same auth instance as Outlook (same MSAL token, extended scopes)
+    this.sharepointTools = new SharePointTools(this.outlookTools.getAuth());
     this.skillsManager = new SkillsManager();
     this.a2aClient = new A2AClient();
   }
@@ -993,6 +997,8 @@ export class LocalMcpServer {
       // when voice mode is on, instead of relying on the LLM to call it
 
       ...this.outlookTools.getToolDefinitions(),
+      // SharePoint tools (delegated, shares auth with Outlook)
+      ...this.sharepointTools.getToolDefinitions(),
 
       // Workspace tools (tasks & projects)
       ...(this.workspaceTools ? this.workspaceTools.getToolDefinitions() : []),
@@ -1100,6 +1106,15 @@ export class LocalMcpServer {
       case 'outlook_send_email':
       case 'outlook_create_event':
         return this.outlookTools.callTool(toolName, args);
+
+      // SharePoint operations (delegated, shares auth with Outlook)
+      case 'sharepoint_list_sites':
+      case 'sharepoint_list_files':
+      case 'sharepoint_list_drives':
+      case 'sharepoint_download_file':
+      case 'sharepoint_upload_file':
+      case 'sharepoint_search':
+        return this.sharepointTools.callTool(toolName, args);
 
       // Workspace operations (delegated)
       case 'workspace_list_tasks':

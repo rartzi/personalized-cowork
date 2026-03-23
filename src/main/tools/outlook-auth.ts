@@ -14,6 +14,10 @@ const SCOPES = [
   'Mail.Send',
   'Calendars.ReadWrite',
   'User.Read',
+  // SharePoint permissions (Graph API)
+  'Sites.Read.All',
+  'Sites.ReadWrite.All',
+  'Files.ReadWrite.All',
 ];
 
 // Redirect URI for Electron native app

@@ -15,6 +15,13 @@ export class OutlookTools {
   }
 
   /**
+   * Get the auth instance for sharing with other Graph API tools (e.g. SharePoint).
+   */
+  getAuth(): OutlookAuth {
+    return this.auth;
+  }
+
+  /**
    * Set the main window reference for the auth popup.
    * Must be called after the main window is created.
    */
