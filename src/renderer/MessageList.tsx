@@ -96,22 +96,37 @@ const markdownComponents = {
         </a>
       );
     }
-    // file:// links — open with system default application
+    // file:// links — render as <span> to completely prevent Electron navigation.
+    // Using <a> (even with href="#") triggers will-navigate which opens a browser.
     if (href && href.startsWith('file://')) {
-      const filePath = decodeURIComponent(new URL(href).pathname);
       return (
-        <a
-          {...rest}
-          href="#"
+        <span
+          role="link"
+          tabIndex={0}
           onClick={(e: React.MouseEvent) => {
             e.preventDefault();
             e.stopPropagation();
-            (window as any).api?.openFilePath(filePath);
+            try {
+              const filePath = decodeURIComponent(new URL(href).pathname);
+              (window as any).api?.openFilePath(filePath);
+            } catch (err) {
+              console.error('[file-link] Failed to open:', href, err);
+            }
           }}
-          style={{ cursor: 'pointer' }}
+          onKeyDown={(e: React.KeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              try {
+                const filePath = decodeURIComponent(new URL(href).pathname);
+                (window as any).api?.openFilePath(filePath);
+              } catch (err) {
+                console.error('[file-link] Failed to open:', href, err);
+              }
+            }
+          }}
+          style={{ color: '#bb86fc', textDecoration: 'underline', cursor: 'pointer' }}
         >
           {children}
-        </a>
+        </span>
       );
     }
     // External links — open in browser
