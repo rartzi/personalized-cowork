@@ -783,7 +783,7 @@ function App() {
   const [streamingContent, setStreamingContent] = useState('');
   const [activeTools, setActiveTools] = useState<ToolExecution[]>([]);
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
-  const [showToolsModal, setShowToolsModal] = useState(false);
+
   const [voiceMode, setVoiceMode] = useState(false);
   const [showToolExecutions, setShowToolExecutions] = useState(() => {
     // Load preference from localStorage, default to false
@@ -792,7 +792,7 @@ function App() {
   });
 
   // Artifact editor state (multi-tab)
-  const [editorVisible, setEditorVisible] = useState(false);
+  const [editorVisible, setEditorVisible] = useState(true);
   const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
   const [activeTabId, setActiveTabId] = useState('');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
@@ -809,15 +809,7 @@ function App() {
 
 
   // Skills modal state
-  const [showSkills, setShowSkills] = useState(false);
-  const [skillsList, setSkillsList] = useState<any[]>([]);
-  const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const [skillEditContent, setSkillEditContent] = useState('');
-  const [skillsLoading, setSkillsLoading] = useState(false);
-  const [skillsError, setSkillsError] = useState<string | null>(null);
-  const [skillView, setSkillView] = useState<'list' | 'view' | 'edit'>('list');
-  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({ 'personal': true, 'built-in': true, 'enterprise': true });
+
 
 
   // Image attachments state
@@ -1848,99 +1840,102 @@ function App() {
     textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
   };
 
-  // ─── Skills helpers ──────────────────────────────────────────────────
+  // ─── Skills & Tools in Editor ──────────────────────────────────────
 
-  const loadSkillsList = async () => {
-    setSkillsLoading(true);
-    setSkillsError(null);
+  const showSkillsInEditor = async () => {
     try {
       const result = await window.api.skillsList();
-      if (result.success) {
-        setSkillsList(result.skills || []);
-      } else {
-        setSkillsError(result.error || 'Failed to load skills');
+      const skills = result.success ? (result.skills || []) : [];
+      const sourceLabels: Record<string, string> = {
+        personal: '👤 Personal Skills',
+        'built-in': '📦 Built-in Skills',
+        enterprise: '🏢 Enterprise Skills',
+      };
+      const groups: Record<string, any[]> = {};
+      for (const skill of skills) {
+        const src = skill.source || 'built-in';
+        if (!groups[src]) groups[src] = [];
+        groups[src].push(skill);
       }
-    } catch (err: any) {
-      setSkillsError(err.message || 'Failed to load skills');
-    } finally {
-      setSkillsLoading(false);
-    }
-  };
-
-  const openSkillsModal = async () => {
-    setShowSkills(true);
-    setSkillView('list');
-    setSelectedSkill(null);
-    setDeleteConfirm(null);
-    await loadSkillsList();
-  };
-
-  const viewSkill = async (name: string) => {
-    setSelectedSkill(name);
-    setSkillsError(null);
-    try {
-      const result = await window.api.skillsGetRaw(name);
-      if (result.success) {
-        setSkillEditContent(result.content || '');
-        setSkillView('view');
-      } else {
-        setSkillsError(result.error || 'Failed to load skill');
+      const lines = ['# ⚡ Skills\n'];
+      for (const src of ['personal', 'built-in', 'enterprise']) {
+        if (!groups[src]?.length) continue;
+        lines.push(`## ${sourceLabels[src]}\n`);
+        for (const s of groups[src]) {
+          lines.push(`### ${s.name}`);
+          lines.push(`${s.description || '_No description_'}\n`);
+          if (s.tags?.length) lines.push(`**Tags:** ${s.tags.join(', ')}\n`);
+        }
       }
-    } catch (err: any) {
-      setSkillsError(err.message || 'Failed to load skill');
-    }
-  };
-
-  const startEditSkill = () => {
-    setSkillView('edit');
-  };
-
-  const saveSkill = async () => {
-    if (!selectedSkill) return;
-    setSkillsError(null);
-    try {
-      const result = await window.api.skillsSaveRaw(selectedSkill, skillEditContent);
-      if (result.success) {
-        setSkillView('view');
-        await loadSkillsList();
-      } else {
-        setSkillsError(result.error || 'Failed to save skill');
-      }
-    } catch (err: any) {
-      setSkillsError(err.message || 'Failed to save skill');
-    }
-  };
-
-  const confirmDeleteSkill = async (name: string) => {
-    setSkillsError(null);
-    try {
-      const result = await window.api.skillsDelete(name);
-      if (result.success) {
-        setDeleteConfirm(null);
-        setSelectedSkill(null);
-        setSkillView('list');
-        await loadSkillsList();
-      } else {
-        setSkillsError(result.error || 'Failed to delete skill');
-      }
-    } catch (err: any) {
-      setSkillsError(err.message || 'Failed to delete skill');
-    }
-  };
-
-  const openSkillsDir = async () => {
-    try {
-      await window.api.skillsOpenDir();
+      if (skills.length === 0) lines.push('_No skills installed yet._\n');
+      const md = lines.join('\n');
+      const tabTitle = '⚡ Skills';
+      setEditorVisible(true);
+      setEditorTabs(prev => {
+        const existing = prev.find(t => t.title === tabTitle);
+        if (existing) {
+          setActiveTabId(existing.id);
+          return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+        }
+        const newTab = createTab(tabTitle, md, 'text');
+        setActiveTabId(newTab.id);
+        return [...prev, newTab];
+      });
     } catch {
       // ignore
     }
   };
 
-  const startNewSkillCreation = () => {
-    setShowSkills(false);
-    setInput('I want to create a new skill');
-    // Focus the textarea so user can customize the message or just hit Enter
-    setTimeout(() => textareaRef.current?.focus(), 100);
+  const showToolsInEditor = () => {
+    const localToolNames = [
+      'read_file', 'write_file', 'list_directory', 'execute_command', 'get_file_info',
+      'set_editor_content', 'get_editor_content', 'append_editor_content', 'save_editor_to_file',
+      'git_status', 'git_diff', 'git_add', 'git_commit', 'git_log', 'git_branch', 'git_checkout',
+      'search_in_file', 'replace_in_file', 'insert_at_line', 'delete_lines',
+    ];
+    const localTools = availableTools.filter(t => localToolNames.includes(t.name));
+    const gatewayTools = availableTools.filter(t => !localToolNames.includes(t.name));
+
+    const renderToolsMd = (tools: McpTool[]) => tools.map(t => {
+      const params = t.input_schema?.properties ? Object.entries(t.input_schema.properties) : [];
+      let md = `### ${t.name}\n${t.description || '_No description_'}\n`;
+      if (params.length > 0) {
+        md += '\n| Parameter | Type | Required | Description |\n|-----------|------|----------|-------------|\n';
+        for (const [name, schema] of params) {
+          const s = schema as any;
+          const req = t.input_schema.required?.includes(name) ? '✅' : '';
+          md += `| \`${name}\` | ${s.type || ''} | ${req} | ${s.description || ''} |\n`;
+        }
+      }
+      return md;
+    }).join('\n');
+
+    const lines = [`# 🔧 Available Tools (${availableTools.length})\n`];
+    if (localTools.length > 0) {
+      lines.push(`## 📁 Local Tools (${localTools.length})\n`);
+      lines.push('In-process tools for filesystem, git, code editing, and artifact editor operations.\n');
+      lines.push(renderToolsMd(localTools));
+    }
+    if (gatewayTools.length > 0) {
+      lines.push(`## 🌐 Gateway Tools (${gatewayTools.length})\n`);
+      lines.push('Remote tools from TrueFoundry MCP gateway.\n');
+      lines.push(renderToolsMd(gatewayTools));
+    }
+    if (availableTools.length === 0) lines.push('_No tools available._\n');
+
+    const md = lines.join('\n');
+    const tabTitle = '🔧 Tools';
+    setEditorVisible(true);
+    setEditorTabs(prev => {
+      const existing = prev.find(t => t.title === tabTitle);
+      if (existing) {
+        setActiveTabId(existing.id);
+        return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+      }
+      const newTab = createTab(tabTitle, md, 'text');
+      setActiveTabId(newTab.id);
+      return [...prev, newTab];
+    });
   };
 
   // ─── Editor tab helpers ────────────────────────────────────────────
@@ -2173,7 +2168,7 @@ function App() {
           </button>
           <button
             className="tools-button skills-button"
-            onClick={() => openSkillsModal()}
+            onClick={showSkillsInEditor}
             title="View Skills"
           >
             ⚡ Skills
@@ -2182,7 +2177,7 @@ function App() {
           {availableTools.length > 0 && (
             <button
               className="tools-button"
-              onClick={() => setShowToolsModal(!showToolsModal)}
+              onClick={showToolsInEditor}
               title="View available tools"
             >
               🔧 {availableTools.length} tools
@@ -2192,270 +2187,6 @@ function App() {
         </div>
       </header>
 
-      {showToolsModal && (
-        <div className="modal-overlay" onClick={() => setShowToolsModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>🔧 Available Tools</h2>
-              <button className="modal-close" onClick={() => setShowToolsModal(false)}>
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              {availableTools.length > 0 ? (
-                <>
-                  {(() => {
-                    // Known local tool names
-                    const localToolNames = [
-                      'read_file', 'write_file', 'list_directory', 'execute_command', 'get_file_info',
-                      'set_editor_content', 'get_editor_content', 'append_editor_content', 'save_editor_to_file',
-                      'git_status', 'git_diff', 'git_add', 'git_commit', 'git_log', 'git_branch', 'git_checkout',
-                      'search_in_file', 'replace_in_file', 'insert_at_line', 'delete_lines'
-                    ];
-
-                    const localTools = availableTools.filter(tool => localToolNames.includes(tool.name));
-                    const gatewayTools = availableTools.filter(tool => !localToolNames.includes(tool.name));
-
-                    const renderToolList = (tools: McpTool[]) => (
-                      <ul className="tools-list">
-                        {tools.map((tool, idx) => (
-                          <li key={idx} className="tool-item">
-                            <h3>{tool.name}</h3>
-                            <p>{tool.description}</p>
-                            {tool.input_schema.properties && Object.keys(tool.input_schema.properties).length > 0 && (
-                              <details className="tool-schema">
-                                <summary>Parameters ({Object.keys(tool.input_schema.properties).length})</summary>
-                                <div className="parameters-list">
-                                  {Object.entries(tool.input_schema.properties).map(([paramName, paramSchema]: [string, any]) => (
-                                    <div key={paramName} className="parameter-item">
-                                      <div className="parameter-header">
-                                        <code className="parameter-name">{paramName}</code>
-                                        {tool.input_schema.required?.includes(paramName) && (
-                                          <span className="parameter-required">required</span>
-                                        )}
-                                        {paramSchema.type && (
-                                          <span className="parameter-type">{paramSchema.type}</span>
-                                        )}
-                                      </div>
-                                      {paramSchema.description && (
-                                        <p className="parameter-description">{paramSchema.description}</p>
-                                      )}
-                                      {paramSchema.enum && (
-                                        <div className="parameter-enum">
-                                          Options: {paramSchema.enum.map((val: any) => (
-                                            <code key={val}>{String(val)}</code>
-                                          )).reduce((prev: any, curr: any) => [prev, ', ', curr])}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </details>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    );
-
-                    return (
-                      <>
-                        {localTools.length > 0 && (
-                          <details className="tool-group">
-                            <summary className="tool-group-header">
-                              📁 Local Tools ({localTools.length})
-                            </summary>
-                            <p className="tool-group-description">
-                              In-process tools for filesystem, git, code editing, and artifact editor operations
-                            </p>
-                            {renderToolList(localTools)}
-                          </details>
-                        )}
-
-                        {gatewayTools.length > 0 && (
-                          <details className="tool-group">
-                            <summary className="tool-group-header">
-                              🌐 Gateway Tools ({gatewayTools.length})
-                            </summary>
-                            <p className="tool-group-description">
-                              Remote tools from TrueFoundry MCP gateway
-                            </p>
-                            {renderToolList(gatewayTools)}
-                          </details>
-                        )}
-                      </>
-                    );
-                  })()}
-                </>
-              ) : (
-                <p>No tools available</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showSkills && (
-        <div className="modal-overlay" onClick={() => setShowSkills(false)}>
-          <div className="modal-content skills-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div className="skills-header-left">
-                {skillView !== 'list' && (
-                  <button className="skills-back-btn" onClick={() => { setSkillView('list'); setSelectedSkill(null); setSkillsError(null); setDeleteConfirm(null); }}>
-                    ← Back
-                  </button>
-                )}
-                <h2>⚡ Skills</h2>
-              </div>
-              <div className="skills-header-right">
-                {skillView === 'list' && (
-                  <button className="skills-new-btn" onClick={startNewSkillCreation} title="Create new skill">
-                    ➕ New
-                  </button>
-                )}
-                <button className="skills-folder-btn" onClick={openSkillsDir} title="Open skills folder">
-                  📂
-                </button>
-                <button className="modal-close" onClick={() => setShowSkills(false)}>
-                  ✕
-                </button>
-              </div>
-            </div>
-            <div className="modal-body skills-body">
-              {skillsError && (
-                <div className="skills-error">⚠️ {skillsError}</div>
-              )}
-
-              {skillView === 'list' && (
-                <>
-                  {skillsLoading ? (
-                    <div className="skills-loading">Loading skills...</div>
-                  ) : skillsList.length === 0 ? (
-                    <div className="skills-empty">
-                      <span className="skills-empty-icon">📦</span>
-                      <h3>No skills yet</h3>
-                      <p>Create skills by chatting with me, or add SKILL.md files to the skills folder.</p>
-                      <div className="skills-empty-actions">
-                        <button className="skills-create-btn" onClick={startNewSkillCreation}>
-                          ➕ Create a Skill
-                        </button>
-                        <button className="skills-open-folder-btn" onClick={openSkillsDir}>
-                          Open Skills Folder
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="skills-list">
-                      {(() => {
-                        const groups: Record<string, any[]> = {};
-                        const sourceOrder = ['personal', 'built-in', 'enterprise'];
-                        const sourceLabels: Record<string, string> = {
-                          'personal': '👤 Personal Skills',
-                          'built-in': '📦 Built-in Skills',
-                          'enterprise': '🏢 Enterprise Skills',
-                        };
-                        for (const skill of skillsList) {
-                          const src = skill.source || 'built-in';
-                          if (!groups[src]) groups[src] = [];
-                          groups[src].push(skill);
-                        }
-                        return sourceOrder
-                          .filter(src => groups[src] && groups[src].length > 0)
-                          .map(src => (
-                            <div key={src} className={`skills-group ${collapsedGroups[src] ? 'collapsed' : ''}`}>
-                              <h3
-                                className={`skills-group-title skills-group-${src}`}
-                                onClick={() => setCollapsedGroups(prev => ({ ...prev, [src]: !prev[src] }))}
-                              >
-                                <span className={`skills-group-chevron ${collapsedGroups[src] ? 'collapsed' : ''}`}>▶</span>
-                                {sourceLabels[src] || src}
-                                <span className="skills-group-count">{groups[src].length}</span>
-                              </h3>
-                              <div className={`skills-group-items ${collapsedGroups[src] ? 'collapsed' : ''}`}>
-                                {groups[src].map((skill: any) => (
-                                  <div key={skill.name} className="skill-card" onClick={() => viewSkill(skill.name)}>
-                                    <div className="skill-card-header">
-                                      <span className="skill-card-name">{skill.name}</span>
-                                    </div>
-                                    <p className="skill-card-desc">{skill.description}</p>
-                                    {skill.tags && skill.tags.length > 0 && (
-                                      <div className="skill-card-tags">
-                                        {skill.tags.map((tag: string) => (
-                                          <span key={tag} className="skill-tag">{tag}</span>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ));
-                      })()}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {skillView === 'view' && selectedSkill && (() => {
-                const skillInfo = skillsList.find((s: any) => s.name === selectedSkill);
-                const isPersonal = skillInfo?.source === 'personal';
-                return (
-                <div className="skill-detail">
-                  <div className="skill-detail-header">
-                    <span className={`skill-source-badge skill-source-${skillInfo?.source || 'built-in'}`}>
-                      {skillInfo?.source || 'built-in'}
-                    </span>
-                  </div>
-                  <div className="skill-detail-actions">
-                    {isPersonal && (
-                      <>
-                        <button className="skill-action-btn skill-edit-btn" onClick={startEditSkill}>
-                          ✏️ Edit
-                        </button>
-                        {deleteConfirm === selectedSkill ? (
-                          <div className="skill-delete-confirm">
-                            <span>Delete this skill?</span>
-                            <button className="skill-action-btn skill-delete-yes" onClick={() => confirmDeleteSkill(selectedSkill)}>
-                              Yes, delete
-                            </button>
-                            <button className="skill-action-btn skill-delete-no" onClick={() => setDeleteConfirm(null)}>
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button className="skill-action-btn skill-delete-btn" onClick={() => setDeleteConfirm(selectedSkill)}>
-                            🗑️ Delete
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <pre className="skill-raw-content">{skillEditContent}</pre>
-                </div>
-                );
-              })()}
-
-              {skillView === 'edit' && selectedSkill && (
-                <div className="skill-detail">
-                  <div className="skill-detail-actions">
-                    <button className="skill-action-btn skill-save-btn" onClick={saveSkill}>
-                      💾 Save
-                    </button>
-                    <button className="skill-action-btn skill-cancel-btn" onClick={() => { setSkillView('view'); setSkillsError(null); }}>
-                      Cancel
-                    </button>
-                  </div>
-                  <textarea
-                    className="skill-edit-textarea"
-                    value={skillEditContent}
-                    onChange={(e) => setSkillEditContent(e.target.value)}
-                    spellCheck={false}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
 
       <div className={`main-content ${editorVisible ? 'split-view' : ''}`} ref={mainContentRef}>
         {/* Docked Workspace Navigator */}
