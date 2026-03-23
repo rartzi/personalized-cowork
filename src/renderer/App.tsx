@@ -965,6 +965,19 @@ function App() {
     }
   }, [messages, streamingContent]);
 
+  // Scroll to bottom when switching conversations
+  useEffect(() => {
+    if (chatContainerRef.current && activeConversationId) {
+      isNearBottomRef.current = true;
+      // Use requestAnimationFrame to scroll after React renders the new messages
+      requestAnimationFrame(() => {
+        if (chatContainerRef.current) {
+          chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+        }
+      });
+    }
+  }, [activeConversationId]);
+
   // Auto-save conversation whenever messages change, and keep messagesMapRef in sync
   useEffect(() => {
     if (messages.length > 0 && activeConversationId) {
