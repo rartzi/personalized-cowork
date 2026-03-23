@@ -1914,8 +1914,13 @@ function createWindow() {
 
   // Prevent the main window from navigating away from the app
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    // Allow file:// (initial load and reloads)
-    if (url.startsWith('file://')) return;
+    // file:// links clicked in app content — open with system default app, don't navigate
+    if (url.startsWith('file://')) {
+      event.preventDefault();
+      const filePath = decodeURIComponent(new URL(url).pathname);
+      shell.openPath(filePath);
+      return;
+    }
     // In dev mode, allow localhost navigations (HMR) UNLESS they contain avatar://
     if (url.startsWith('http://localhost') && !url.includes('avatar://')) return;
     // Block ALL other navigation
@@ -2836,7 +2841,13 @@ function setupIpcHandlers() {
 
       // Prevent the editor window from navigating away
       editorWindow.webContents.on('will-navigate', (event, url) => {
-        if (url.startsWith('file://')) return;
+        // file:// links clicked in editor content — open with system default app
+        if (url.startsWith('file://')) {
+          event.preventDefault();
+          const filePath = decodeURIComponent(new URL(url).pathname);
+          shell.openPath(filePath);
+          return;
+        }
         if (url.startsWith('http://localhost') && !url.includes('avatar://')) return;
         event.preventDefault();
         console.log('[editor will-navigate] blocked:', url);

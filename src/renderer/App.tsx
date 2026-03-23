@@ -560,7 +560,20 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
           placeholder="Start typing or ask the assistant to create content here..."
         />
       ) : (
-        <div className="editor-preview">
+        <div className="editor-preview" onClick={(e) => {
+          // Intercept clicks on file:// links at the container level
+          const target = e.target as HTMLElement;
+          const anchor = target.closest('a[href^="file://"]') || (target.tagName === 'A' && (target as HTMLAnchorElement).href?.startsWith('file://') ? target : null);
+          if (anchor) {
+            e.preventDefault();
+            e.stopPropagation();
+            const href = (anchor as HTMLAnchorElement).href;
+            const filePath = decodeURIComponent(new URL(href).pathname);
+            console.log('[editor-preview] Intercepted file:// click:', filePath);
+            (window as any).api?.openFilePath(filePath);
+            return;
+          }
+        }}>
           {tab.content ? (
             <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
               {tab.content}
