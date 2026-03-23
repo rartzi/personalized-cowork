@@ -252,6 +252,9 @@ declare global {
       workspaceCreateProject: (params: { title: string; body?: string }) => Promise<{ success: boolean; project?: any; error?: string }>;
       workspaceUpdateProject: (params: { id: string; title?: string; status?: string; body?: string }) => Promise<{ success: boolean; project?: any; error?: string }>;
       workspaceDeleteProject: (id: string) => Promise<{ success: boolean; error?: string }>;
+      workspaceMoveTaskToProject: (taskId: string, projectId: string) => Promise<{ success: boolean; error?: string }>;
+      workspaceDetachTaskFromProject: (taskId: string) => Promise<{ success: boolean; error?: string }>;
+
 
     };
   }
@@ -2555,6 +2558,104 @@ function App() {
 
         )}
         </div>
+        {error && <div className="error-message">{error}</div>}
+
+        <div className="input-area" onDrop={handleDrop} onDragOver={handleDragOver}>
+          {pendingImages.length > 0 && (
+            <div className="pending-images">
+              {pendingImages.map(img => (
+                <div key={img.id} className="pending-image-wrapper">
+                  <img src={img.dataUrl} alt={img.name || 'attachment'} className="pending-image" />
+                  <button
+                    className="pending-image-remove"
+                    onClick={() => removePendingImage(img.id)}
+                    title="Remove image"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {pendingFiles.length > 0 && (
+            <div className="pending-files">
+              {pendingFiles.map(file => (
+                <div key={file.id} className="pending-file-chip">
+                  <span className="pending-file-icon">📄</span>
+                  <span className="pending-file-name" title={file.path}>{file.name}</span>
+                  <button
+                    className="pending-file-remove"
+                    onClick={() => removePendingFile(file.id)}
+                    title="Remove file"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="input-row">
+            <button
+              className="attach-button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Attach file"
+              disabled={isLoading}
+            >
+              📎
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="*/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const files = e.target.files;
+                if (files) {
+                  for (let i = 0; i < files.length; i++) {
+                    addFile(files[i]);
+                  }
+                }
+                e.target.value = '';
+              }}
+            />
+            <VoiceInput
+              onTranscript={(text) => {
+                setInput(prev => prev ? prev + ' ' + text : text);
+                // Focus textarea after voice input
+                setTimeout(() => textareaRef.current?.focus(), 50);
+              }}
+              onAutoSend={(text) => {
+                // Silence-detected stop → set input and flag auto-send
+                voiceAutoSendPendingRef.current = true;
+                setInput(prev => prev ? prev + ' ' + text : text);
+              }}
+              disabled={isLoading}
+            />
+
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={handleInputChange}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder="Ask anything... (paste images or drop files here)"
+              disabled={isLoading}
+              rows={1}
+            />
+            {isLoading ? (
+              <button className="stop-button" onClick={() => window.api.abortStream()}>
+                <span className="stop-spinner"></span>
+                <span className="stop-label">Stop</span>
+              </button>
+            ) : (
+              <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0}>
+                Send
+              </button>
+            )}
+          </div>
+        </div>
+
         </div>{/* end chat-area */}
 
         {editorVisible && (
@@ -2614,104 +2715,6 @@ function App() {
             )}
           </div>
         )}
-      </div>
-
-      {error && <div className="error-message">{error}</div>}
-
-      <div className="input-area" onDrop={handleDrop} onDragOver={handleDragOver}>
-        {pendingImages.length > 0 && (
-          <div className="pending-images">
-            {pendingImages.map(img => (
-              <div key={img.id} className="pending-image-wrapper">
-                <img src={img.dataUrl} alt={img.name || 'attachment'} className="pending-image" />
-                <button
-                  className="pending-image-remove"
-                  onClick={() => removePendingImage(img.id)}
-                  title="Remove image"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        {pendingFiles.length > 0 && (
-          <div className="pending-files">
-            {pendingFiles.map(file => (
-              <div key={file.id} className="pending-file-chip">
-                <span className="pending-file-icon">📄</span>
-                <span className="pending-file-name" title={file.path}>{file.name}</span>
-                <button
-                  className="pending-file-remove"
-                  onClick={() => removePendingFile(file.id)}
-                  title="Remove file"
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="input-row">
-          <button
-            className="attach-button"
-            onClick={() => fileInputRef.current?.click()}
-            title="Attach file"
-            disabled={isLoading}
-          >
-            📎
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="*/*"
-            multiple
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const files = e.target.files;
-              if (files) {
-                for (let i = 0; i < files.length; i++) {
-                  addFile(files[i]);
-                }
-              }
-              e.target.value = '';
-            }}
-          />
-          <VoiceInput
-            onTranscript={(text) => {
-              setInput(prev => prev ? prev + ' ' + text : text);
-              // Focus textarea after voice input
-              setTimeout(() => textareaRef.current?.focus(), 50);
-            }}
-            onAutoSend={(text) => {
-              // Silence-detected stop → set input and flag auto-send
-              voiceAutoSendPendingRef.current = true;
-              setInput(prev => prev ? prev + ' ' + text : text);
-            }}
-            disabled={isLoading}
-          />
-
-          <textarea
-            ref={textareaRef}
-            value={input}
-            onChange={handleInputChange}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            placeholder="Ask anything... (paste images or drop files here)"
-            disabled={isLoading}
-            rows={1}
-          />
-          {isLoading ? (
-            <button className="stop-button" onClick={() => window.api.abortStream()}>
-              <span className="stop-spinner"></span>
-              <span className="stop-label">Stop</span>
-            </button>
-          ) : (
-            <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0}>
-              Send
-            </button>
-          )}
-        </div>
       </div>
     </div>
   );
