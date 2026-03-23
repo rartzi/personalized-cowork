@@ -18,7 +18,8 @@ import {
   Chunk, FileState, IndexMetadata, RagConfig, DEFAULT_RAG_CONFIG, DEFAULT_EXCLUDES,
   LANGUAGE_MAP,
 } from './rag-types';
-import { chunkFile } from './rag-chunker';
+import { chunkFile, chunkPdfPages } from './rag-chunker';
+import { extractPdfText } from './rag-pdf-extractor';
 import { BM25Engine } from './rag-search';
 import { RagStore } from './rag-store';
 
@@ -63,6 +64,14 @@ function hashFile(content: string): string {
   return crypto.createHash('sha256').update(content).digest('hex').slice(0, 16);
 }
 
+/** Check if a file is a PDF (needs special binary handling) */
+function isPdfFile(filePath: string): boolean {
+  return path.extname(filePath).toLowerCase() === '.pdf';
+}
+
+/** Max file size for PDFs (10MB — they compress well, text is small) */
+const PDF_MAX_FILE_SIZE = 10_485_760;
+
 /**
  * Recursively scan a directory for indexable files.
  * Respects exclude patterns and max file size.
@@ -92,7 +101,8 @@ async function scanDirectory(
       } else if (entry.isFile() && isIndexable(fullPath)) {
         try {
           const stat = await fs.stat(fullPath);
-          if (stat.size <= maxFileSize) {
+          const sizeLimit = isPdfFile(fullPath) ? PDF_MAX_FILE_SIZE : maxFileSize;
+          if (stat.size <= sizeLimit) {
             files.push(fullPath);
           }
         } catch {
@@ -190,19 +200,41 @@ export class RagIndexer {
           }
         }
 
-        // Read and chunk the file
-        const content = await fs.readFile(filePath, 'utf-8');
-        const chunks = chunkFile(filePath, content, this.config);
+        // Read and chunk the file (PDF vs text)
+        let chunks: Chunk[];
+
+        if (isPdfFile(filePath)) {
+          // PDF: binary extraction → page-level chunking
+          try {
+            const extraction = await extractPdfText(filePath);
+            chunks = chunkPdfPages(filePath, extraction.pages, extraction.metadata, this.config);
+            // For hash, use a summary string (avoid reading entire binary)
+            const hashInput = `pdf:${extraction.totalPages}:${stat.size}:${stat.mtime.toISOString()}`;
+            newFileStates.set(filePath, {
+              filePath,
+              mtime,
+              size: stat.size,
+              chunkCount: chunks.length,
+              hash: hashFile(hashInput),
+            });
+          } catch (e) {
+            console.warn(`RAG: Failed to extract PDF ${filePath}:`, e);
+            continue; // Skip unreadable PDFs
+          }
+        } else {
+          // Text files: read as UTF-8 → language-aware chunking
+          const content = await fs.readFile(filePath, 'utf-8');
+          chunks = chunkFile(filePath, content, this.config);
+          newFileStates.set(filePath, {
+            filePath,
+            mtime,
+            size: stat.size,
+            chunkCount: chunks.length,
+            hash: hashFile(content),
+          });
+        }
+
         allChunks.push(...chunks);
-
-        newFileStates.set(filePath, {
-          filePath,
-          mtime,
-          size: stat.size,
-          chunkCount: chunks.length,
-          hash: hashFile(content),
-        });
-
         filesIndexed++;
       } catch {
         // Skip files that can't be read
