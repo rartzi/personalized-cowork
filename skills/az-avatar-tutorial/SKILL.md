@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.5.0
+version: 1.6.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -71,7 +71,7 @@ Present a quick overview of what you can do. Use a concise bullet list:
 **📋 Editor** — A built-in multi-tab artifact editor — each task gets its own tabs, and they persist across restarts
 **🧠 Memory** — Long-term and short-term memory that persists across sessions
 **🎯 Skills** — Reusable instruction sets that guide specific tasks
-**📋 Workspace** — Built-in project & task management with a navigator sidebar — drag-and-drop, inline rename, archiving
+**📋 Workspace** — Built-in project & task management with a navigator sidebar — drag-and-drop, inline rename, archiving, and **parallel task execution** (work on multiple tasks simultaneously)
 **🤖 A2A Agents** — Discover and collaborate with other AI agents on the network via Google's A2A protocol
 **🔌 MCPs** — Connect to external services via the Model Context Protocol
 
@@ -105,6 +105,7 @@ Show the workspace navigator (should already be open by default on the left side
 - **Auto-promote**: tasks automatically move from To Do → In Progress when you send the first message
 - **Archive**: completed tasks move to a collapsible archive section — they're preserved, not deleted
 - **Fold/unfold persistence**: navigator section states survive app restarts
+- **Task parallelization**: multiple tasks can run **simultaneously** — each task has its own conversation, so you can start one task, switch to another while the first is still streaming, and come back later. The spinning indicator in the navigator shows which tasks are actively generating. This lets you work like a manager delegating to parallel workers.
 - All data is stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
 
 ### Step 6: Deep Dive — Terminal & CLI Access
@@ -179,6 +180,7 @@ Suggest concrete things they could try right now, personalized to their role:
 6. "Say: 'Find a file on SharePoint and download it for me'"
 7. "Say: 'Build me an MCP server for our team's API'"
 8. "Toggle voice mode and have a spoken conversation"
+9. "Create a project with 3 tasks, then work on them in parallel — switch between tasks while they're all streaming"
 
 End with: **"Chat is work. And the agent is yours."** 🎯
 
