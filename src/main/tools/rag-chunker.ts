@@ -16,6 +16,7 @@ import {
   Chunk, ChunkType, RagConfig, DEFAULT_RAG_CONFIG, LANGUAGE_MAP,
 } from './rag-types';
 import type { PdfPage } from './rag-pdf-extractor';
+import type { DocxElement } from './rag-docx-extractor';
 
 /** Compute a short content hash for change detection */
 function hashContent(content: string): string {
@@ -165,6 +166,176 @@ export function chunkPdfPages(
 
   return chunks;
 }
+
+
+/**
+ * Chunk a Word document (.docx) by sections.
+ *
+ * Groups content by headings: each heading + the paragraphs/tables/lists
+ * below it (until the next heading of equal or higher level) become one chunk.
+ * This mirrors how people read documents — by section.
+ *
+ * If the document has no headings, falls back to paragraph-group chunking
+ * with the configured max chunk size.
+ *
+ * @param filePath - Path to the source .docx file
+ * @param elements - Pre-extracted structural elements from DocxExtraction
+ * @param metadata - Document metadata (title, author, etc.)
+ * @param config - RAG configuration
+ */
+export function chunkDocxSections(
+  filePath: string,
+  elements: DocxElement[],
+  metadata?: Record<string, string>,
+  config: RagConfig = DEFAULT_RAG_CONFIG,
+): Chunk[] {
+  const chunks: Chunk[] = [];
+  const language = 'docx';
+
+  // Add a metadata chunk if we have title/author info
+  if (metadata && Object.keys(metadata).length > 0) {
+    const metaLines = Object.entries(metadata)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+    const metaContent = `[Document Metadata]\n${metaLines}`;
+    chunks.push({
+      id: chunkId(filePath, 0, 0),
+      filePath,
+      startLine: 0,
+      endLine: 0,
+      content: metaContent,
+      type: 'section',
+      symbol: metadata.title || 'metadata',
+      language,
+      contentHash: hashContent(metaContent),
+    });
+  }
+
+  // Check if the document has any headings
+  const hasHeadings = elements.some(e => e.type === 'heading');
+
+  if (hasHeadings) {
+    // Section-based chunking: group by headings
+    let sectionStart = -1;
+    let sectionHeading = '';
+    let sectionLevel = 0;
+    let sectionLines: string[] = [];
+    let sectionIdx = 0;
+
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+
+      if (el.type === 'heading') {
+        // Flush previous section
+        if (sectionLines.length > 0) {
+          sectionIdx++;
+          pushDocxSection(chunks, filePath, sectionLines, sectionIdx,
+            sectionHeading, language, config);
+        }
+        sectionStart = i;
+        sectionHeading = el.text;
+        sectionLevel = el.level || 1;
+        sectionLines = [`${'#'.repeat(sectionLevel)} ${el.text}`];
+      } else {
+        // Add to current section (or pre-heading content)
+        const prefix = el.type === 'list-item' ? '- ' :
+                       el.type === 'table-row' ? '| ' : '';
+        sectionLines.push(`${prefix}${el.text}`);
+      }
+    }
+
+    // Flush last section
+    if (sectionLines.length > 0) {
+      sectionIdx++;
+      pushDocxSection(chunks, filePath, sectionLines, sectionIdx,
+        sectionHeading, language, config);
+    }
+  } else {
+    // No headings — chunk by paragraph groups (like generic chunking)
+    let currentLines: string[] = [];
+    let groupIdx = 0;
+
+    for (const el of elements) {
+      const prefix = el.type === 'list-item' ? '- ' :
+                     el.type === 'table-row' ? '| ' : '';
+      currentLines.push(`${prefix}${el.text}`);
+
+      // Split when we accumulate enough lines
+      if (currentLines.length >= config.maxChunkLines) {
+        groupIdx++;
+        pushDocxSection(chunks, filePath, currentLines, groupIdx,
+          `Section ${groupIdx}`, language, config);
+        currentLines = [];
+      }
+    }
+
+    // Flush remaining
+    if (currentLines.length > 0) {
+      groupIdx++;
+      pushDocxSection(chunks, filePath, currentLines, groupIdx,
+        `Section ${groupIdx}`, language, config);
+    }
+  }
+
+  return chunks;
+}
+
+/**
+ * Helper: create a chunk from a docx section, splitting if too large.
+ */
+function pushDocxSection(
+  chunks: Chunk[],
+  filePath: string,
+  lines: string[],
+  sectionIdx: number,
+  symbol: string,
+  language: string,
+  config: RagConfig,
+): void {
+  const content = lines.join('\n');
+  if (!content.trim()) return;
+
+  if (lines.length <= config.maxChunkLines * 1.5) {
+    // Section fits in one chunk
+    chunks.push({
+      id: chunkId(filePath, sectionIdx, sectionIdx),
+      filePath,
+      startLine: sectionIdx,
+      endLine: sectionIdx,
+      content,
+      type: 'section',
+      symbol,
+      language,
+      contentHash: hashContent(content),
+    });
+  } else {
+    // Large section — sub-chunk with overlap
+    const step = config.maxChunkLines - config.overlapLines;
+    let partNum = 0;
+
+    for (let i = 0; i < lines.length; i += step) {
+      partNum++;
+      const end = Math.min(i + config.maxChunkLines, lines.length);
+      const subText = lines.slice(i, end).join('\n');
+      const subContent = `[${symbol} - part ${partNum}]\n${subText}`;
+
+      chunks.push({
+        id: chunkId(filePath, sectionIdx, sectionIdx * 1000 + partNum),
+        filePath,
+        startLine: sectionIdx,
+        endLine: sectionIdx,
+        content: subContent,
+        type: 'section',
+        symbol: `${symbol} (part ${partNum})`,
+        language,
+        contentHash: hashContent(subContent),
+      });
+
+      if (end >= lines.length) break;
+    }
+  }
+}
+
 
 /**
  * TypeScript/JavaScript chunker — splits by declarations AND methods.

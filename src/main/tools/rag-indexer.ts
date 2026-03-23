@@ -18,8 +18,9 @@ import {
   Chunk, FileState, IndexMetadata, RagConfig, DEFAULT_RAG_CONFIG, DEFAULT_EXCLUDES,
   LANGUAGE_MAP,
 } from './rag-types';
-import { chunkFile, chunkPdfPages } from './rag-chunker';
+import { chunkFile, chunkPdfPages, chunkDocxSections } from './rag-chunker';
 import { extractPdfText } from './rag-pdf-extractor';
+import { extractDocxText } from './rag-docx-extractor';
 import { BM25Engine } from './rag-search';
 import { RagStore } from './rag-store';
 
@@ -69,8 +70,21 @@ function isPdfFile(filePath: string): boolean {
   return path.extname(filePath).toLowerCase() === '.pdf';
 }
 
+/** Check if a file is a Word document (needs special binary handling) */
+function isDocxFile(filePath: string): boolean {
+  return path.extname(filePath).toLowerCase() === '.docx';
+}
+
+/** Check if a file needs binary extraction (PDF or DOCX) */
+function isBinaryDocument(filePath: string): boolean {
+  return isPdfFile(filePath) || isDocxFile(filePath);
+}
+
 /** Max file size for PDFs (10MB — they compress well, text is small) */
 const PDF_MAX_FILE_SIZE = 10_485_760;
+
+/** Max file size for DOCX (10MB) */
+const DOCX_MAX_FILE_SIZE = 10_485_760;
 
 /**
  * Recursively scan a directory for indexable files.
@@ -101,7 +115,8 @@ async function scanDirectory(
       } else if (entry.isFile() && isIndexable(fullPath)) {
         try {
           const stat = await fs.stat(fullPath);
-          const sizeLimit = isPdfFile(fullPath) ? PDF_MAX_FILE_SIZE : maxFileSize;
+          const sizeLimit = isPdfFile(fullPath) ? PDF_MAX_FILE_SIZE :
+                           isDocxFile(fullPath) ? DOCX_MAX_FILE_SIZE : maxFileSize;
           if (stat.size <= sizeLimit) {
             files.push(fullPath);
           }
@@ -220,6 +235,23 @@ export class RagIndexer {
           } catch (e) {
             console.warn(`RAG: Failed to extract PDF ${filePath}:`, e);
             continue; // Skip unreadable PDFs
+          }
+        } else if (isDocxFile(filePath)) {
+          // Word: binary extraction → section-level chunking
+          try {
+            const extraction = await extractDocxText(filePath);
+            chunks = chunkDocxSections(filePath, extraction.elements, extraction.metadata, this.config);
+            const hashInput = `docx:${extraction.paragraphCount}:${stat.size}:${stat.mtime.toISOString()}`;
+            newFileStates.set(filePath, {
+              filePath,
+              mtime,
+              size: stat.size,
+              chunkCount: chunks.length,
+              hash: hashFile(hashInput),
+            });
+          } catch (e) {
+            console.warn(`RAG: Failed to extract DOCX ${filePath}:`, e);
+            continue; // Skip unreadable DOCX files
           }
         } else {
           // Text files: read as UTF-8 → language-aware chunking
