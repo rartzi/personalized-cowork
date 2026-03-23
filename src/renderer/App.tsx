@@ -53,6 +53,8 @@ import VoiceInput from './VoiceInput';
 import WorkspaceNavigator from './WorkspaceNavigator';
 import TaskView from './TaskView';
 import ProjectHeader from './ProjectHeader';
+import { ContextIndicator } from './ContextIndicator';
+
 // ProjectView no longer rendered inline — project description shown in editor
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
 import './workspace.css';
@@ -255,6 +257,8 @@ declare global {
       workspaceMoveTaskToProject: (taskId: string, projectId: string) => Promise<{ success: boolean; error?: string }>;
       workspaceDetachTaskFromProject: (taskId: string) => Promise<{ success: boolean; error?: string }>;
       resetContext: (id?: string) => Promise<{ success: boolean; error?: string }>;
+      onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => () => void;
+
     };
   }
 }
@@ -852,6 +856,10 @@ function App() {
   const [pendingImages, setPendingImages] = useState<ImageAttachment[]>([]);
   const [pendingFiles, setPendingFiles] = useState<FileAttachment[]>([]);
 
+  // Context window usage tracking
+  const [contextUsage, setContextUsage] = useState<{ percent: number; tokens: number; maxTokens: number }>({ percent: 0, tokens: 0, maxTokens: 200000 });
+
+
 
   // Fullscreen state (for header padding adjustment)
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -1333,6 +1341,15 @@ function App() {
     });
     return () => unsubscribe();
   }, []);
+  // Listen for context usage updates from main process
+  useEffect(() => {
+    const unsubscribe = window.api.onContextUsage((data) => {
+      setContextUsage(data);
+    });
+    return () => unsubscribe();
+  }, []);
+
+
 
 
 
@@ -1518,6 +1535,7 @@ function App() {
         setStreamingContent('');
         streamingContentRef.current = '';
         setActiveTools([]);
+        setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
       }
     } catch (err) {
       console.error('Failed to create new conversation:', err);
@@ -1567,6 +1585,7 @@ function App() {
         setActiveProjectId(null);
         setShowProjectView(false);
         setError(null);
+        setContextUsage({ percent: 0, tokens: 0, maxTokens: 200000 });
 
         // Restore streaming state if the target conversation has a background stream
         if (streamingConversationsRef.current.has(id)) {
@@ -2332,6 +2351,7 @@ function App() {
             projectId={activeProjectId}
             onClose={() => setActiveProjectId(null)}
             onResetContext={handleResetContext}
+            contextUsage={contextUsage}
           />
         )}
         {/* Task header bar when working on a task */}
@@ -2349,6 +2369,7 @@ function App() {
               });
             }}
             onResetContext={handleResetContext}
+            contextUsage={contextUsage}
           />
         )}
         {/* Minimal header bar when no task/project is active — just shows reset context */}
@@ -2356,6 +2377,7 @@ function App() {
           <div className="task-view-header minimal-header">
             <div className="task-view-left" />
             <div className="task-view-right">
+              <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
               <button
                 className="reset-context-btn"
                 onClick={handleResetContext}

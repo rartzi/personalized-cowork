@@ -239,6 +239,13 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('tts-stop', handler);
   },
 
+  // Context window usage indicator
+  onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => {
+    const handler = (_event: any, data: { percent: number; tokens: number; maxTokens: number }) => callback(data);
+    ipcRenderer.on('context-usage', handler);
+    return () => ipcRenderer.removeListener('context-usage', handler);
+  },
+
   // A2A: listen for incoming agent-to-agent messages
   onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string; senderUrl?: string }) => void) => {
     const handler = (_event: any, data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string; senderUrl?: string }) => callback(data);

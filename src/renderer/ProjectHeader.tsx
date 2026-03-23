@@ -3,11 +3,13 @@
  * Displays project title, status, and quick actions.
  */
 import React, { useState, useEffect, useCallback } from 'react';
+import { ContextIndicator } from './ContextIndicator';
 
 interface Props {
   projectId: string;
   onClose: () => void;
   onResetContext?: () => void;
+  contextUsage?: { percent: number; tokens: number; maxTokens: number };
 }
 
 const STATUS_EMOJI: Record<string, string> = {
@@ -17,7 +19,7 @@ const STATUS_EMOJI: Record<string, string> = {
   archived: '📦',
 };
 
-export default function ProjectHeader({ projectId, onClose, onResetContext }: Props) {
+export default function ProjectHeader({ projectId, onClose, onResetContext, contextUsage }: Props) {
   const [project, setProject] = useState<{ title: string; status: string; tasks?: any[] } | null>(null);
 
   const loadProject = useCallback(async () => {
@@ -47,6 +49,9 @@ export default function ProjectHeader({ projectId, onClose, onResetContext }: Pr
         <span className="project-header-meta">{taskCount} task{taskCount !== 1 ? 's' : ''}</span>
       </div>
       <div className="task-view-right">
+        {contextUsage && (
+          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
+        )}
         {onResetContext && (
           <button
             className="reset-context-btn"

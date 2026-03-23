@@ -4,6 +4,7 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Task, TaskStatus } from '../shared/workspace-types';
+import { ContextIndicator } from './ContextIndicator';
 
 interface Props {
   taskId: string;
@@ -11,6 +12,7 @@ interface Props {
   onClose: () => void;
   onNavigateToProject?: (projectId: string) => void;
   onResetContext?: () => void;
+  contextUsage?: { percent: number; tokens: number; maxTokens: number };
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
@@ -20,7 +22,7 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
   { value: 'blocked', label: 'Blocked', icon: '⊘' },
 ];
 
-export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject, onResetContext }: Props) {
+export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject, onResetContext, contextUsage }: Props) {
   const [task, setTask] = useState<Task | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -94,6 +96,9 @@ export default function TaskView({ taskId, onStatusChange, onClose, onNavigateTo
         <span className="task-view-title">{task.title}</span>
       </div>
       <div className="task-view-right">
+        {contextUsage && (
+          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
+        )}
         {onResetContext && (
           <button
             className="reset-context-btn"

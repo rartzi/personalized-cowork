@@ -449,6 +449,17 @@
   background: rgba(255, 165, 0, 0.08);
 }
 
+/* Context window usage indicator */
+.context-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  flex-shrink: 0;
+}
+
+
+
 /* Minimal header bar (shown when no task/project is active) */
 .task-view-header.minimal-header {
   padding: 4px 16px;

@@ -1188,6 +1188,11 @@ Core rules:
 
       // === Context distillation: if context is too large, distill instead of trimming ===
       const contextChars = estimateTotalContextChars(conversationMessages);
+      // Emit context usage percentage to renderer
+      const contextTokens = Math.floor(contextChars / CHARS_PER_TOKEN);
+      const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
+      mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
+
       if (contextChars > MAX_CONTEXT_CHARS && conversationId) {
         console.log(`Context size (~${(contextChars / 1024).toFixed(0)}KB chars, ~${Math.floor(contextChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
         onText('\n\n*[Context distillation in progress — summarizing conversation to stay within limits...]*\n\n');
