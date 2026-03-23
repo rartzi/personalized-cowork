@@ -1668,6 +1668,16 @@ function App() {
       console.error('Failed to select task:', err);
     }
 
+    // Auto-promote "todo" tasks to "in-progress" when opening their conversation
+    if (task.status === 'todo') {
+      try {
+        await window.api.workspaceUpdateTask({ id: task.id, status: 'in-progress' });
+        bumpWorkspaceRefresh();
+      } catch (err) {
+        console.error('Failed to auto-promote task to in-progress:', err);
+      }
+    }
+
     // Show task details in editor
     try {
       const res = await window.api.workspaceGetTask(task.id);
@@ -1677,7 +1687,7 @@ function App() {
     } catch (err) {
       console.error('Failed to load task for editor:', err);
     }
-  }, [showTaskInEditor]);
+  }, [showTaskInEditor, bumpWorkspaceRefresh]);
 
   const handleSelectProject = useCallback(async (project: ProjectMeta) => {
     setActiveProjectId(project.id);
