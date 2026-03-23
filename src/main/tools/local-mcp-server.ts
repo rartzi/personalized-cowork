@@ -3,6 +3,7 @@ import { SharePointTools } from './sharepoint-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
+import { RAG_TOOL_DEFINITIONS, handleRagIndex, handleRagSearch, handleRagStatus } from './rag-tools';
 import { AZ_AVATAR_DIR } from '../config';
 
 import { BrowserWindow, ipcMain } from 'electron';
@@ -1002,6 +1003,9 @@ export class LocalMcpServer {
 
       // Workspace tools (tasks & projects)
       ...(this.workspaceTools ? this.workspaceTools.getToolDefinitions() : []),
+
+      // RAG pipeline tools (codebase indexing & semantic search)
+      ...RAG_TOOL_DEFINITIONS,
     ];
 
     return allTools;
@@ -1130,6 +1134,14 @@ export class LocalMcpServer {
       case 'workspace_add_task_to_project':
         if (!this.workspaceTools) throw new Error('Workspace tools not initialized');
         return this.workspaceTools.callTool(toolName, args);
+
+      // RAG pipeline operations
+      case 'rag_index':
+        return handleRagIndex(args as any);
+      case 'rag_search':
+        return handleRagSearch(args as any);
+      case 'rag_status':
+        return handleRagStatus();
 
       default:
         throw new Error(`Unknown tool: ${toolName}`);
