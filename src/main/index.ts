@@ -1606,7 +1606,10 @@ Core rules:
       // === Stream with retry on network disconnection ===
       // The AI Gateway or corporate proxy can kill TLS connections mid-stream,
       // causing "TypeError: terminated". We retry the API call up to 3 times.
+      // Each retry progressively reduces max_tokens to increase chance of completing
+      // before the gateway timeout kills the connection.
       const MAX_STREAM_RETRIES = 3;
+      const RETRY_MAX_TOKENS = [16384, 12288, 8192, 4096]; // Progressive reduction
       let streamRetry = 0;
       let streamSuccess = false;
       let assistantMessage = '';
@@ -1614,7 +1617,8 @@ Core rules:
 
       while (!streamSuccess && streamRetry <= MAX_STREAM_RETRIES) {
         if (streamRetry > 0) {
-          console.log(`Stream retry ${streamRetry}/${MAX_STREAM_RETRIES} — re-creating API call...`);
+          const retryTokenLimit = RETRY_MAX_TOKENS[streamRetry] || 4096;
+          console.log(`Stream retry ${streamRetry}/${MAX_STREAM_RETRIES} — max_tokens: ${retryTokenLimit} (progressive reduction)`);
           // Reset accumulators for the retry (LLM will regenerate from scratch)
           assistantMessage = '';
           toolCallsMap = new Map();
@@ -1625,7 +1629,7 @@ Core rules:
               model: AZ_AVATAR_AI_MODEL,
               messages: trimmedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-              max_tokens: 16384,
+              max_tokens: retryTokenLimit,
               stream: true,
             });
           } catch (retryCreateErr) {
@@ -2026,7 +2030,8 @@ Core rules:
             streamRetry++;
             console.warn(`Stream disconnected (${streamErrMsg}) — will retry (${streamRetry}/${MAX_STREAM_RETRIES})`);
             // Notify the user that we're retrying
-            onText(`\n\n_⚡ Connection lost mid-stream — retrying (${streamRetry}/${MAX_STREAM_RETRIES})..._\n\n`);
+            const retryTokens = RETRY_MAX_TOKENS[streamRetry] || 4096;
+            onText(`\n\n_⚡ Connection lost mid-stream — retrying (${streamRetry}/${MAX_STREAM_RETRIES}) with shorter response limit (${retryTokens} tokens)..._\n\n`);
             continue; // Retry the while (!streamSuccess) loop
           }
 
