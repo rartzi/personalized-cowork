@@ -2232,8 +2232,21 @@ function setupIpcHandlers() {
 
 
   // --- Setup / first-run IPC ---
+  const DISCLAIMER_FLAG_PATH = path.join(AZ_AVATAR_DIR, '.disclaimer-accepted');
+  const disclaimerAccepted = fs.existsSync(DISCLAIMER_FLAG_PATH);
+
   ipcMain.handle('get-setup-status', () => {
-    return { needsSetup, settingsPath: SETTINGS_PATH };
+    return { needsSetup, settingsPath: SETTINGS_PATH, disclaimerAccepted };
+  });
+
+  ipcMain.handle('accept-disclaimer', () => {
+    try {
+      fs.writeFileSync(DISCLAIMER_FLAG_PATH, new Date().toISOString(), 'utf-8');
+      return { success: true };
+    } catch (err) {
+      console.error('Failed to save disclaimer acceptance:', err);
+      return { success: false };
+    }
   });
 
   // Get configuration info
