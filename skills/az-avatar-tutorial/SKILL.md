@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.3.0
+version: 1.4.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -44,19 +44,21 @@ Greet the user by name. Briefly explain:
 ### Step 2: Show Core Capabilities
 Present a quick overview of what you can do. Use a concise bullet list:
 
-**💬 Chat & Reasoning** — Answer questions, analyze problems, write content
+**💬 Chat & Reasoning** — Answer questions, analyze problems, write content. Switch AI models on-the-fly from the header dropdown.
 **📁 File System** — Read, write, search, and modify files on their machine  
 **📝 Documents** — Create Word docs, Excel spreadsheets, PDFs, and PowerPoints
-**📧 Email & Calendar** — Read inbox, search emails, draft/send emails, create calendar events
-**🔧 Code & Git** — Write code, run commands, manage git repos
+**📧 Email & Calendar** — Read inbox, search emails, draft/send emails, create calendar events (via Outlook/Graph API)
+**📂 SharePoint** — Browse sites, search content, download and upload files — all from chat
+**🔧 Code & Git** — Write code, run commands, manage git repos with full version control
 **💻 CLI & Packages** — Full terminal access — install npm/pip/brew packages, run scripts, build projects
 **📂 Work With Your Files** — Open, read, edit, and create documents directly on your machine — no uploads needed
 **🌐 Web** — Fetch and read web pages
 **🗣️ Voice** — Speak responses aloud (voice mode toggle in the header)
-**📋 Editor** — A built-in artifact editor for collaborative document creation
+**📋 Editor** — A built-in multi-tab artifact editor — each task gets its own tabs, and they persist across restarts
 **🧠 Memory** — Long-term and short-term memory that persists across sessions
 **🎯 Skills** — Reusable instruction sets that guide specific tasks
-**📋 Workspace** — Built-in project & task management with a navigator sidebar
+**📋 Workspace** — Built-in project & task management with a navigator sidebar — drag-and-drop, inline rename, archiving
+**🤖 A2A Agents** — Discover and collaborate with other AI agents on the network via Google's A2A protocol
 **🔌 MCPs** — Connect to external services via the Model Context Protocol
 
 ### Step 3: Interactive Demo — Editor
@@ -64,6 +66,7 @@ Demonstrate the editor by creating a small welcome document:
 - Use `set_editor_content` to create a brief personalized welcome note in markdown
 - Title it "Welcome, {user name}!"
 - Include a few fun facts about what you can help with
+- Mention that each task/project gets its own editor tabs, and tabs survive app restarts
 
 ### Step 4: Interactive Demo — Skills
 Show available skills:
@@ -79,7 +82,11 @@ Show the workspace navigator (should already be open by default on the left side
 - Demonstrate by using `workspace_create_project` and `workspace_create_task` to create a sample project with a task
 - Show that conversations are **linked** to tasks — the header bar shows which task/project you're working on
 - Explain status management: right-click for context menu, click the status icon to quick-toggle, or use the header dropdown
+- **Inline rename**: double-click a title or right-click → Rename to edit names in-place
+- **Drag and drop**: move tasks between projects by dragging them in the navigator
+- **Auto-promote**: tasks automatically move from To Do → In Progress when you send the first message
 - **Archive**: completed tasks move to a collapsible archive section — they're preserved, not deleted
+- **Fold/unfold persistence**: navigator section states survive app restarts
 - All data is stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
 
 ### Step 6: Deep Dive — Terminal & CLI Access
@@ -105,7 +112,8 @@ Explain that the avatar works **directly with files on the user's machine** — 
    - Stress that this is NOT a preview or mock-up — it's the actual file
 3. **Edit existing files** — "I can modify your files surgically — find and replace text, insert content at specific locations, delete sections, update formulas in spreadsheets."
    - Example: "Add review comments to the proposal doc" → opens in Word with comments anchored to specific text
-4. **Git integration** — "If your docs live in a repo, I can track changes, commit, branch, and diff — full version control."
+4. **SharePoint** — "I can also browse SharePoint sites, search for content, download files to work on them locally, and upload them back. All from right here in chat."
+5. **Git integration** — "If your docs live in a repo, I can track changes, commit, branch, and diff — full version control."
 
 **Key point**: The user never has to upload, download, copy-paste, or manually transfer content. "Just tell me where the file is — I'll handle the rest."
 
@@ -127,16 +135,21 @@ Walk through how to create a personal skill. Explain the workflow conversational
 
 **Key point**: Skills are **portable** — they belong to YOU. If you move teams, change roles, or switch companies, your skills travel with your avatar. They're your encoded expertise.
 
-### Step 9: Deep Dive — MCPs (Model Context Protocol)
-Explain MCPs in accessible terms:
+### Step 9: Deep Dive — A2A Agents & MCPs
+Explain how the avatar connects to the wider agentic ecosystem:
 
+**A2A (Agent-to-Agent Protocol)**
+1. **The concept** — "I can discover and talk to other AI agents running on your network — each specializing in different domains like finance, legal, HR, or engineering."
+2. **How it works** — "I scan for agents, read their Agent Cards to learn what they can do, and send them tasks via Google's A2A protocol. It's like calling a colleague, but the colleague is another AI."
+3. **Enterprise vision** — "In the agentic enterprise, you don't need to know which system to use or which team to contact. You tell me what you need, and I route to the right agent automatically."
+
+**MCPs (Model Context Protocol)**
 1. **The analogy** — "Think of MCPs like USB-C ports for AI. They're a universal standard that lets me plug into any service — Jira, Confluence, ServiceNow, Databricks, your internal APIs — through a standard interface."
-2. **Built-in vs. remote** — Explain that some tools are built-in (file system, Outlook, git) and others can be added via MCP servers:
+2. **Built-in vs. remote** — Explain that some tools are built-in (file system, Outlook, git, SharePoint) and others can be added via MCP servers:
    - **Local tools** — Already wired in, no setup needed
    - **Remote MCPs** — Connect to external services over HTTP. You can register them in the app's MCP config.
 3. **Building your own** — "If you have an internal API or service, I can help you build an MCP server for it. I have a skill called `mcp-builder` that walks through the whole process."
    - Example: "Build me an MCP server that connects to our Jira instance so I can create and query tickets from here."
-4. **Enterprise vision** — "In the agentic enterprise, MCPs are the building blocks. Every team publishes MCP servers for their services, and agents like me discover and use them through an AI Gateway. It's APIs, but for agents."
 
 ### Step 10: What to Try Next
 Suggest concrete things they could try right now, personalized to their role:
@@ -145,8 +158,9 @@ Suggest concrete things they could try right now, personalized to their role:
 3. "Ask me to create a document or spreadsheet"
 4. "Say: 'Install pandas and analyze this CSV for me'"
 5. "Say: 'Create a skill that helps me with [something relevant to your role]'"
-6. "Say: 'Build me an MCP server for our team's API'"
-7. "Toggle voice mode and have a spoken conversation"
+6. "Say: 'Find a file on SharePoint and download it for me'"
+7. "Say: 'Build me an MCP server for our team's API'"
+8. "Toggle voice mode and have a spoken conversation"
 
 End with: **"Chat is work. And the agent is yours."** 🎯
 

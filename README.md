@@ -46,8 +46,10 @@ graph TD
 
 ### 💬 AI Chat
 - Powered by Claude (Anthropic) via AI Gateway with streaming responses
+- **Model picker** — switch AI models on-the-fly from the header dropdown
 - Persistent conversation history stored locally
 - Two-tier memory system (long-term + per-conversation distilled memory)
+- **First-run disclaimer dialog** — informed consent before first use
 
 ### 🧠 Memory System
 - **Long-term memory** — indexed knowledge base that persists across all sessions (`~/.az-avatar/long-term-memory/`)
@@ -76,6 +78,13 @@ graph TD
 - Create calendar events
 - Authenticated via Microsoft Graph API (device code flow)
 
+### 📂 SharePoint Integration
+- List and search SharePoint sites
+- Browse document libraries and folders
+- Download and upload files
+- Search across SharePoint content
+- Authenticated via same Microsoft Graph API session
+
 ### 🗣️ Voice Mode
 - Speech-to-text input (local Whisper model)
 - Text-to-speech output for responses
@@ -89,6 +98,8 @@ graph TD
 - Markdown and HTML files open in preview mode by default
 - **External URL embedding** — load websites directly in editor tabs via iframe
 - **Resizable panels** — drag the horizontal divider between chat and editor
+- **Tabs per entity** — each task, project, and conversation gets its own editor tabs
+- **Persistent tabs** — editor state survives app restarts (stored in localStorage)
 - Save directly to files from the editor
 
 ### 📓 Jupyter Notebook Environment
@@ -109,9 +120,14 @@ graph TD
 - **Projects** organize related tasks with their own description, plan, and resources
 - **Tasks** have goals, step checklists, resources, and status tracking (To Do → In Progress → Done → Blocked)
 - **Project subdirectories** — each project gets its own folder; project tasks are stored alongside the project file
+- **Inline rename** — double-click or right-click → Rename to edit task/project titles in-place
+- **Drag and drop** — move tasks between projects by dragging in the navigator
 - **Context linking** — conversations are linked to tasks/projects; header bars show active context
+- **Auto-promote** — tasks automatically move from To Do → In Progress on first message
 - **Status management** — right-click context menu, click-to-toggle status icons, or use header dropdowns
+- **Spinning indicator** — navigator shows a spinner for conversations that are actively streaming
 - **Archive section** — completed tasks and projects move to a collapsible archive in the navigator
+- **Fold/unfold persistence** — navigator section states survive app restarts
 - **Standalone tasks** — tasks without a project live in the flat `tasks/` directory
 - All data stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
 
@@ -119,8 +135,17 @@ graph TD
 ### ⚡ Smart Context Management
 - **Auto-continue** — responses that hit the 16,384 token limit auto-resume seamlessly
 - **Background streaming** — AI keeps generating when you switch conversations
+- **Context window indicator** — clickable circle in the header showing context usage with detailed breakdown
+- **Context reset** — one-click button to reset context when approaching limits
 - **Tiered context trimming** — smart trimming of tool results to maximize useful context
 - **Auto-generated titles** — conversation titles derived from first exchange
+
+### 🛡️ Reliability & Safety
+- **Send/stop button sync** — button accurately reflects streaming state per conversation
+- **File lock manager** — prevents concurrent file writes to the same path
+- **Resilient shell execution** — fallback strategies prevent ENOENT retry loops
+- **Pre-dev port check** — detects stale processes blocking ports before startup
+- **Layout persistence** — panel widths and visibility survive app restarts
 
 
 ### 🤖 Agent-to-Agent (A2A) Communication
@@ -165,7 +190,8 @@ az-avatar/
 │   │       ├── a2a-server.ts        # A2A protocol server
 │   │       ├── a2a-client.ts        # A2A protocol client + tools
 │   │       ├── workspace-tools.ts    # Project & task tool handlers
-
+│   │       ├── workspace-manager.ts # Project & task CRUD, file operations
+│   │       ├── sharepoint-tools.ts  # SharePoint integration via Graph API
 │   │       └── a2a-types.ts         # A2A type definitions
 │   ├── renderer/                # React frontend
 │   │   ├── App.tsx              # Main chat UI + artifact editor
@@ -174,6 +200,7 @@ az-avatar/
 │   │   ├── NotebookRenderer.tsx # Jupyter notebook UI
 │   │   ├── PdfViewer.tsx        # PDF viewer component
 │   │   ├── VoiceInput.tsx       # Voice input component
+│   │   ├── WorkspaceNavigator.tsx # Project/task navigator sidebar
 │   │   ├── workspace.css        # Workspace navigator styles
 │   │   └── main.tsx             # Renderer entry point
 │   └── shared/
