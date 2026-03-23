@@ -2,11 +2,12 @@
  * WorkspaceManager — CRUD for Tasks and Projects.
  *
  * Storage layout:
- *   ~/.az-avatar/tasks/_index.json                  — TasksIndex
- *   ~/.az-avatar/tasks/<id>.md                      — standalone task files
- *   ~/.az-avatar/projects/_index.json               — ProjectsIndex
- *   ~/.az-avatar/projects/<proj-id>/project.md      — project file (in its own subfolder)
- *   ~/.az-avatar/projects/<proj-id>/<task-id>.md    — tasks belonging to a project
+ *   ~/.az-avatar/tasks/_index.json                           — TasksIndex
+ *   ~/.az-avatar/tasks/<id>.md                               — standalone task files
+ *   ~/.az-avatar/projects/_index.json                        — ProjectsIndex
+ *   ~/.az-avatar/projects/<proj-id>/project.md               — project file (in its own subfolder)
+ *   ~/.az-avatar/projects/<proj-id>/<task-id>.md             — active tasks belonging to a project
+ *   ~/.az-avatar/projects/<proj-id>/archived/<task-id>.md    — done tasks (archived)
  *
  * Each MD file uses YAML frontmatter for metadata and Markdown body for content.
  */
@@ -38,12 +39,30 @@ function generateId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Resolve the file path for a task — project tasks live inside the project folder */
-function taskFilePath(taskId: string, projectId?: string): string {
+/** Resolve the file path for a task — project tasks live inside the project folder.
+ *  Archived (done) project tasks live in projects/<proj-id>/archived/<task-id>.md */
+function taskFilePath(taskId: string, projectId?: string, archived = false): string {
   if (projectId) {
+    if (archived) {
+      return path.join(PROJECTS_DIR, projectId, 'archived', `${taskId}.md`);
+    }
     return path.join(PROJECTS_DIR, projectId, `${taskId}.md`);
   }
   return path.join(TASKS_DIR, `${taskId}.md`);
+}
+
+/** Find a task file on disk — checks both active and archived locations */
+function findTaskFile(taskId: string, projectId?: string): { filePath: string; archived: boolean } | null {
+  if (projectId) {
+    const activePath = taskFilePath(taskId, projectId, false);
+    if (fs.existsSync(activePath)) return { filePath: activePath, archived: false };
+    const archivedPath = taskFilePath(taskId, projectId, true);
+    if (fs.existsSync(archivedPath)) return { filePath: archivedPath, archived: true };
+    return null;
+  }
+  const standalonePath = taskFilePath(taskId);
+  if (fs.existsSync(standalonePath)) return { filePath: standalonePath, archived: false };
+  return null;
 }
 
 /** Resolve the file path for a project */
@@ -129,12 +148,27 @@ export function migrateWorkspaceLayout(): void {
 
     const oldPath = path.join(TASKS_DIR, `${task.id}.md`);
     const newDir = path.join(PROJECTS_DIR, task.projectId);
-    const newPath = path.join(newDir, `${task.id}.md`);
+    const isArchived = task.status === 'done';
+    const newPath = isArchived
+      ? path.join(newDir, 'archived', `${task.id}.md`)
+      : path.join(newDir, `${task.id}.md`);
 
     if (fs.existsSync(oldPath) && !fs.existsSync(newPath)) {
-      ensureDir(newDir);
+      ensureDir(path.dirname(newPath));
       fs.renameSync(oldPath, newPath);
       console.log(`[workspace] Migrated task: ${oldPath} → ${newPath}`);
+    }
+  }
+
+  // 3. Move existing done project tasks from active to archived subfolder
+  for (const task of tasksIndex.tasks) {
+    if (!task.projectId || task.status !== 'done') continue;
+    const activePath = path.join(PROJECTS_DIR, task.projectId, `${task.id}.md`);
+    const archivedPath = path.join(PROJECTS_DIR, task.projectId, 'archived', `${task.id}.md`);
+    if (fs.existsSync(activePath) && !fs.existsSync(archivedPath)) {
+      ensureDir(path.dirname(archivedPath));
+      fs.renameSync(activePath, archivedPath);
+      console.log(`[workspace] Archived done task: ${activePath} → ${archivedPath}`);
     }
   }
 }
@@ -214,11 +248,11 @@ export function getTask(id: string): Task | null {
   // Look up projectId from index to find the right file
   const index = loadTasksIndex();
   const meta = index.tasks.find(t => t.id === id);
-  const filePath = taskFilePath(id, meta?.projectId);
+  const found = findTaskFile(id, meta?.projectId);
 
-  if (!fs.existsSync(filePath)) return null;
+  if (!found) return null;
 
-  const { frontmatter, body } = parseMarkdown(fs.readFileSync(filePath, 'utf-8'));
+  const { frontmatter, body } = parseMarkdown(fs.readFileSync(found.filePath, 'utf-8'));
   return {
     id: frontmatter.id || id,
     title: frontmatter.title || 'Untitled',
@@ -236,21 +270,30 @@ export function updateTask(params: UpdateTaskParams): Task | null {
   if (!task) return null;
 
   const oldProjectId = task.projectId;
+  const oldStatus = task.status;
   if (params.title !== undefined) task.title = params.title;
   if (params.status !== undefined) task.status = params.status;
   if (params.body !== undefined) task.body = params.body;
   if (params.projectId !== undefined) task.projectId = params.projectId;
   task.updatedAt = new Date().toISOString();
 
-  // If projectId changed, move the file
   const newProjectId = task.projectId;
-  if (oldProjectId !== newProjectId) {
-    const oldPath = taskFilePath(task.id, oldProjectId);
-    if (fs.existsSync(oldPath)) fs.unlinkSync(oldPath);
+  const wasArchived = oldStatus === 'done' && !!oldProjectId;
+  const shouldArchive = task.status === 'done' && !!newProjectId;
+
+  // Determine old file location
+  const oldFound = findTaskFile(task.id, oldProjectId);
+  const oldPath = oldFound?.filePath || taskFilePath(task.id, oldProjectId, wasArchived);
+
+  // Determine new file location
+  const newPath = taskFilePath(task.id, newProjectId, shouldArchive);
+
+  // Remove old file if path changed
+  if (oldPath !== newPath && fs.existsSync(oldPath)) {
+    fs.unlinkSync(oldPath);
   }
 
   const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
-  const newPath = taskFilePath(task.id, newProjectId);
   ensureDir(path.dirname(newPath));
   fs.writeFileSync(newPath, md, 'utf-8');
 
@@ -269,9 +312,9 @@ export function deleteTask(id: string): boolean {
   const task = getTask(id);
   if (!task) return false;
 
-  // Remove file
-  const filePath = taskFilePath(id, task.projectId);
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  // Remove file (may be in active or archived location)
+  const found = findTaskFile(id, task.projectId);
+  if (found && fs.existsSync(found.filePath)) fs.unlinkSync(found.filePath);
 
   // Remove from index
   const index = loadTasksIndex();
@@ -371,15 +414,16 @@ export function deleteProject(id: string): boolean {
   const project = getProject(id);
   if (!project) return false;
 
-  // Remove the entire project directory (project.md + task files)
+  // Remove the entire project directory (project.md + task files + archived/)
   const projDir = path.join(PROJECTS_DIR, id);
 
   // But first, move task files back to standalone tasks dir
   for (const taskId of project.taskIds) {
-    const taskPath = path.join(projDir, `${taskId}.md`);
-    if (fs.existsSync(taskPath)) {
+    // Find task file in either active or archived location
+    const found = findTaskFile(taskId, id);
+    if (found && fs.existsSync(found.filePath)) {
       const standalonePath = path.join(TASKS_DIR, `${taskId}.md`);
-      fs.renameSync(taskPath, standalonePath);
+      fs.renameSync(found.filePath, standalonePath);
     }
     // Clear projectId in index
     const tIndex = loadTasksIndex();
@@ -467,9 +511,13 @@ export function addExistingTaskToProject(projectId: string, taskId: string): boo
     removeTaskFromProject(oldProjectId, taskId);
   }
 
-  // Move file to new project directory
-  const oldPath = taskFilePath(taskId, oldProjectId);
-  const newPath = taskFilePath(taskId, projectId);
+  // Find old file (may be in archived subfolder)
+  const oldFound = findTaskFile(taskId, oldProjectId);
+  const oldPath = oldFound?.filePath || taskFilePath(taskId, oldProjectId);
+
+  // Determine new path — keep done tasks in archived subfolder
+  const shouldArchive = task.status === 'done';
+  const newPath = taskFilePath(taskId, projectId, shouldArchive);
   ensureDir(path.dirname(newPath));
 
   if (fs.existsSync(oldPath)) {
@@ -504,8 +552,11 @@ export function detachTaskFromProject(taskId: string): boolean {
 
   const oldProjectId = task.projectId;
 
-  // Move file from project dir to standalone tasks dir
-  const oldPath = taskFilePath(taskId, oldProjectId);
+  // Find old file (may be in archived subfolder)
+  const oldFound = findTaskFile(taskId, oldProjectId);
+  const oldPath = oldFound?.filePath || taskFilePath(taskId, oldProjectId);
+
+  // Move file to standalone tasks dir
   const newPath = taskFilePath(taskId, undefined);
   ensureDir(path.dirname(newPath));
   if (fs.existsSync(oldPath)) {

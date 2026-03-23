@@ -222,6 +222,36 @@
   margin-left: 36px;
 }
 
+/* Archived tasks within a project */
+.workspace-project-archived {
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.workspace-project-archived-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 11px;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+
+.workspace-project-archived-header:hover {
+  opacity: 1;
+}
+
+.workspace-archived-label {
+  flex: 1;
+}
+
+.workspace-project-archived-tasks {
+  opacity: 0.7;
+}
+
 .workspace-add-task-btn {
   display: block;
   width: 100%;

@@ -388,6 +388,9 @@ export default function WorkspaceNavigator({
   const renderProject = (project: ProjectMeta) => {
     const isDropTarget = dragOverTarget === `project:${project.id}`;
     const projectStreaming = isStreaming(project.conversationId);
+    const projectTasks = tasksByProject.get(project.id) || [];
+    const activeTasks = projectTasks.filter(t => t.status !== 'done');
+    const archivedTasks = projectTasks.filter(t => t.status === 'done');
     return (
       <div
         key={project.id}
@@ -419,7 +422,7 @@ export default function WorkspaceNavigator({
         </div>
         {expandedProjects.has(project.id) && (
           <div className="workspace-project-tasks">
-            {(tasksByProject.get(project.id) || []).map(task => renderTask(task, true))}
+            {activeTasks.map(task => renderTask(task, true))}
             {creating && typeof creating === 'object' && creating.projectId === project.id ? (
               <InlineNameInput
                 placeholder="Task name…"
@@ -436,6 +439,32 @@ export default function WorkspaceNavigator({
               >
                 + Add task
               </button>
+            )}
+            {archivedTasks.length > 0 && (
+              <div className="workspace-project-archived">
+                <div
+                  className="workspace-project-archived-header"
+                  onClick={() => {
+                    setExpandedSections(prev => {
+                      const key = `archived:${project.id}`;
+                      const next = new Set(prev);
+                      next.has(key) ? next.delete(key) : next.add(key);
+                      return next;
+                    });
+                  }}
+                >
+                  <span className="workspace-chevron">
+                    {expandedSections.has(`archived:${project.id}`) ? '▾' : '▸'}
+                  </span>
+                  <span className="workspace-archived-label">Archived</span>
+                  <span className="workspace-count">{archivedTasks.length}</span>
+                </div>
+                {expandedSections.has(`archived:${project.id}`) && (
+                  <div className="workspace-project-archived-tasks">
+                    {archivedTasks.map(task => renderTask(task, true))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
