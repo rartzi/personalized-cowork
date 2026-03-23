@@ -2236,6 +2236,71 @@ function setupIpcHandlers() {
     return { needsSetup, settingsPath: SETTINGS_PATH };
   });
 
+  // Get configuration info
+  ipcMain.handle('get-config', () => {
+    return {
+      model: AZ_AVATAR_AI_MODEL,
+      gatewayUrl: TRUEFOUNDRY_GATEWAY,
+      gatewayType: 'truefoundry',
+    };
+  });
+
+  // List available models from the AI Gateway
+  ipcMain.handle('list-models', async () => {
+    try {
+      if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
+        console.log('[list-models] Gateway not configured');
+        return { success: false, error: 'AI Gateway not configured' };
+      }
+      console.log('[list-models] Fetching from:', `${TRUEFOUNDRY_GATEWAY}/models`);
+      const response = await fetch(`${TRUEFOUNDRY_GATEWAY}/models`, {
+        headers: {
+          'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+      });
+      if (!response.ok) {
+        console.log('[list-models] Gateway error:', response.status);
+        return { success: false, error: `Gateway returned ${response.status}` };
+      }
+      const data = await response.json() as any;
+      console.log('[list-models] Raw model count:', (data.data || []).length);
+      const excludePatterns = /embed|rerank|image|imagen|transcribe|tts|whisper|sonic|audio|chirp/i;
+      const models = (data.data || [])
+        .filter((m: any) => !excludePatterns.test(m.id))
+        .map((m: any) => ({ id: m.id, owned_by: m.owned_by }));
+      console.log('[list-models] Filtered model count:', models.length);
+      return { success: true, models, currentModel: AZ_AVATAR_AI_MODEL };
+    } catch (error) {
+      console.error('[list-models] Failed:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  // Switch to a different AI model at runtime + persist to settings.json
+  ipcMain.handle('switch-model', async (_event, modelId: string) => {
+    try {
+      if (!modelId || typeof modelId !== 'string') {
+        return { success: false, error: 'Invalid model ID' };
+      }
+      AZ_AVATAR_AI_MODEL = modelId;
+      if (fs.existsSync(SETTINGS_PATH)) {
+        const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
+        const settings = JSON.parse(raw);
+        if (!settings['AI Gateway']) settings['AI Gateway'] = {};
+        settings['AI Gateway']['AI Model'] = modelId;
+        fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
+      }
+      console.log('Switched AI model to:', modelId);
+      return { success: true, model: modelId };
+    } catch (error) {
+      console.error('Failed to switch model:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+
+
   // Copy SVG to clipboard as PNG using offscreen rendering
   ipcMain.handle('copy-svg-to-clipboard', async (_event, svgString: string, _scale: number = 3) => {
     console.log('copy-svg-to-clipboard: handler called, svg length:', svgString?.length);
@@ -3239,67 +3304,6 @@ function setupIpcHandlers() {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       return { success: false, error: msg };
-    }
-  });
-
-  // Get configuration info
-  ipcMain.handle('get-config', () => {
-    return {
-      model: AZ_AVATAR_AI_MODEL,
-      gatewayUrl: TRUEFOUNDRY_GATEWAY,
-      gatewayType: 'truefoundry',
-    };
-  });
-
-  // List available models from the AI Gateway
-  ipcMain.handle('list-models', async () => {
-    try {
-      if (!TRUEFOUNDRY_GATEWAY || !TRUEFOUNDRY_API_KEY) {
-        return { success: false, error: 'AI Gateway not configured' };
-      }
-      const response = await fetch(`${TRUEFOUNDRY_GATEWAY}/models`, {
-        headers: {
-          'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-      });
-      if (!response.ok) {
-        return { success: false, error: `Gateway returned ${response.status}` };
-      }
-      const data = await response.json();
-      // Filter to chat-capable models (exclude embeddings, image-gen, rerank, transcribe, audio, etc.)
-      const excludePatterns = /embed|rerank|image|imagen|transcribe|tts|whisper|sonic|audio|chirp/i;
-      const models = (data.data || [])
-        .filter((m: any) => !excludePatterns.test(m.id))
-        .map((m: any) => ({ id: m.id, owned_by: m.owned_by }));
-      return { success: true, models, currentModel: AZ_AVATAR_AI_MODEL };
-    } catch (error) {
-      console.error('Failed to list models:', error);
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  });
-
-  // Switch to a different AI model at runtime + persist to settings.json
-  ipcMain.handle('switch-model', async (_event, modelId: string) => {
-    try {
-      if (!modelId || typeof modelId !== 'string') {
-        return { success: false, error: 'Invalid model ID' };
-      }
-      // Update in-memory model
-      AZ_AVATAR_AI_MODEL = modelId;
-      // Persist to settings.json
-      if (fs.existsSync(SETTINGS_PATH)) {
-        const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
-        const settings = JSON.parse(raw);
-        if (!settings['AI Gateway']) settings['AI Gateway'] = {};
-        settings['AI Gateway']['AI Model'] = modelId;
-        fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
-      }
-      console.log('Switched AI model to:', modelId);
-      return { success: true, model: modelId };
-    } catch (error) {
-      console.error('Failed to switch model:', error);
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
 
