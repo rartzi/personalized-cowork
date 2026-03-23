@@ -1525,6 +1525,30 @@ function App() {
     }
   }, []);
 
+
+  const handleResetContext = useCallback(async () => {
+    const confirmed = window.confirm(
+      '⚠️ Reset Context Window?\n\n' +
+      'This will clear the short-term memory (distilled context) for this conversation. ' +
+      'The AI will lose track of what was discussed, decisions made, and in-progress work.\n\n' +
+      'Chat messages will remain visible, but the AI won\'t remember them.\n\n' +
+      'This is useful when the context becomes stale or confused.'
+    );
+    if (!confirmed) return;
+
+    try {
+      const result = await window.api.resetContext();
+      if (result.success) {
+        console.log('[App] Context reset successfully');
+      } else {
+        console.error('[App] Context reset failed:', result.error);
+      }
+    } catch (err) {
+      console.error('[App] Failed to reset context:', err);
+    }
+  }, []);
+
+
   const handleSwitchConversation = useCallback(async (id: string) => {
     try {
       // Before switching away, cache current conversation's messages for background streaming
@@ -2316,6 +2340,17 @@ function App() {
             }}
           />
         )}
+        {/* Chat toolbar */}
+        <div className="chat-toolbar">
+          <button
+            className="chat-toolbar-btn reset-context-btn"
+            onClick={handleResetContext}
+            title="Clear the AI's short-term memory for this conversation"
+          >
+            🧹 Reset Context
+          </button>
+        </div>
+
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (
           <div className="welcome">
