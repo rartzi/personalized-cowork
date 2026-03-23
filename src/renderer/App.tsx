@@ -561,15 +561,20 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         />
       ) : (
         <div className="editor-preview" onClick={(e) => {
-          // Intercept clicks on file:// links at the container level
+          // Intercept clicks on file:// or open-file:// links at the container level
           const target = e.target as HTMLElement;
-          const anchor = target.closest('a[href^="file://"]') || (target.tagName === 'A' && (target as HTMLAnchorElement).href?.startsWith('file://') ? target : null);
+          const anchor = target.closest('a[href^="file://"], a[href^="open-file://"]') as HTMLAnchorElement | null;
           if (anchor) {
             e.preventDefault();
             e.stopPropagation();
-            const href = (anchor as HTMLAnchorElement).href;
-            const filePath = decodeURIComponent(new URL(href).pathname);
-            console.log('[editor-preview] Intercepted file:// click:', filePath);
+            const href = anchor.getAttribute('href') || '';
+            let filePath: string;
+            if (href.startsWith('open-file://')) {
+              filePath = decodeURIComponent(href.replace('open-file://', ''));
+            } else {
+              filePath = decodeURIComponent(new URL(href).pathname);
+            }
+            console.log('[editor-preview] Intercepted file link click:', filePath);
             (window as any).api?.openFilePath(filePath);
             return;
           }
@@ -782,7 +787,10 @@ function App() {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showProjectView, setShowProjectView] = useState(false);
-  const [showWorkspaceNav, setShowWorkspaceNav] = useState(true);
+  const [showWorkspaceNav, setShowWorkspaceNav] = useState(() => {
+    const saved = localStorage.getItem('showWorkspaceNav');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
   const [workspaceRefreshKey, setWorkspaceRefreshKey] = useState(0);
   const bumpWorkspaceRefresh = useCallback(() => setWorkspaceRefreshKey(k => k + 1), []);
 
@@ -812,16 +820,25 @@ function App() {
   });
 
   // Artifact editor state (multi-tab)
-  const [editorVisible, setEditorVisible] = useState(true);
+  const [editorVisible, setEditorVisible] = useState(() => {
+    const saved = localStorage.getItem('editorVisible');
+    return saved !== null ? JSON.parse(saved) : true;
+  });
   const [editorTabs, setEditorTabs] = useState<EditorTab[]>([]);
   const [activeTabId, setActiveTabId] = useState('');
   const [editorPoppedOut, setEditorPoppedOut] = useState(false);
   // Horizontal resize state for editor panel
-  const [editorWidthPercent, setEditorWidthPercent] = useState(50);
+  const [editorWidthPercent, setEditorWidthPercent] = useState(() => {
+    const saved = localStorage.getItem('editorWidthPercent');
+    return saved !== null ? Number(JSON.parse(saved)) : 50;
+  });
   const isResizingRef = useRef(false);
   const mainContentRef = useRef<HTMLDivElement>(null);
   // Horizontal resize state for navigator panel
-  const [navWidthPx, setNavWidthPx] = useState(280);
+  const [navWidthPx, setNavWidthPx] = useState(() => {
+    const saved = localStorage.getItem('navWidthPx');
+    return saved !== null ? Number(JSON.parse(saved)) : 280;
+  });
   const isResizingNavRef = useRef(false);
 
 
@@ -912,6 +929,23 @@ function App() {
   useEffect(() => {
     localStorage.setItem('showToolExecutions', JSON.stringify(showToolExecutions));
   }, [showToolExecutions]);
+
+  // Persist layout preferences to localStorage
+  useEffect(() => {
+    localStorage.setItem('showWorkspaceNav', JSON.stringify(showWorkspaceNav));
+  }, [showWorkspaceNav]);
+
+  useEffect(() => {
+    localStorage.setItem('editorVisible', JSON.stringify(editorVisible));
+  }, [editorVisible]);
+
+  useEffect(() => {
+    localStorage.setItem('editorWidthPercent', JSON.stringify(editorWidthPercent));
+  }, [editorWidthPercent]);
+
+  useEffect(() => {
+    localStorage.setItem('navWidthPx', JSON.stringify(navWidthPx));
+  }, [navWidthPx]);
 
   // Track whether user is near the bottom of the chat
   const isNearBottomRef = useRef(true);
