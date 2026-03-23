@@ -1592,11 +1592,47 @@ Core rules:
         }
       }
 
-      console.log('Streaming response...');
-
+      // === Stream with retry on network disconnection ===
+      // The AI Gateway or corporate proxy can kill TLS connections mid-stream,
+      // causing "TypeError: terminated". We retry the API call up to 3 times.
+      const MAX_STREAM_RETRIES = 3;
+      let streamRetry = 0;
+      let streamSuccess = false;
       let assistantMessage = '';
-      const toolCallsMap = new Map<string, { name: string; arguments: string; id: string }>();
+      let toolCallsMap = new Map<string, { name: string; arguments: string; id: string }>();
 
+      while (!streamSuccess && streamRetry <= MAX_STREAM_RETRIES) {
+        if (streamRetry > 0) {
+          console.log(`Stream retry ${streamRetry}/${MAX_STREAM_RETRIES} — re-creating API call...`);
+          // Reset accumulators for the retry (LLM will regenerate from scratch)
+          assistantMessage = '';
+          toolCallsMap = new Map();
+          try {
+            // Small delay before retry to avoid hammering the gateway
+            await new Promise(resolve => setTimeout(resolve, 1000 * streamRetry));
+            response = await openai!.chat.completions.create({
+              model: AZ_AVATAR_AI_MODEL,
+              messages: trimmedMessages,
+              ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
+              max_tokens: 16384,
+              stream: true,
+            });
+          } catch (retryCreateErr) {
+            const msg = retryCreateErr instanceof Error ? retryCreateErr.message : String(retryCreateErr);
+            console.error(`Stream retry ${streamRetry} — API call failed: ${msg}`);
+            if (streamRetry >= MAX_STREAM_RETRIES) {
+              onError(`API request failed after ${MAX_STREAM_RETRIES} retries: ${msg}`);
+              onDone();
+              return;
+            }
+            streamRetry++;
+            continue;
+          }
+        }
+
+        console.log('Streaming response...');
+
+        try {
       // Process the streaming response
       for await (const chunk of response) {
         // Check for abort during streaming
@@ -1961,6 +1997,33 @@ Core rules:
           break;
         }
       }
+        // Stream completed successfully — exit the retry loop
+        streamSuccess = true;
+        } catch (streamError) {
+          // Check if it's a network disconnection (TypeError: terminated)
+          const streamErrMsg = streamError instanceof Error ? streamError.message : String(streamError);
+          const isNetworkDrop = /terminated|ECONNRESET|EPIPE|socket hang up|network|aborted/i.test(streamErrMsg);
+
+          if (abortSignal?.aborted) {
+            // User-initiated abort — don't retry
+            console.log('Stream aborted by user');
+            onDone();
+            return;
+          }
+
+          if (isNetworkDrop && streamRetry < MAX_STREAM_RETRIES) {
+            streamRetry++;
+            console.warn(`Stream disconnected (${streamErrMsg}) — will retry (${streamRetry}/${MAX_STREAM_RETRIES})`);
+            // Notify the user that we're retrying
+            onText(`\n\n_⚡ Connection lost mid-stream — retrying (${streamRetry}/${MAX_STREAM_RETRIES})..._\n\n`);
+            continue; // Retry the while (!streamSuccess) loop
+          }
+
+          // Non-recoverable or max retries exhausted — re-throw to outer catch
+          console.error(`Stream error (non-recoverable or retries exhausted): ${streamErrMsg}`);
+          throw streamError;
+        }
+      } // end while (!streamSuccess) retry loop
     }
 
     // If we hit max iterations, warn and complete
@@ -2016,8 +2079,8 @@ Core rules:
     // Provide a more helpful error message
     if (/invalid.*json|json.*invalid/i.test(message)) {
       onError(`Invalid JSON in API request. The conversation may contain data that breaks serialization. Try starting a new chat. (${message})`);
-    } else if (/timeout|ETIMEDOUT|ECONNREFUSED/i.test(message)) {
-      onError(`Connection error: ${message}`);
+    } else if (/timeout|ETIMEDOUT|ECONNREFUSED|terminated|ECONNRESET|socket hang up/i.test(message)) {
+      onError(`Connection lost: ${message}. The AI Gateway or network dropped the connection. Try again — the request will be retried automatically.`);
     } else {
       onError(message);
     }
