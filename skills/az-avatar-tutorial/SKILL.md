@@ -31,7 +31,7 @@ The tutorial MUST be **visually compelling and polished** — this is the user's
 - **Use the editor as a visual showpiece** — the welcome document should be beautifully formatted with rich HTML, not plain markdown
 - **Use colorful headers, gradients, and styled cards** — make it look like a professional landing page, not a README
 - **Use CSS styling** in the editor HTML — background colors, rounded corners, shadows, padding, icons
-- Use Mermaid diagrams for architecture/flow visualizations — they render in both chat messages AND the editor. **CRITICAL: Always wrap Mermaid in a fenced code block with the `mermaid` language tag** (triple backticks + mermaid). Without the code fence, it renders as raw text. Keep syntax SIMPLE: no `style` directives, no emoji in node labels, no quoted edge labels.
+- **Mermaid diagrams** render in the editor BUT **only when the entire content is a Mermaid code block** (triple backticks + `mermaid` language tag). Mermaid does NOT render when embedded inside HTML. If you need a diagram alongside HTML content, either: (a) use a **separate editor tab** for the Mermaid diagram, or (b) build the diagram as **pure HTML/CSS** (styled boxes with flex/grid layout and CSS arrows).
 - **Use tables with styled headers** — not plain markdown tables
 - **Use colored badges/pills** for feature categories (e.g., 🟢 Built-in, 🔵 Skills, 🟠 MCPs)
 - **Use horizontal rules and spacing** to break up sections visually
@@ -81,7 +81,7 @@ Demonstrate the editor by creating a **visually stunning** welcome document:
 - Include styled cards with CSS (background gradients, rounded corners, shadows, font imports)
 - Show a personalized hero section with the user's name and role
 - Include a capability grid with icons and colored categories
-- Add a Mermaid diagram showing how the avatar's memory system works (long-term → short-term → recent messages). Use `set_editor_content` — Mermaid renders in the editor. **CRITICAL: Mermaid MUST be wrapped in a triple-backtick code fence with `mermaid` language tag** — without the fence it renders as raw text. Keep the diagram SIMPLE: plain node text, no style directives, no emoji in labels.
+- Add a memory architecture diagram. **IMPORTANT: Mermaid does NOT render when embedded inside HTML content.** Either: (a) create a **separate editor tab** with ONLY a Mermaid code block for the diagram, OR (b) build the diagram as **pure HTML/CSS** (colored boxes with arrow connectors using flexbox) within the HTML welcome page. Option (b) is preferred for visual consistency.
 - Title it "Welcome, {user name}!"
 - This should look like a **polished product page**, not a text dump
 - Mention that each task/project gets its own editor tabs, and tabs survive app restarts
