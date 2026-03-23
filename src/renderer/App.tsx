@@ -788,6 +788,7 @@ function App() {
   const [showConversationList, setShowConversationList] = useState(false);
   // Workspace state: active task/project tracking
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeTaskStatus, setActiveTaskStatus] = useState<string | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [showProjectView, setShowProjectView] = useState(false);
   const [showWorkspaceNav, setShowWorkspaceNav] = useState(() => {
@@ -1454,6 +1455,14 @@ function App() {
   const handleSubmit = useCallback(async () => {
     if ((!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0) || isLoading) return;
 
+    // Auto-promote "todo" tasks to "in-progress" on first message
+    if (activeTaskId && activeTaskStatus === 'todo' && messages.filter(m => m.role === 'user').length === 0) {
+      setActiveTaskStatus('in-progress');
+      window.api.workspaceUpdateTask({ id: activeTaskId, status: 'in-progress' })
+        .then(() => bumpWorkspaceRefresh())
+        .catch(err => console.error('Failed to auto-promote task to in-progress:', err));
+    }
+
     // Build message content: prepend attached file paths so the LLM knows about them
     let messageContent = input.trim();
     if (pendingFiles.length > 0) {
@@ -1513,7 +1522,7 @@ function App() {
 
     // Use streaming
     window.api.chatStream(messagesToSend, { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
-  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode, activeConversationId]);
+  }, [input, isLoading, messages, pendingImages, pendingFiles, voiceMode, activeConversationId, activeTaskId, activeTaskStatus, bumpWorkspaceRefresh]);
 
   // Auto-send voice transcripts: when VoiceInput triggers onAutoSend,
   // set the input and flag, then this effect fires handleSubmit on the next render.
@@ -1585,7 +1594,7 @@ function App() {
         setActiveConversationId(id);
         setMessages(result.data.messages || []);
         setShowConversationList(false);
-        setActiveTaskId(null);
+        setActiveTaskId(null); setActiveTaskStatus(null);
         setActiveProjectId(null);
         setShowProjectView(false);
         setError(null);
@@ -1682,6 +1691,7 @@ function App() {
         setMessages(result.data.messages || []);
         setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
         setActiveTaskId(task.id);
+        setActiveTaskStatus(task.status);
         setActiveProjectId(null);
         setShowProjectView(false);
         setError(null);
@@ -1692,16 +1702,6 @@ function App() {
       }
     } catch (err) {
       console.error('Failed to select task:', err);
-    }
-
-    // Auto-promote "todo" tasks to "in-progress" when opening their conversation
-    if (task.status === 'todo') {
-      try {
-        await window.api.workspaceUpdateTask({ id: task.id, status: 'in-progress' });
-        bumpWorkspaceRefresh();
-      } catch (err) {
-        console.error('Failed to auto-promote task to in-progress:', err);
-      }
     }
 
     // Show task details in editor
@@ -1717,7 +1717,7 @@ function App() {
 
   const handleSelectProject = useCallback(async (project: ProjectMeta) => {
     setActiveProjectId(project.id);
-    setActiveTaskId(null);
+    setActiveTaskId(null); setActiveTaskStatus(null);
     setShowProjectView(false); // Don't show overlay — project goes to editor
 
     // Switch to the project's conversation (chat)
@@ -1852,6 +1852,9 @@ function App() {
         setMessages(result.data.messages || []);
         setContextUsage(result.contextUsage || { percent: 0, tokens: 0, maxTokens: 200000 });
         setActiveTaskId(taskId);
+        // Fetch task status for auto-promote logic
+        const taskRes = await window.api.workspaceGetTask(taskId);
+        setActiveTaskStatus(taskRes.success && taskRes.task ? taskRes.task.status : null);
         setShowProjectView(false);
         setError(null);
         streamingContentRef.current = '';
@@ -1881,6 +1884,7 @@ function App() {
             setConversationList(listResult.data.conversations);
           }
           setActiveTaskId(result.task.id);
+          setActiveTaskStatus(result.task.status || 'todo');
           setActiveProjectId(null);
           setShowProjectView(false);
           setError(null);
@@ -1907,7 +1911,7 @@ function App() {
           setConversationList(listResult.data.conversations);
         }
         setActiveProjectId(result.project.id);
-        setActiveTaskId(null);
+        setActiveTaskId(null); setActiveTaskStatus(null);
         setShowProjectView(true);
         bumpWorkspaceRefresh();
       }
@@ -1937,7 +1941,7 @@ function App() {
   const handleDeleteTask = useCallback(async (taskId: string) => {
     try {
       await window.api.workspaceDeleteTask(taskId);
-      if (activeTaskId === taskId) setActiveTaskId(null);
+      if (activeTaskId === taskId) setActiveTaskId(null); setActiveTaskStatus(null);
       bumpWorkspaceRefresh();
     } catch (err) {
       console.error('Failed to delete task:', err);
@@ -1955,7 +1959,7 @@ function App() {
   }, [bumpWorkspaceRefresh, activeProjectId]);
 
   const handleTaskClose = useCallback(() => {
-    setActiveTaskId(null);
+    setActiveTaskId(null); setActiveTaskStatus(null);
   }, []);
 
 
