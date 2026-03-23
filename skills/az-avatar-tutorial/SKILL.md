@@ -31,7 +31,7 @@ The tutorial MUST be **visually compelling and polished** — this is the user's
 - **Use the editor as a visual showpiece** — the welcome document should be beautifully formatted with rich HTML, not plain markdown
 - **Use colorful headers, gradients, and styled cards** — make it look like a professional landing page, not a README
 - **Use CSS styling** in the editor HTML — background colors, rounded corners, shadows, padding, icons
-- **IMPORTANT**: Mermaid diagrams only render in chat messages, NOT in the editor. For editor content, use styled HTML (CSS flexbox/grid layouts, colored boxes with arrows made from HTML/CSS) instead of Mermaid. You CAN use Mermaid in your chat replies directly.
+- Use Mermaid diagrams for architecture/flow visualizations — they render in both chat messages AND the editor.
 - **Use tables with styled headers** — not plain markdown tables
 - **Use colored badges/pills** for feature categories (e.g., 🟢 Built-in, 🔵 Skills, 🟠 MCPs)
 - **Use horizontal rules and spacing** to break up sections visually
@@ -81,7 +81,7 @@ Demonstrate the editor by creating a **visually stunning** welcome document:
 - Include styled cards with CSS (background gradients, rounded corners, shadows, font imports)
 - Show a personalized hero section with the user's name and role
 - Include a capability grid with icons and colored categories
-- Add a styled HTML diagram (using CSS flexbox, colored boxes, and arrow connectors) showing how the avatar's memory system works. Do NOT use Mermaid in the editor — it won't render there.
+- Add a Mermaid diagram showing how the avatar's memory system works (long-term → short-term → recent messages). Use `set_editor_content` — Mermaid renders in the editor.
 - Title it "Welcome, {user name}!"
 - This should look like a **polished product page**, not a text dump
 - Mention that each task/project gets its own editor tabs, and tabs survive app restarts
