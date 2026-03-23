@@ -880,7 +880,33 @@ function App() {
   const streamingConversationsRef = useRef<Set<string>>(new Set());
   const messagesMapRef = useRef<Map<string, Message[]>>(new Map());
   // Per-conversation editor tabs cache
-  const editorTabsMapRef = useRef<Map<string, { tabs: EditorTab[]; activeTabId: string }>>(new Map());
+  // Per-conversation editor tabs cache — initialized from localStorage
+  const editorTabsMapRef = useRef<Map<string, { tabs: EditorTab[]; activeTabId: string }>>(
+    (() => {
+      try {
+        const saved = localStorage.getItem('editorTabsMap');
+        if (saved) {
+          const entries = JSON.parse(saved) as [string, { tabs: EditorTab[]; activeTabId: string }][];
+          return new Map(entries);
+        }
+      } catch { /* ignore corrupt data */ }
+      return new Map();
+    })()
+  );
+
+  // Helper: persist the editor tabs map to localStorage (debounced)
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistEditorTabsMap = useCallback(() => {
+    if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+    persistTimerRef.current = setTimeout(() => {
+      try {
+        const entries = Array.from(editorTabsMapRef.current.entries());
+        localStorage.setItem('editorTabsMap', JSON.stringify(entries));
+      } catch (e) {
+        console.warn('Failed to persist editor tabs map:', e);
+      }
+    }, 500);
+  }, []);
 
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
@@ -936,6 +962,14 @@ function App() {
         if (result.contextUsage) {
           setContextUsage(result.contextUsage);
         }
+        // Restore editor tabs for the active conversation from localStorage cache
+        if (result.activeId) {
+          const savedEditorState = editorTabsMapRef.current.get(result.activeId);
+          if (savedEditorState && savedEditorState.tabs.length > 0) {
+            setEditorTabs(savedEditorState.tabs);
+            setActiveTabId(savedEditorState.activeTabId);
+          }
+        }
       }
     }).catch(err => {
       console.error('Failed to restore conversation:', err);
@@ -966,6 +1000,27 @@ function App() {
 
   // Track whether user is near the bottom of the chat
   const isNearBottomRef = useRef(true);
+
+  // Flush editor tabs to localStorage on app close
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+      try {
+        // Save current tabs to the map before persisting
+        const convId = activeConversationIdRef.current;
+        if (convId) {
+          editorTabsMapRef.current.set(convId, {
+            tabs: [...editorTabsRef.current],
+            activeTabId: activeTabIdRef.current,
+          });
+        }
+        const entries = Array.from(editorTabsMapRef.current.entries());
+        localStorage.setItem('editorTabsMap', JSON.stringify(entries));
+      } catch { /* best effort */ }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
 
   const handleChatScroll = useCallback(() => {
     if (chatContainerRef.current) {
@@ -1197,7 +1252,7 @@ function App() {
     return unsubscribe;
   }, []);
 
-  // Keep refs in sync with state
+  // Keep refs in sync with state and persist editor tabs to localStorage
   useEffect(() => {
     editorTabsRef.current = editorTabs;
     activeTabIdRef.current = activeTabId || (editorTabs[0]?.id ?? '');
@@ -1210,7 +1265,16 @@ function App() {
         setActiveTabId(pendingId);
       }
     }
-  }, [editorTabs, activeTabId]);
+    // Persist current conversation's editor tabs to the map and localStorage
+    const convId = activeConversationIdRef.current;
+    if (convId) {
+      editorTabsMapRef.current.set(convId, {
+        tabs: [...editorTabs],
+        activeTabId: activeTabIdRef.current,
+      });
+      persistEditorTabsMap();
+    }
+  }, [editorTabs, activeTabId, persistEditorTabsMap]);
 
   // Handle editor IPC events (mount once)
   useEffect(() => {
@@ -1658,6 +1722,7 @@ function App() {
       if (result.success && result.data) {
         // Remove cached editor tabs for deleted conversation
         editorTabsMapRef.current.delete(id);
+        persistEditorTabsMap();
         setConversationList(result.data.conversations);
         if (result.data.activeId !== activeConversationId) {
           setActiveConversationId(result.data.activeId);
