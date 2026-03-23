@@ -41,7 +41,7 @@ function resolvePath(p: string): string {
 export const RAG_TOOL_DEFINITIONS = [
   {
     name: 'rag_index',
-    description: 'Index a directory or codebase for semantic search. Files are chunked intelligently (by function/class for code, by heading for markdown, by page for PDFs). After indexing, use rag_search to find relevant code. Supports incremental updates (only re-indexes changed files). Use force=true to rebuild from scratch. PDFs are automatically extracted and indexed page-by-page.',
+    description: 'Index a directory or codebase for semantic search. Files are chunked intelligently (by function/class for code, by heading for markdown, by page for PDFs, by section for Word documents). After indexing, use rag_search to find relevant code. Supports incremental updates (only re-indexes changed files). Use force=true to rebuild from scratch. PDFs and Word documents (.docx) are automatically extracted and indexed.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -63,7 +63,7 @@ export const RAG_TOOL_DEFINITIONS = [
   },
   {
     name: 'rag_search',
-    description: 'Search indexed codebases using natural language or keywords. Returns the most relevant code chunks with file paths and line numbers. Use this INSTEAD of read_file when you need to find specific code in a large codebase. Much more context-efficient than reading entire files. Also searches indexed PDFs — returns only the relevant pages, not the entire document.',
+    description: 'Search indexed codebases using natural language or keywords. Returns the most relevant code chunks with file paths and line numbers. Use this INSTEAD of read_file when you need to find specific code in a large codebase. Much more context-efficient than reading entire files. Also searches indexed PDFs and Word documents — returns only the relevant sections, not the entire document.',
     inputSchema: {
       type: 'object',
       properties: {

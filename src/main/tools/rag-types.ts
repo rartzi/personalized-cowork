@@ -39,6 +39,7 @@ export type ChunkType =
   | 'paragraph'   // markdown/text paragraph
   | 'heading'     // markdown heading + content
   | 'page'        // PDF page
+  | 'section'     // document section (heading + content)
   | 'full-file';  // small files kept whole
 
 /** Metadata about an indexed project/directory */
@@ -173,6 +174,7 @@ export const LANGUAGE_MAP: Record<string, string> = {
   '.tf': 'terraform',
   '.hcl': 'terraform',
   '.pdf': 'pdf',
+  '.docx': 'docx',
 };
 
 /** Default exclude patterns for indexing */
