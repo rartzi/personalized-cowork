@@ -231,7 +231,8 @@ declare global {
       onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => () => void;
       onEditorTabsSync: (callback: (data: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
       // Setup / first-run
-      getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string }>;
+      getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string; disclaimerAccepted: boolean }>;
+      acceptDisclaimer: () => Promise<{ success: boolean }>;
       openSettingsFile: () => Promise<boolean>;
       reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
       getSettingsInfo: () => Promise<{ avatarName: string; userName: string; aiModel: string }>;
@@ -808,6 +809,7 @@ function App() {
   const [settingsPath, setSettingsPath] = useState('');
   const [avatarName, setAvatarName] = useState('AZ-Avatar');
   const [setupReloading, setSetupReloading] = useState(false);
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean | null>(null); // null = loading
 
   const [input, setInput] = useState('');
   // isLoading is derived from whether the active conversation is streaming
@@ -951,8 +953,10 @@ function App() {
     window.api.getSetupStatus().then(status => {
       setNeedsSetup(status.needsSetup);
       setSettingsPath(status.settingsPath);
+      setDisclaimerAccepted(status.disclaimerAccepted);
     }).catch(() => {
       setNeedsSetup(false); // If the IPC fails, proceed normally
+      setDisclaimerAccepted(true);
     });
 
     // Load avatar name from settings
@@ -2482,13 +2486,55 @@ function App() {
 
 
   // ─── Setup screen ─────────────────────────────────────────────────
-  if (needsSetup === null) {
+  if (needsSetup === null || disclaimerAccepted === null) {
     // Still checking setup status — show a minimal loading state
     return (
       <div className="app">
         <div className="welcome" style={{ marginTop: '25vh' }}>
           <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
           <p className="tagline">Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  // ─── Disclaimer screen (first run only) ───────────────────────────
+  if (!disclaimerAccepted) {
+    return (
+      <div className="app">
+        <div className="welcome" style={{ marginTop: '15vh' }}>
+          <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
+          <h2>⚠️ Disclaimer</h2>
+          <div style={{
+            background: 'var(--bg-secondary, #1e1e2e)',
+            border: '1px solid var(--border, #333)',
+            borderRadius: 8,
+            padding: '24px 28px',
+            maxWidth: 520,
+            margin: '20px auto',
+            textAlign: 'left',
+            fontSize: 14,
+            lineHeight: 1.8,
+          }}>
+            <p style={{ margin: 0 }}>
+              <strong>AZ-Avatar</strong> is an agentic AI experiment and it has <strong>no guardrails</strong>.
+              It has full access to your computer CLI and files.
+              Agentic AI may be unpredictable. Use it at your own risk.
+            </p>
+          </div>
+          <button
+            className="start-here-btn"
+            style={{ marginTop: 16, minWidth: 120 }}
+            onClick={async () => {
+              await window.api.acceptDisclaimer();
+              setDisclaimerAccepted(true);
+            }}
+          >
+            OK
+          </button>
+          <span className="welcome-credit">
+            Developed by Aleix Puig and Claude — AI Enterprise Architecture
+          </span>
         </div>
       </div>
     );
