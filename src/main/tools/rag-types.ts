@@ -38,6 +38,7 @@ export type ChunkType =
   | 'block'       // generic code block
   | 'paragraph'   // markdown/text paragraph
   | 'heading'     // markdown heading + content
+  | 'page'        // PDF page
   | 'full-file';  // small files kept whole
 
 /** Metadata about an indexed project/directory */
@@ -171,6 +172,7 @@ export const LANGUAGE_MAP: Record<string, string> = {
   '.dockerfile': 'dockerfile',
   '.tf': 'terraform',
   '.hcl': 'terraform',
+  '.pdf': 'pdf',
 };
 
 /** Default exclude patterns for indexing */
@@ -183,7 +185,7 @@ export const DEFAULT_EXCLUDES = [
   '*.lock', 'package-lock.json',
   '*.png', '*.jpg', '*.jpeg', '*.gif', '*.svg', '*.ico',
   '*.woff', '*.woff2', '*.ttf', '*.eot',
-  '*.pdf', '*.zip', '*.tar', '*.gz',
+  '*.zip', '*.tar', '*.gz',
   '*.bin', '*.dylib', '*.so', '*.dll', '*.exe',
   '.DS_Store', 'Thumbs.db',
 ];

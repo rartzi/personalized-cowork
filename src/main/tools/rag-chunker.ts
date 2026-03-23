@@ -15,6 +15,7 @@ import * as path from 'path';
 import {
   Chunk, ChunkType, RagConfig, DEFAULT_RAG_CONFIG, LANGUAGE_MAP,
 } from './rag-types';
+import type { PdfPage } from './rag-pdf-extractor';
 
 /** Compute a short content hash for change detection */
 function hashContent(content: string): string {
@@ -73,6 +74,96 @@ export function chunkFile(
     default:
       return chunkGeneric(filePath, lines, language, config);
   }
+}
+
+/**
+ * Chunk pre-extracted PDF pages into searchable chunks.
+ *
+ * Each page becomes one or more chunks. Large pages (>maxChunkLines of text)
+ * are sub-chunked with overlap. Page numbers are stored in startLine/endLine
+ * (both set to the page number for single-page chunks).
+ *
+ * @param filePath - Path to the source PDF file
+ * @param pages - Pre-extracted pages from PdfExtraction
+ * @param config - RAG configuration
+ */
+export function chunkPdfPages(
+  filePath: string,
+  pages: PdfPage[],
+  metadata?: Record<string, string>,
+  config: RagConfig = DEFAULT_RAG_CONFIG,
+): Chunk[] {
+  const chunks: Chunk[] = [];
+  const language = 'pdf';
+
+  // Add a metadata chunk if we have title/author info
+  if (metadata && Object.keys(metadata).length > 0) {
+    const metaLines = Object.entries(metadata)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join('\n');
+    const metaContent = `[PDF Metadata]\n${metaLines}`;
+    chunks.push({
+      id: chunkId(filePath, 0, 0),
+      filePath,
+      startLine: 0,
+      endLine: 0,
+      content: metaContent,
+      type: 'page',
+      symbol: metadata.title || 'metadata',
+      language,
+      contentHash: hashContent(metaContent),
+    });
+  }
+
+  for (const page of pages) {
+    if (!page.text.trim()) continue; // skip blank pages
+
+    const pageLines = page.text.split('\n');
+    const pageHeader = `[Page ${page.pageNumber}]`;
+
+    if (pageLines.length <= config.maxChunkLines) {
+      // Page fits in one chunk
+      const content = `${pageHeader}\n${page.text}`;
+      chunks.push({
+        id: chunkId(filePath, page.pageNumber, page.pageNumber),
+        filePath,
+        startLine: page.pageNumber,
+        endLine: page.pageNumber,
+        content,
+        type: 'page',
+        symbol: `Page ${page.pageNumber}`,
+        language,
+        contentHash: hashContent(content),
+      });
+    } else {
+      // Large page — sub-chunk with overlap
+      const step = config.maxChunkLines - config.overlapLines;
+      let partNum = 0;
+
+      for (let i = 0; i < pageLines.length; i += step) {
+        partNum++;
+        const end = Math.min(i + config.maxChunkLines, pageLines.length);
+        const subText = pageLines.slice(i, end).join('\n');
+        const content = `${pageHeader} (part ${partNum})\n${subText}`;
+
+        chunks.push({
+          id: chunkId(filePath, page.pageNumber, page.pageNumber * 1000 + partNum),
+          filePath,
+          startLine: page.pageNumber,
+          endLine: page.pageNumber,
+          content,
+          type: 'page',
+          symbol: `Page ${page.pageNumber} (part ${partNum})`,
+          language,
+          contentHash: hashContent(content),
+        });
+
+        if (end >= pageLines.length) break;
+      }
+    }
+  }
+
+  return chunks;
 }
 
 /**
