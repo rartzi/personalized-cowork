@@ -48,6 +48,8 @@ interface Props {
   onProjectStatusChange?: (projectId: string, status: ProjectStatus) => void;
   onDeleteTask?: (taskId: string) => void;
   onDeleteProject?: (projectId: string) => void;
+  onRenameTask?: (taskId: string, newTitle: string) => void;
+  onRenameProject?: (projectId: string, newTitle: string) => void;
   refreshKey?: number;
   style?: React.CSSProperties;
 }
@@ -120,14 +122,58 @@ function InlineNameInput({ placeholder, onSubmit, onCancel }: {
   );
 }
 
+// --- Inline Rename Input ---
+
+function InlineRenameInput({ currentTitle, onSubmit, onCancel }: {
+  currentTitle: string;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(currentTitle);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (el) { el.focus(); el.select(); }
+  }, []);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      const trimmed = value.trim();
+      if (trimmed && trimmed !== currentTitle) onSubmit(trimmed);
+      else onCancel();
+    } else if (e.key === 'Escape') {
+      onCancel();
+    }
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      className="workspace-rename-input"
+      type="text"
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={handleKeyDown}
+      onBlur={() => {
+        const trimmed = value.trim();
+        if (trimmed && trimmed !== currentTitle) onSubmit(trimmed);
+        else onCancel();
+      }}
+      onClick={(e) => e.stopPropagation()}
+    />
+  );
+}
+
 // --- Context Menu ---
 
-function ContextMenu({ state, onClose, onTaskStatusChange, onProjectStatusChange, onDelete }: {
+function ContextMenu({ state, onClose, onTaskStatusChange, onProjectStatusChange, onDelete, onRename }: {
   state: ContextMenuState;
   onClose: () => void;
   onTaskStatusChange?: (taskId: string, status: TaskStatus) => void;
   onProjectStatusChange?: (projectId: string, status: ProjectStatus) => void;
   onDelete?: () => void;
+  onRename?: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -170,6 +216,13 @@ function ContextMenu({ state, onClose, onTaskStatusChange, onProjectStatusChange
       ))}
       <div className="workspace-context-menu-divider" />
       <button
+        className="workspace-context-menu-item"
+        onClick={() => { onRename?.(); onClose(); }}
+      >
+        <span>✏️</span>
+        <span>Rename</span>
+      </button>
+      <button
         className="workspace-context-menu-item danger"
         onClick={() => { onDelete?.(); onClose(); }}
       >
@@ -199,6 +252,8 @@ export default function WorkspaceNavigator({
   onProjectStatusChange,
   onDeleteTask,
   onDeleteProject,
+  onRenameTask,
+  onRenameProject,
   refreshKey,
   style,
 }: Props) {
@@ -221,6 +276,7 @@ export default function WorkspaceNavigator({
   const [creating, setCreating] = useState<CreatingMode>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
 
   // Load tasks and projects
   const loadWorkspace = useCallback(async () => {
@@ -373,6 +429,22 @@ export default function WorkspaceNavigator({
     }
   };
 
+  // ─── Rename handlers ─────────────────────────────────────────────────
+
+  const handleRenameTask = (taskId: string, newTitle: string) => {
+    setRenamingId(null);
+    // Optimistic update
+    setTasks(prev => prev.map(t => t.id === taskId ? { ...t, title: newTitle } : t));
+    onRenameTask?.(taskId, newTitle);
+  };
+
+  const handleRenameProject = (projectId: string, newTitle: string) => {
+    setRenamingId(null);
+    // Optimistic update
+    setProjects(prev => prev.map(p => p.id === projectId ? { ...p, title: newTitle } : p));
+    onRenameProject?.(projectId, newTitle);
+  };
+
   // ─── Data partitioning ──────────────────────────────────────────────
 
   const activeProjects = projects.filter(p => p.status !== 'archived' && p.status !== 'completed');
@@ -430,7 +502,18 @@ export default function WorkspaceNavigator({
               ? <span className="workspace-streaming-icon">⟳</span>
               : STATUS_ICONS[project.status]}
           </span>
-          <span className="workspace-item-title">{project.title}</span>
+          {renamingId === project.id ? (
+            <InlineRenameInput
+              currentTitle={project.title}
+              onSubmit={(name) => handleRenameProject(project.id, name)}
+              onCancel={() => setRenamingId(null)}
+            />
+          ) : (
+            <span
+              className="workspace-item-title"
+              onDoubleClick={(e) => { e.stopPropagation(); setRenamingId(project.id); }}
+            >{project.title}</span>
+          )}
           <button
             className="workspace-expand-btn"
             onClick={(e) => { e.stopPropagation(); toggleProject(project.id); }}
@@ -514,7 +597,18 @@ export default function WorkspaceNavigator({
             ? <span className="workspace-streaming-icon">⟳</span>
             : STATUS_ICONS[task.status]}
         </span>
-        <span className="workspace-item-title">{task.title}</span>
+        {renamingId === task.id ? (
+          <InlineRenameInput
+            currentTitle={task.title}
+            onSubmit={(name) => handleRenameTask(task.id, name)}
+            onCancel={() => setRenamingId(null)}
+          />
+        ) : (
+          <span
+            className="workspace-item-title"
+            onDoubleClick={(e) => { e.stopPropagation(); setRenamingId(task.id); }}
+          >{task.title}</span>
+        )}
         <span className="workspace-drag-handle" title="Drag to move">⠿</span>
       </div>
     );
@@ -694,6 +788,7 @@ export default function WorkspaceNavigator({
               setProjects(prev => prev.filter(p => p.id !== contextMenu.item.meta.id));
             }
           }}
+          onRename={() => setRenamingId(contextMenu.item.meta.id)}
         />
       )}
     </div>

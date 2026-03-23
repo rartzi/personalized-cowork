@@ -2221,6 +2221,25 @@ function App() {
     }
   }, [bumpWorkspaceRefresh]);
 
+  const handleRenameTask = useCallback(async (taskId: string, newTitle: string) => {
+    try {
+      await window.api.workspaceUpdateTask(taskId, { title: newTitle });
+      bumpWorkspaceRefresh();
+    } catch (err) {
+      console.error('Failed to rename task:', err);
+    }
+  }, [bumpWorkspaceRefresh]);
+
+  const handleRenameProject = useCallback(async (projectId: string, newTitle: string) => {
+    try {
+      await window.api.workspaceUpdateProject(projectId, { title: newTitle });
+      bumpWorkspaceRefresh();
+    } catch (err) {
+      console.error('Failed to rename project:', err);
+    }
+  }, [bumpWorkspaceRefresh]);
+
+
   const handleDeleteTask = useCallback(async (taskId: string) => {
     try {
       await window.api.workspaceDeleteTask(taskId);
@@ -2693,6 +2712,9 @@ function App() {
             onDeleteConversation={handleDeleteConversation}
             onTaskStatusChange={handleTaskStatusChange}
             onProjectStatusChange={handleProjectStatusChange}
+            onRenameTask={handleRenameTask}
+            onRenameProject={handleRenameProject}
+
             onDeleteTask={handleDeleteTask}
             onDeleteProject={handleDeleteProject}
           />
