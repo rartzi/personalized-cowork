@@ -2030,9 +2030,62 @@ Core rules:
             continue; // Retry the while (!streamSuccess) loop
           }
 
-          // Non-recoverable or max retries exhausted — re-throw to outer catch
-          console.error(`Stream error (non-recoverable or retries exhausted): ${streamErrMsg}`);
-          throw streamError;
+          // === FALLBACK STRATEGIES after retries exhausted ===
+          // Instead of dying, try progressively more aggressive recovery.
+          console.error(`Stream error (retries exhausted): ${streamErrMsg}`);
+
+          // Strategy 1: If we captured partial content, preserve it and finish gracefully
+          if (assistantMessage.trim().length > 0) {
+            console.log(`Fallback: preserving ${assistantMessage.length} chars of partial response`);
+            onText(`\n\n_⚠️ Connection lost after ${MAX_STREAM_RETRIES} retries. Partial response preserved above. Type "continue" or "retry" to resume._`);
+            // Add the partial assistant message to the conversation so context is preserved
+            conversationMessages.push({ role: 'assistant', content: assistantMessage });
+            onDone();
+            return;
+          }
+
+          // Strategy 2: Emergency reduce context and retry ONE more time
+          // The gateway may be killing the connection because the response is too large
+          // (caused by a huge context that leads to a huge response)
+          console.log('Fallback: emergency context reduction + final retry attempt...');
+          onText(`\n\n_⚡ Retries exhausted — reducing context for one final attempt..._\n\n`);
+          try {
+            const reducedMessages = emergencyTrimMessages(trimmedMessages, 6);
+            const reducedSize = estimatePayloadSize(reducedMessages);
+            console.log(`Emergency reduced payload: ~${(reducedSize / 1024).toFixed(0)}KB, ${reducedMessages.length} messages`);
+
+            const emergencyResponse = await openai!.chat.completions.create({
+              model: AZ_AVATAR_AI_MODEL,
+              messages: reducedMessages,
+              ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
+              max_tokens: 8192, // Shorter max to reduce response time and disconnection risk
+              stream: true,
+            });
+
+            // Process emergency stream (simplified — just collect text, no tool calls)
+            let emergencyText = '';
+            for await (const chunk of emergencyResponse) {
+              if (abortSignal?.aborted) { onDone(); return; }
+              const delta = chunk.choices?.[0]?.delta;
+              if (delta?.content) {
+                emergencyText += delta.content;
+                onText(delta.content);
+              }
+            }
+            if (emergencyText) {
+              conversationMessages.push({ role: 'assistant', content: emergencyText });
+            }
+            onDone();
+            return;
+          } catch (emergencyErr) {
+            const emergencyMsg = emergencyErr instanceof Error ? emergencyErr.message : String(emergencyErr);
+            console.error(`Emergency fallback also failed: ${emergencyMsg}`);
+          }
+
+          // Strategy 3: Everything failed — give user actionable guidance instead of a raw error
+          onText(`\n\n_❌ Connection repeatedly lost (${MAX_STREAM_RETRIES}+ attempts). The AI Gateway may be overloaded or the response too large. Try:_\n_• Type your message again (context has been trimmed)_\n_• Start a new conversation if the problem persists_\n_• Check if the AI Gateway is accessible_`);
+          onDone();
+          return;
         }
       } // end while (!streamSuccess) retry loop
     }
