@@ -254,8 +254,7 @@ declare global {
       workspaceDeleteProject: (id: string) => Promise<{ success: boolean; error?: string }>;
       workspaceMoveTaskToProject: (taskId: string, projectId: string) => Promise<{ success: boolean; error?: string }>;
       workspaceDetachTaskFromProject: (taskId: string) => Promise<{ success: boolean; error?: string }>;
-
-
+      resetContext: (id?: string) => Promise<{ success: boolean; error?: string }>;
     };
   }
 }
@@ -2322,6 +2321,7 @@ function App() {
           <ProjectHeader
             projectId={activeProjectId}
             onClose={() => setActiveProjectId(null)}
+            onResetContext={handleResetContext}
           />
         )}
         {/* Task header bar when working on a task */}
@@ -2338,18 +2338,24 @@ function App() {
                 }
               });
             }}
+            onResetContext={handleResetContext}
           />
         )}
-        {/* Chat toolbar */}
-        <div className="chat-toolbar">
-          <button
-            className="chat-toolbar-btn reset-context-btn"
-            onClick={handleResetContext}
-            title="Clear the AI's short-term memory for this conversation"
-          >
-            🧹 Reset Context
-          </button>
-        </div>
+        {/* Minimal header bar when no task/project is active — just shows reset context */}
+        {!activeTaskId && !activeProjectId && (
+          <div className="task-view-header minimal-header">
+            <div className="task-view-left" />
+            <div className="task-view-right">
+              <button
+                className="reset-context-btn"
+                onClick={handleResetContext}
+                title="Clear the AI's short-term memory for this conversation"
+              >
+                🧹 Reset Context
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="chat-container" ref={chatContainerRef} onScroll={handleChatScroll}>
         {messages.length === 0 && !streamingContent ? (

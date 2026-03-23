@@ -10,6 +10,7 @@ interface Props {
   onStatusChange: (taskId: string, status: TaskStatus) => void;
   onClose: () => void;
   onNavigateToProject?: (projectId: string) => void;
+  onResetContext?: () => void;
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
@@ -19,7 +20,7 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
   { value: 'blocked', label: 'Blocked', icon: '⊘' },
 ];
 
-export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject }: Props) {
+export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject, onResetContext }: Props) {
   const [task, setTask] = useState<Task | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -93,6 +94,15 @@ export default function TaskView({ taskId, onStatusChange, onClose, onNavigateTo
         <span className="task-view-title">{task.title}</span>
       </div>
       <div className="task-view-right">
+        {onResetContext && (
+          <button
+            className="reset-context-btn"
+            onClick={onResetContext}
+            title="Clear the AI's short-term memory for this conversation"
+          >
+            🧹 Reset Context
+          </button>
+        )}
         <button
           className="task-view-close"
           onClick={onClose}

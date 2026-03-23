@@ -378,6 +378,10 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('workspace:detach-task-from-project', taskId);
   },
 
+  resetContext: (id?: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('reset-context', id);
+  },
+
 
 
 
