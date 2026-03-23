@@ -16,6 +16,7 @@ import { A2AServer } from './tools/a2a-server';
 import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
 import * as workspace from './workspace-manager';
+import { fileLockManager, extractFilePath, WRITE_TOOLS } from './file-lock-manager';
 
 
 
@@ -989,6 +990,15 @@ async function chatStreamWithTools(
     const conversationId = options?.conversationId;
     getToolDiscovery().getLocalMcpServer().setVoiceMode(voiceEnabled);
 
+    // Wrap onDone to auto-release file locks when streaming ends
+    const originalOnDone = onDone;
+    onDone = () => {
+      if (conversationId) {
+        fileLockManager.releaseAllForConversation(conversationId);
+      }
+      originalOnDone();
+    };
+
     // Discover available tools
     const tools = await getToolDiscovery().discoverTools();
 
@@ -1592,6 +1602,30 @@ Core rules:
                 }
                 console.log(`Parsed arguments:`, toolArgs);
 
+                // --- File lock check for write operations ---
+                if (conversationId && WRITE_TOOLS.has(toolData.name)) {
+                  const targetPath = extractFilePath(toolData.name, toolArgs);
+                  if (targetPath) {
+                    const lockResult = fileLockManager.acquireLock(targetPath, conversationId);
+                    if (!lockResult.ok) {
+                      const lockMsg = `🔒 File is locked by another conversation${lockResult.title ? ` ("${lockResult.title}")` : ''}. That conversation is currently editing this file. Ask the user to finish or release it in the other conversation first.`;
+                      const toolResultBlock: ToolResultBlock = {
+                        type: 'tool_result',
+                        tool_use_id: toolData.id,
+                        content: lockMsg,
+                        is_error: true,
+                      };
+                      onToolResult(toolResultBlock);
+                      conversationMessages.push({
+                        role: 'tool',
+                        tool_call_id: toolData.id,
+                        content: lockMsg,
+                      });
+                      continue; // Skip to next tool
+                    }
+                  }
+                }
+
                 // Execute the tool (local or MCP)
                 const result = await executeTool(toolData.name, toolArgs);
 
@@ -1891,6 +1925,7 @@ function createWindow() {
   // Prevent external/unknown links from opening new empty Electron windows
   // avatar:// links are handled in the renderer via CustomEvent dispatch
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    console.log('[setWindowOpenHandler] URL:', url);
     // Check for avatar:// URLs (may be wrapped by Vite in dev: http://localhost:5173/avatar://...)
     if (url.includes('avatar://')) {
       // Forward to renderer as internal navigation — don't open externally
@@ -1914,6 +1949,7 @@ function createWindow() {
 
   // Prevent the main window from navigating away from the app
   mainWindow.webContents.on('will-navigate', (event, url) => {
+    console.log('[will-navigate] URL:', url);
     // file:// links clicked in app content — open with system default app, don't navigate
     if (url.startsWith('file://')) {
       event.preventDefault();
@@ -2818,6 +2854,7 @@ function setupIpcHandlers() {
 
       // Prevent external/unknown links from opening new empty Electron windows
       editorWindow.webContents.setWindowOpenHandler(({ url }) => {
+        console.log('[editor setWindowOpenHandler] URL:', url);
         // Check for avatar:// URLs (may be wrapped by Vite in dev: http://localhost:5173/avatar://...)
         if (url.includes('avatar://')) {
           // Forward to main window renderer as internal navigation
@@ -2841,6 +2878,7 @@ function setupIpcHandlers() {
 
       // Prevent the editor window from navigating away
       editorWindow.webContents.on('will-navigate', (event, url) => {
+        console.log('[editor will-navigate] URL:', url);
         // file:// links clicked in editor content — open with system default app
         if (url.startsWith('file://')) {
           event.preventDefault();
