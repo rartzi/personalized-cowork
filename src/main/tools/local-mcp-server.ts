@@ -268,10 +268,15 @@ export class LocalMcpServer {
       },
       {
         name: 'get_editor_content',
-        description: 'Get the current content and title from the artifact editor. Returns active tab content plus a list of all tabs with their indices.',
+        description: 'Get the current content and title from the artifact editor. Returns the active tab content by default, or a specific tab if tabIndex is provided. Also returns a list of all tabs with their indices.',
         inputSchema: {
           type: 'object',
-          properties: {},
+          properties: {
+            tabIndex: {
+              type: 'number',
+              description: 'Read a specific tab by index (0-based). If omitted, reads the active tab.',
+            },
+          },
           required: [],
         },
       },
@@ -1016,7 +1021,7 @@ export class LocalMcpServer {
       case 'set_editor_content':
         return this.setEditorContent(args.content as string, args.title as string | undefined, args.tabIndex as number | undefined, args.filePath as string | undefined);
       case 'get_editor_content':
-        return this.getEditorContent();
+        return this.getEditorContent(args.tabIndex as number | undefined);
       case 'append_editor_content':
         return this.appendEditorContent(args.content as string);
       case 'save_editor_to_file':
@@ -1258,7 +1263,7 @@ export class LocalMcpServer {
     return `Editor content set (${resolvedContent.length} characters)${title ? ` with title "${title}"` : ''}${tabInfo}`;
   }
 
-  private async getEditorContent(): Promise<any> {
+  private async getEditorContent(tabIndex?: number): Promise<any> {
     const target = this.getEditorTarget();
     if (!target) {
       throw new Error('No editor window available');
@@ -1291,7 +1296,7 @@ export class LocalMcpServer {
         resolve(response);
       });
 
-      target.webContents.send('editor-get-content');
+      target.webContents.send('editor-get-content', { tabIndex });
     });
   }
 

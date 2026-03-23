@@ -206,7 +206,7 @@ declare global {
       discoverTools: () => Promise<McpTool[]>;
       refreshTools: () => Promise<McpTool[]>;
       onEditorSetContent: (callback: (data: { content: string; title: string; tabIndex?: number; type?: EditorTabType; filePath?: string; fileDataUrl?: string }) => void) => () => void;
-      onEditorGetContent: (callback: () => void) => () => void;
+      onEditorGetContent: (callback: (data: { tabIndex?: number }) => void) => () => void;
       onEditorAppendContent: (callback: (data: { content: string }) => void) => () => void;
       sendEditorContent: (content: string, title: string, tabs?: { index: number; title: string; contentLength: number }[], activeTabIndex?: number) => void;
       saveConversation: (data: { id: string; messages: Message[]; timestamp: string }) => Promise<{ success: boolean; error?: string }>;
@@ -661,23 +661,30 @@ function EditorWindow() {
         return [...prev, newTab];
       });
     });
-
-    // Listen for get content requests
-    const unsubscribeGet = window.api.onEditorGetContent(() => {
+// Listen for get content requests
+    const unsubscribeGet = window.api.onEditorGetContent((data) => {
       const tabs = tabsRef.current;
-      const tab = tabs.find(t => t.id === activeTabIdRef.current) || tabs[0];
       const activeIndex = tabs.findIndex(t => t.id === activeTabIdRef.current);
       const tabList = tabs.map((t, i) => ({
         index: i,
         title: t.title || 'Untitled',
         contentLength: t.content.length,
       }));
+      // If tabIndex is specified, return that tab's content; otherwise return the active tab
+      const requestedIndex = data?.tabIndex;
+      let tab;
+      if (requestedIndex !== undefined && requestedIndex >= 0 && requestedIndex < tabs.length) {
+        tab = tabs[requestedIndex];
+      } else {
+        tab = tabs.find(t => t.id === activeTabIdRef.current) || tabs[0];
+      }
       if (tab) {
         window.api.sendEditorContent(tab.content, tab.title, tabList, activeIndex >= 0 ? activeIndex : 0);
       } else {
         window.api.sendEditorContent('', 'Untitled', tabList, 0);
       }
     });
+
 
     // Listen for append content commands
     const unsubscribeAppend = window.api.onEditorAppendContent((data) => {
@@ -1194,17 +1201,24 @@ function App() {
       setEditorVisible(true);
     });
 
-    // Listen for get content requests - returns the active tab's content + all tab info
-    const unsubscribeGet = window.api.onEditorGetContent(() => {
+    // Listen for get content requests - returns the active tab or a specific tab by index
+    const unsubscribeGet = window.api.onEditorGetContent((data) => {
       const tabs = editorTabsRef.current;
       const aId = activeTabIdRef.current;
-      const tab = tabs.find(t => t.id === aId) || tabs[0];
       const activeIndex = tabs.findIndex(t => t.id === aId);
       const tabList = tabs.map((t, i) => ({
         index: i,
         title: t.title || 'Untitled',
         contentLength: t.content.length,
       }));
+      // If tabIndex is specified, return that tab's content; otherwise return the active tab
+      const requestedIndex = data?.tabIndex;
+      let tab;
+      if (requestedIndex !== undefined && requestedIndex >= 0 && requestedIndex < tabs.length) {
+        tab = tabs[requestedIndex];
+      } else {
+        tab = tabs.find(t => t.id === aId) || tabs[0];
+      }
       if (tab) {
         window.api.sendEditorContent(tab.content, tab.title, tabList, activeIndex >= 0 ? activeIndex : 0);
       } else {

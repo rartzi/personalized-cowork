@@ -64,8 +64,8 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('editor-set-content', handler);
   },
 
-  onEditorGetContent: (callback: () => void) => {
-    const handler = () => callback();
+  onEditorGetContent: (callback: (data: { tabIndex?: number }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data?: { tabIndex?: number }) => callback(data || {});
     ipcRenderer.on('editor-get-content', handler);
     return () => ipcRenderer.removeListener('editor-get-content', handler);
   },
