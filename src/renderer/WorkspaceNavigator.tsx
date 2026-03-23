@@ -204,10 +204,20 @@ export default function WorkspaceNavigator({
 }: Props) {
   const [tasks, setTasks] = useState<TaskMeta[]>([]);
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['projects', 'tasks', 'chats'])
-  );
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('nav:expandedSections');
+      if (saved) return new Set(JSON.parse(saved));
+    } catch { /* ignore */ }
+    return new Set(['projects', 'tasks', 'chats']);
+  });
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
+    try {
+      const saved = localStorage.getItem('nav:expandedProjects');
+      if (saved) return new Set(JSON.parse(saved));
+    } catch { /* ignore */ }
+    return new Set();
+  });
   const [creating, setCreating] = useState<CreatingMode>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
@@ -227,6 +237,15 @@ export default function WorkspaceNavigator({
   }, []);
 
   useEffect(() => { loadWorkspace(); }, [loadWorkspace, refreshKey]);
+
+  // Persist navigator fold/unfold state to localStorage
+  useEffect(() => {
+    localStorage.setItem('nav:expandedSections', JSON.stringify([...expandedSections]));
+  }, [expandedSections]);
+
+  useEffect(() => {
+    localStorage.setItem('nav:expandedProjects', JSON.stringify([...expandedProjects]));
+  }, [expandedProjects]);
 
   // Section toggle
   const toggleSection = (section: string) => {
