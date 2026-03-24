@@ -746,6 +746,40 @@ function emergencyTrimMessages(allMessages: any[], keepLast: number = 10): any[]
 /**
  * Truncate a tool result string if it exceeds the maximum length.
  */
+/**
+ * Strip parameter descriptions from a JSON Schema (input_schema) to reduce tool definition size.
+ * Keeps param names, types, and required — removes verbose description strings.
+ * The LLM can infer param purpose from good names (path, content, command, etc.).
+ */
+function stripParamDescriptions(schema: any): any {
+  if (!schema || typeof schema !== 'object') return schema;
+  const stripped: any = { type: schema.type };
+  if (schema.required) stripped.required = schema.required;
+  if (schema.properties) {
+    stripped.properties = {};
+    for (const [key, prop] of Object.entries(schema.properties as Record<string, any>)) {
+      const cleanProp: any = { type: prop.type };
+      // Keep enum values — they're essential for the LLM to know valid options
+      if (prop.enum) cleanProp.enum = prop.enum;
+      // Keep items for array types
+      if (prop.items) cleanProp.items = prop.items?.type ? { type: prop.items.type } : prop.items;
+      // Keep nested properties (for object params) but strip their descriptions too
+      if (prop.properties) {
+        cleanProp.properties = {};
+        for (const [k, v] of Object.entries(prop.properties as Record<string, any>)) {
+          cleanProp.properties[k] = { type: (v as any).type };
+          if ((v as any).enum) cleanProp.properties[k].enum = (v as any).enum;
+        }
+        if (prop.required) cleanProp.required = prop.required;
+      }
+      if (prop.default !== undefined) cleanProp.default = prop.default;
+      stripped.properties[key] = cleanProp;
+    }
+  }
+  return stripped;
+}
+
+
 function truncateToolResult(result: string): string {
   if (result.length <= MAX_TOOL_RESULT_LENGTH) return result;
   const truncated = result.substring(0, MAX_TOOL_RESULT_LENGTH);
@@ -916,7 +950,7 @@ function measureContextBaseline(): ContextBreakdown {
       // What goes as the separate `tools` parameter — full JSON schemas
       const toolDefinitions = tools.map((t: any) => ({
         type: 'function',
-        function: { name: t.name, description: t.description, parameters: t.input_schema },
+        function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
       }));
       toolDefsChars = JSON.stringify(toolDefinitions).length;
     }
@@ -1197,7 +1231,8 @@ async function chatStreamWithTools(
       : `\n<short_term_memory file="${memoryFilePath}">\n(empty — write here to persist context across turns)\n</short_term_memory>`;
 
     // 5. Build dynamic context (tools, skills, voice mode)
-    const toolsList = tools.map(t => `- ${t.name}: ${t.description}`).join('\n');
+    // Tool list removed from system prompt — the `tools` API parameter already
+    // provides tool names + descriptions to the LLM. No need to duplicate them here.
 
     // Inject skills catalog into the system prompt
     const localMcpServer = getToolDiscovery().getLocalMcpServer();
@@ -1256,8 +1291,10 @@ Core rules:
         longTermMemoryBlock,
         // 5. Short-term memory
         shortTermMemoryBlock,
-        // 6a. Tools
-        tools.length > 0 ? `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).` : '',
+        // 6a. Tools — compact instruction only (tool names+descriptions come from `tools` API param)
+        tools.length > 0 ? '\nYou have access to tools (defined in the tools parameter). Use them proactively when they would help accomplish a task.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user\'s request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).' : '',
+
+
         // 6b. Voice mode
         voiceBlock,
         // 6c. Skills
@@ -1280,7 +1317,7 @@ Core rules:
       function: {
         name: t.name,
         description: t.description,
-        parameters: t.input_schema,
+        parameters: stripParamDescriptions(t.input_schema),
       },
     }));
 
