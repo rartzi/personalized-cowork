@@ -3838,6 +3838,10 @@ app.whenReady().then(async () => {
           fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
           // Re-initialize with the fresh token
           initializeSettings();
+          // Re-set mainWindow on the new toolDiscovery (initializeSettings creates a fresh instance)
+          if (toolDiscovery && mainWindow) {
+            toolDiscovery.setMainWindow(mainWindow);
+          }
           console.log('[Startup] Gateway token refreshed silently');
         } catch (e) {
           console.warn('[Startup] Failed to update refreshed token:', e);
