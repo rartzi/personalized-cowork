@@ -87,8 +87,18 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install dependencies (skip optional native modules)
+        run: npm ci --omit=optional
+
+      - name: Remove canvas if present (optional dep of pdfjs-dist, needs GTK on Windows)
+        run: |
+          if (Test-Path "node_modules\canvas") {
+            Remove-Item -Recurse -Force "node_modules\canvas"
+            Write-Host "Removed canvas from node_modules"
+          } else {
+            Write-Host "canvas not found in node_modules (good)"
+          }
+        shell: pwsh
 
       - name: Build app
         run: npm run build
