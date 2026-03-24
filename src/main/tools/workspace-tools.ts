@@ -9,11 +9,16 @@ import type { TaskStatus, ProjectStatus } from '../../shared/workspace-types';
 /** Callback to create a conversation in the main conversation store */
 type CreateConversationFn = (title: string) => string; // returns conversationId
 
+/** Optional callback to notify renderer when a task/project is updated */
+type NotifyUpdateFn = (type: 'task' | 'project', data: any) => void;
+
 export class WorkspaceTools {
   private createConversation: CreateConversationFn;
+  private notifyUpdate: NotifyUpdateFn | null;
 
-  constructor(createConversation: CreateConversationFn) {
+  constructor(createConversation: CreateConversationFn, notifyUpdate?: NotifyUpdateFn) {
     this.createConversation = createConversation;
+    this.notifyUpdate = notifyUpdate || null;
   }
 
   getToolDefinitions() {
@@ -230,6 +235,7 @@ export class WorkspaceTools {
     if (body !== undefined) params.body = body;
     const task = workspace.updateTask(params);
     if (!task) throw new Error(`Task ${id} not found`);
+    this.notifyUpdate?.('task', task);
     return this.wrap({ message: `Task "${task.title}" updated`, task });
   }
 
@@ -265,6 +271,7 @@ export class WorkspaceTools {
     if (body !== undefined) params.body = body;
     const project = workspace.updateProject(params);
     if (!project) throw new Error(`Project ${id} not found`);
+    this.notifyUpdate?.('project', project);
     return this.wrap({ message: `Project "${project.title}" updated`, project });
   }
 

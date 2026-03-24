@@ -261,6 +261,8 @@ declare global {
       workspaceDetachTaskFromProject: (taskId: string) => Promise<{ success: boolean; error?: string }>;
       workspaceSaveTaskTabs: (taskId: string, tabs: any[], activeTabId: string) => Promise<{ success: boolean; error?: string }>;
       workspaceLoadTaskTabs: (taskId: string) => Promise<{ success: boolean; data?: { tabs: any[]; activeTabId: string } | null; error?: string }>;
+      onWorkspaceTaskUpdated: (callback: (task: any) => void) => () => void;
+      onWorkspaceProjectUpdated: (callback: (project: any) => void) => () => void;
 
       resetContext: (id?: string) => Promise<{ success: boolean; error?: string }>;
       onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => () => void;
@@ -1165,49 +1167,59 @@ function App() {
     }
   }, [messages, activeConversationId]);
 
-  // Refresh task/project editor tab after workspace tool completes
-  const refreshWorkspaceEditorTab = useCallback(async (tool: ToolExecution) => {
+  // Refresh task/project editor tab content in-place
+  const refreshTaskTabContent = useCallback((task: any) => {
     const statusEmoji: Record<string, string> = { todo: '⬜', 'in-progress': '🔄', done: '✅', blocked: '🚫' };
+    const taskTabTitle = `📋 ${task.title}`;
+    const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
+    const md = [
+      `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
+      '', `**Status:** ${task.status}${projectLink}`, '', '---', '',
+      task.body || '_No description yet._',
+    ].join('\n');
+    setEditorTabs(prev => {
+      // Match by exact title, or by title starting with 📋 (handles title renames)
+      const existing = prev.find(t => t.title === taskTabTitle)
+        || prev.find(t => t.title.startsWith('📋 '));
+      if (!existing) return prev; // tab not open — don't create one
+      return prev.map(t => t.id === existing.id ? { ...t, title: taskTabTitle, content: md } : t);
+    });
+  }, []);
+
+  const refreshProjectTabContent = useCallback((project: any) => {
+    const projTabTitle = `📁 ${project.title}`;
+    const md = [
+      `# ${project.title}`, '', `**Status:** ${project.status}`, '', '---', '',
+      project.body || '_No description yet._',
+    ].join('\n');
+    setEditorTabs(prev => {
+      const existing = prev.find(t => t.title === projTabTitle)
+        || prev.find(t => t.title.startsWith('📁 '));
+      if (!existing) return prev;
+      return prev.map(t => t.id === existing.id ? { ...t, title: projTabTitle, content: md } : t);
+    });
+  }, []);
+
+  // Refresh task/project editor tab after workspace tool completes (streaming path)
+  const refreshWorkspaceEditorTab = useCallback(async (tool: ToolExecution) => {
     try {
       if (tool.name === 'workspace_update_task' || tool.name === 'workspace_create_task') {
         const taskId = (tool.input as any)?.id || (tool.input as any)?.taskId;
         if (!taskId) return;
         const res = await window.api.workspaceGetTask(taskId);
         if (!res.success || !res.task) return;
-        const task = res.task;
-        const taskTabTitle = `📋 ${task.title}`;
-        const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
-        const md = [
-          `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
-          '', `**Status:** ${task.status}${projectLink}`, '', '---', '',
-          task.body || '_No description yet._',
-        ].join('\n');
-        setEditorTabs(prev => {
-          const existing = prev.find(t => t.title === taskTabTitle);
-          if (existing) return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
-          return prev; // tab not open — don't create one
-        });
+        refreshTaskTabContent(res.task);
       } else if (tool.name === 'workspace_update_project' || tool.name === 'workspace_create_project') {
         const projectId = (tool.input as any)?.id || (tool.input as any)?.projectId;
         if (!projectId) return;
         const res = await window.api.workspaceGetProject(projectId);
         if (!res.success || !res.project) return;
-        const project = res.project;
-        const projTabTitle = `📁 ${project.title}`;
-        const md = [
-          `# ${project.title}`, '', `**Status:** ${project.status}`, '', '---', '',
-          project.body || '_No description yet._',
-        ].join('\n');
-        setEditorTabs(prev => {
-          const existing = prev.find(t => t.title === projTabTitle);
-          if (existing) return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
-          return prev;
-        });
+        refreshProjectTabContent(res.project);
       }
     } catch (err) {
       console.error('Failed to refresh workspace editor tab:', err);
     }
-  }, []);
+  }, [refreshTaskTabContent, refreshProjectTabContent]);
 
   // Handle streaming responses — routes chunks to the correct conversation
   // even if the user is viewing a different conversation (background streaming)
@@ -1570,6 +1582,20 @@ function App() {
     });
     return () => unsubscribe();
   }, []);
+
+  // Listen for live workspace task/project updates pushed from main process
+  // This fires when workspace_update_task/project is called from any path (IPC or MCP tools)
+  useEffect(() => {
+    const unsubTask = window.api.onWorkspaceTaskUpdated((task) => {
+      refreshTaskTabContent(task);
+      bumpWorkspaceRefresh();
+    });
+    const unsubProject = window.api.onWorkspaceProjectUpdated((project) => {
+      refreshProjectTabContent(project);
+      bumpWorkspaceRefresh();
+    });
+    return () => { unsubTask(); unsubProject(); };
+  }, [refreshTaskTabContent, refreshProjectTabContent, bumpWorkspaceRefresh]);
 
 
 

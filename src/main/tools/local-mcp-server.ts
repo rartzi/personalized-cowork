@@ -119,9 +119,9 @@ export class LocalMcpServer {
     this.a2aClient.setSenderName(name);
   }
 
-  /** Set the conversation creator callback for workspace tools */
-  setCreateConversation(fn: (title: string) => string): void {
-    this.workspaceTools = new WorkspaceTools(fn);
+  /** Set the conversation creator and update-notifier callbacks for workspace tools */
+  setCreateConversation(fn: (title: string) => string, notifyUpdate?: (type: 'task' | 'project', data: any) => void): void {
+    this.workspaceTools = new WorkspaceTools(fn, notifyUpdate);
   }
 
   setVoiceMode(enabled: boolean) {

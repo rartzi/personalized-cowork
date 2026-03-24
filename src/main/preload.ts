@@ -406,6 +406,19 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('workspace:load-task-tabs', taskId);
   },
 
+  // Listen for live task/project updates pushed from main process
+  onWorkspaceTaskUpdated: (callback: (task: any) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, task: any) => callback(task);
+    ipcRenderer.on('workspace:task-updated', handler);
+    return () => ipcRenderer.removeListener('workspace:task-updated', handler);
+  },
+
+  onWorkspaceProjectUpdated: (callback: (project: any) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, project: any) => callback(project);
+    ipcRenderer.on('workspace:project-updated', handler);
+    return () => ipcRenderer.removeListener('workspace:project-updated', handler);
+  },
+
 
 
   resetContext: (id?: string): Promise<{ success: boolean; error?: string }> => {

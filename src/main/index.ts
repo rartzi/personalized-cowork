@@ -3258,6 +3258,8 @@ function setupIpcHandlers() {
     try {
       const task = workspace.updateTask(params as any);
       if (!task) return { success: false, error: `Task ${params.id} not found` };
+      // Push update to renderer so open editor tabs refresh immediately
+      mainWindow?.webContents.send('workspace:task-updated', task);
       return { success: true, task };
     } catch (error) {
       return { success: false, error: String(error) };
@@ -3321,6 +3323,8 @@ function setupIpcHandlers() {
     try {
       const project = workspace.updateProject(params as any);
       if (!project) return { success: false, error: `Project ${params.id} not found` };
+      // Push update to renderer so open editor tabs refresh immediately
+      mainWindow?.webContents.send('workspace:project-updated', project);
       return { success: true, project };
     } catch (error) {
       return { success: false, error: String(error) };
@@ -3399,6 +3403,13 @@ function setupIpcHandlers() {
     const convPath = getConversationPath(convId);
     fs.writeFileSync(convPath, JSON.stringify({ messages: [], timestamp: convMeta.createdAt }, null, 2), 'utf-8');
     return convId;
+  }, (type, data) => {
+    // Push workspace updates to the renderer for live editor tab refresh
+    if (type === 'task') {
+      mainWindow?.webContents.send('workspace:task-updated', data);
+    } else if (type === 'project') {
+      mainWindow?.webContents.send('workspace:project-updated', data);
+    }
   });
 
 
