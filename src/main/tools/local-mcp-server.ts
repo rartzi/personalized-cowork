@@ -4,6 +4,7 @@ import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
 import { RAG_TOOL_DEFINITIONS, handleRagIndex, handleRagSearch, handleRagStatus } from './rag-tools';
+import { GIT_TOOL_DEFINITIONS, handleGitTool, isGitTool } from './git-tools';
 import { AZ_AVATAR_DIR } from '../config';
 
 import { BrowserWindow, ipcMain } from 'electron';
@@ -313,147 +314,8 @@ export class LocalMcpServer {
           required: ['path'],
         },
       },
-      // Git operations
-      {
-        name: 'git_status',
-        description: 'Get the current git repository status, including staged, unstaged, and untracked files.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'git_diff',
-        description: 'Show changes between commits, commit and working tree, etc. Returns the diff output.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            path: {
-              type: 'string',
-              description: 'Specific file or directory to diff (optional)',
-            },
-            staged: {
-              type: 'boolean',
-              description: 'Show staged changes (--cached)',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'git_add',
-        description: 'Stage files for commit. Can add specific files or patterns.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            paths: {
-              type: 'array',
-              items: { type: 'string' },
-              description: 'File paths or patterns to add',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: ['paths'],
-        },
-      },
-      {
-        name: 'git_commit',
-        description: 'Create a git commit with a message. Files must be staged first.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            message: {
-              type: 'string',
-              description: 'Commit message',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: ['message'],
-        },
-      },
-      {
-        name: 'git_log',
-        description: 'Show commit logs. Returns recent commit history.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            maxCount: {
-              type: 'number',
-              description: 'Maximum number of commits to show (default: 10)',
-            },
-            oneline: {
-              type: 'boolean',
-              description: 'Show compact one-line format',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'git_branch',
-        description: 'List, create, or delete branches.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            action: {
-              type: 'string',
-              enum: ['list', 'create', 'delete'],
-              description: 'Action to perform (default: list)',
-            },
-            name: {
-              type: 'string',
-              description: 'Branch name (required for create/delete)',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: [],
-        },
-      },
-      {
-        name: 'git_checkout',
-        description: 'Switch branches or restore files.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            target: {
-              type: 'string',
-              description: 'Branch name or file path to checkout',
-            },
-            createBranch: {
-              type: 'boolean',
-              description: 'Create new branch (-b flag)',
-            },
-            cwd: {
-              type: 'string',
-              description: 'Working directory (defaults to current directory)',
-            },
-          },
-          required: ['target'],
-        },
-      },
+      // Git operations (defined in git-tools.ts)
+      ...GIT_TOOL_DEFINITIONS,
       // Code editing operations
       {
         name: 'search_in_file',
@@ -1036,21 +898,16 @@ export class LocalMcpServer {
         return this.appendEditorContent(args.content as string);
       case 'save_editor_to_file':
         return this.saveEditorToFile(args.path as string);
-      // Git operations
+      // Git operations (delegated to git-tools.ts)
       case 'git_status':
-        return this.gitStatus(args.cwd as string | undefined);
       case 'git_diff':
-        return this.gitDiff(args.path as string | undefined, args.staged as boolean | undefined, args.cwd as string | undefined);
       case 'git_add':
-        return this.gitAdd(args.paths as string[], args.cwd as string | undefined);
       case 'git_commit':
-        return this.gitCommit(args.message as string, args.cwd as string | undefined);
       case 'git_log':
-        return this.gitLog(args.maxCount as number | undefined, args.oneline as boolean | undefined, args.cwd as string | undefined);
       case 'git_branch':
-        return this.gitBranch(args.action as string | undefined, args.name as string | undefined, args.cwd as string | undefined);
       case 'git_checkout':
-        return this.gitCheckout(args.target as string, args.createBranch as boolean | undefined, args.cwd as string | undefined);
+      case 'git_worktree':
+        return handleGitTool(toolName, args);
       // Code editing operations
       case 'search_in_file':
         return this.searchInFile(args.path as string, args.pattern as string, args.caseSensitive as boolean | undefined);
@@ -1364,158 +1221,6 @@ export class LocalMcpServer {
 
       target.webContents.send('editor-get-content');
     });
-  }
-
-  // Git operations
-  private async gitStatus(cwd?: string): Promise<any> {
-    try {
-      const options = shellOptions(cwd);
-      const { stdout, stderr } = await execAsync('git status --porcelain', options);
-
-      // Parse porcelain output
-      const lines = stdout.trim().split('\n').filter(line => line);
-      const files = lines.map(line => {
-        const status = line.substring(0, 2);
-        const filePath = line.substring(3);
-        return { status, path: filePath };
-      });
-
-      return {
-        files,
-        summary: stdout.trim() || 'Working tree clean',
-        clean: files.length === 0,
-      };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git status failed: ${message}`);
-    }
-  }
-
-  private async gitDiff(filePath?: string, staged?: boolean, cwd?: string): Promise<string> {
-    try {
-      const options = shellOptions(cwd);
-      let command = 'git diff';
-
-      if (staged) {
-        command += ' --cached';
-      }
-
-      if (filePath) {
-        command += ` -- ${filePath}`;
-      }
-
-      const { stdout } = await execAsync(command, options);
-      return stdout || 'No changes';
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git diff failed: ${message}`);
-    }
-  }
-
-  private async gitAdd(paths: string[], cwd?: string): Promise<string> {
-    try {
-      const options = shellOptions(cwd);
-      const pathsStr = paths.map(p => `"${p}"`).join(' ');
-      const { stdout, stderr } = await execAsync(`git add ${pathsStr}`, options);
-
-      return `Successfully staged ${paths.length} file(s):\n${paths.join('\n')}`;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git add failed: ${message}`);
-    }
-  }
-
-  private async gitCommit(message: string, cwd?: string): Promise<string> {
-    try {
-      const options = shellOptions(cwd);
-      // Escape message for shell
-      const escapedMessage = message.replace(/"/g, '\\"');
-      const { stdout, stderr } = await execAsync(`git commit -m "${escapedMessage}"`, options);
-
-      return stdout + (stderr ? `\n${stderr}` : '');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git commit failed: ${message}`);
-    }
-  }
-
-  private async gitLog(maxCount?: number, oneline?: boolean, cwd?: string): Promise<string> {
-    try {
-      const options = shellOptions(cwd);
-      const limit = maxCount || 10;
-      let command = `git log -n ${limit}`;
-
-      if (oneline) {
-        command += ' --oneline';
-      }
-
-      const { stdout } = await execAsync(command, options);
-      return stdout;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git log failed: ${message}`);
-    }
-  }
-
-  private async gitBranch(action?: string, name?: string, cwd?: string): Promise<any> {
-    try {
-      const options = shellOptions(cwd);
-      const act = action || 'list';
-
-      switch (act) {
-        case 'list': {
-          const { stdout } = await execAsync('git branch -a', options);
-          const branches = stdout.split('\n')
-            .filter(line => line.trim())
-            .map(line => ({
-              name: line.replace(/^\*?\s+/, ''),
-              current: line.startsWith('*'),
-            }));
-          return { branches };
-        }
-
-        case 'create': {
-          if (!name) {
-            throw new Error('Branch name required for create action');
-          }
-          const { stdout, stderr } = await execAsync(`git branch ${name}`, options);
-          return { message: `Branch '${name}' created`, output: stdout + stderr };
-        }
-
-        case 'delete': {
-          if (!name) {
-            throw new Error('Branch name required for delete action');
-          }
-          const { stdout, stderr } = await execAsync(`git branch -d ${name}`, options);
-          return { message: `Branch '${name}' deleted`, output: stdout + stderr };
-        }
-
-        default:
-          throw new Error(`Unknown action: ${act}`);
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git branch failed: ${message}`);
-    }
-  }
-
-  private async gitCheckout(target: string, createBranch?: boolean, cwd?: string): Promise<string> {
-    try {
-      const options = shellOptions(cwd);
-      let command = 'git checkout';
-
-      if (createBranch) {
-        command += ' -b';
-      }
-
-      command += ` ${target}`;
-
-      const { stdout, stderr } = await execAsync(command, options);
-      return stdout + (stderr ? `\n${stderr}` : '');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Git checkout failed: ${message}`);
-    }
   }
 
   // Code editing operations
