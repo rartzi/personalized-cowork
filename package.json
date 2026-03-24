@@ -96,7 +96,7 @@
     ],
     "publish": {
       "provider": "github",
-      "owner": "kcvm063_azu",
+      "owner": "azu-ignite",
       "repo": "az-avatar"
     },
     "icon": "assets/icon-512.png",
