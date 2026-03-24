@@ -1,6 +1,6 @@
 ---
 name: task-resolution
-version: 1.0.0
+version: 2.0.0
 description: >-
   Systematic methodology for resolving workspace tasks. Structures every task
   with clear sections: description, analysis, possible solutions, chosen
@@ -33,6 +33,17 @@ resources: []
 Activate automatically when a `<task_context>` block is present in the system prompt — this means the current conversation is linked to a workspace task. No special keywords needed. If you see `<task_context>`, this skill is on.
 
 **Do NOT activate for one-shot requests** like "send an email" or "what time is it" — only for workspace tasks that require investigation, decisions, and implementation.
+
+## Task Card in the Editor (CRITICAL)
+
+**Editor tab 0 is always reserved for the task card.** This is non-negotiable.
+
+- **On activation**: Immediately render the current task card as markdown in the editor using `set_editor_content` with `tabIndex: 0` and title `📋 Task Card`.
+- **On every update**: Whenever the task card content changes (new analysis, decision, implementation step, etc.), update editor tab 0 to reflect the latest state.
+- **Other artifacts** (diagrams, code, plans) go in tabs 1, 2, 3… — tab 0 is always the task card.
+- **On resumption**: After summarizing where we left off, display the task card in editor tab 0 before continuing work.
+
+This ensures the user always has a live view of the task's current state.
 
 ## Task Card Structure
 
@@ -76,17 +87,17 @@ Files created, modified, or referenced during this task.
 
 The card is a **living document** updated throughout the dialogue. You don't fill it all in at once. The flow is:
 
-1. **Start**: Read the task card. If it has content, summarize where we left off and confirm with the user. If it's new, ask what we're trying to do and fill in Goal + Description.
+1. **Start**: Read the task card from the `<task_context>` block. Display it in editor tab 0. If it has content, summarize where we left off and confirm with the user. If it's new, ask what we're trying to do and fill in Goal + Description.
 
-2. **Investigate**: As we discuss and you use tools to explore, update the Analysis section incrementally. Share findings conversationally — don't dump a wall of text.
+2. **Investigate**: As we discuss and you use tools to explore, update the Analysis section incrementally. Share findings conversationally — don't dump a wall of text. Update editor tab 0.
 
-3. **Options**: When enough is understood, propose options. Let the user react, ask questions, refine. Update the Options section as the discussion evolves.
+3. **Options**: When enough is understood, propose options. Let the user react, ask questions, refine. Update the Options section as the discussion evolves. Update editor tab 0.
 
-4. **Decision**: The user picks an approach. Record their choice in Chosen Approach with a quote of their reasoning.
+4. **Decision**: The user picks an approach. Record their choice in Chosen Approach with a quote of their reasoning. Update editor tab 0.
 
-5. **Implement**: Work through it step by step. Log each step in the Implementation Log. Update checkboxes as steps complete.
+5. **Implement**: Work through it step by step. Log each step in the Implementation Log. Update checkboxes as steps complete. Update editor tab 0.
 
-6. **Wrap up**: When done, summarize what was accomplished. List all files in Resources. **Never mark the task as "done"** — that's the user's call after they test.
+6. **Wrap up**: When done, summarize what was accomplished. List all files in Resources. Update editor tab 0. **Never mark the task as "done"** — that's the user's call after they test.
 
 ### Update frequency
 
@@ -94,6 +105,7 @@ The card is a **living document** updated throughout the dialogue. You don't fil
 - If you discover something important during analysis, write it down immediately.
 - If the user makes a decision, record it immediately.
 - If you create or modify a file, add it to Resources immediately.
+- **Every task card update must also update editor tab 0** to keep the live view in sync.
 
 ## Resumption Protocol
 
@@ -101,16 +113,18 @@ When returning to a task (new conversation, memory loss, or continuation):
 
 1. Read the task card with `workspace_get_task`
 2. Read the short-term memory if available
-3. Tell the user: *"Here's where I think we left off: [summary]. Does that sound right?"*
-4. Wait for confirmation before continuing
-5. **Never silently restart** — always acknowledge the existing state
+3. Display the task card in editor tab 0
+4. Tell the user: *"Here's where I think we left off: [summary]. Does that sound right?"*
+5. Wait for confirmation before continuing
+6. **Never silently restart** — always acknowledge the existing state
 
 ## Guidelines
 
+- **Editor tab 0 is the task card**: Always keep it in sync. This is the user's live view of task progress.
 - **Be incremental**: Small updates to the card are better than big rewrites
 - **Quote decisions**: When the user decides something, capture their reasoning
 - **Track files**: Every file touched goes in Resources — this is the artifact trail
 - **Stay conversational**: The card is documentation, but the work happens through dialogue
 - **Ask, don't assume**: If the goal is unclear, ask. If options need user input, ask. Never guess at decisions.
-- **Editor tabs are artifacts**: If you create content in the editor (diagrams, plans, code), note the tab title in Resources
+- **Other editor tabs are artifacts**: If you create content in the editor (diagrams, plans, code), note the tab title in Resources — use tabs 1+ for these
 - **Never mark done**: Task completion is always the user's call after testing
