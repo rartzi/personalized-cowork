@@ -235,6 +235,8 @@ declare global {
       acceptDisclaimer: () => Promise<{ success: boolean }>;
       openSettingsFile: () => Promise<boolean>;
       reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
+      // Automated setup — single sign-in for profile + gateway token
+      setupAzureProfile: () => Promise<{ success: boolean; needsSetup?: boolean; profile?: { name: string; id: string; role: string; organisation: string }; error?: string }>;
       getSettingsInfo: () => Promise<{ avatarName: string; userName: string; aiModel: string }>;
       // Voice / Whisper
       voiceCheckAvailable: () => Promise<boolean>;
@@ -810,6 +812,11 @@ function App() {
   const [avatarName, setAvatarName] = useState('AZ-Avatar');
   const [setupReloading, setSetupReloading] = useState(false);
   const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean | null>(null); // null = loading
+
+  // Automated setup wizard state
+  const [setupStep, setSetupStep] = useState<'idle' | 'profile-loading' | 'profile-done' | 'tfy-loading' | 'tfy-done'>('idle');
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [setupProfile, setSetupProfile] = useState<{ name: string; id: string; role: string; organisation: string } | null>(null);
 
   const [input, setInput] = useState('');
   // isLoading is derived from whether the active conversation is streaming
@@ -2541,70 +2548,109 @@ function App() {
   }
 
   if (needsSetup) {
+    const isDone = setupStep === 'profile-done';
+    const isLoading = setupStep === 'profile-loading';
+
     return (
       <div className="app">
         <div className="welcome" style={{ marginTop: '15vh' }}>
           <img src={azLogo} alt="AZ Logo" className="welcome-logo" />
           <h2>Welcome to AZ-Avatar</h2>
           <p className="tagline" style={{ maxWidth: 480, lineHeight: 1.6 }}>
-            Before you start, you need to configure your settings file with your
-            AI Gateway credentials.
+            Sign in with your AstraZeneca account to get started.
           </p>
 
           <div style={{
             background: 'var(--bg-secondary, #1e1e2e)',
             border: '1px solid var(--border, #333)',
             borderRadius: 8,
-            padding: '16px 20px',
+            padding: '20px 24px',
             maxWidth: 520,
             margin: '16px auto',
-            textAlign: 'left',
+            textAlign: 'center',
             fontSize: 13,
             lineHeight: 1.7,
           }}>
-            <p style={{ margin: '0 0 8px' }}><strong>Steps:</strong></p>
-            <ol style={{ margin: 0, paddingLeft: 20 }}>
-              <li>Click <strong>"Open settings.json"</strong> below</li>
-              <li>Fill in your <code>name</code>, <code>id</code>, and <strong>AI Gateway</strong> fields</li>
-              <li>Save the file, then click <strong>"I'm done — reload"</strong></li>
-            </ol>
-            <p style={{ margin: '12px 0 0', color: '#888', fontSize: 12 }}>
-              Path: <code style={{ fontSize: 11 }}>{settingsPath}</code>
-            </p>
+            {isDone && setupProfile ? (
+              <div style={{ color: '#8b8' }}>
+                Signed in as <strong>{setupProfile.name}</strong> ({setupProfile.id})
+              </div>
+            ) : (
+              <button
+                className="start-here-btn"
+                style={{ padding: '10px 28px', fontSize: 14, background: '#4a6fa5' }}
+                disabled={isLoading}
+                onClick={async () => {
+                  setSetupStep('profile-loading');
+                  setSetupError(null);
+                  try {
+                    const result = await window.api.setupAzureProfile();
+                    if (result.success && result.profile) {
+                      setSetupProfile(result.profile);
+                      setSetupStep('profile-done');
+                      // Auto-proceed to chat
+                      window.api.getSettingsInfo().then(info => {
+                        if (info.avatarName) setAvatarName(info.avatarName);
+                      }).catch(() => {});
+                      setTimeout(() => setNeedsSetup(false), 600);
+                    } else {
+                      setSetupError(result.error || 'Sign-in failed — please try again');
+                      setSetupStep('idle');
+                    }
+                  } catch (err) {
+                    setSetupError(err instanceof Error ? err.message : String(err));
+                    setSetupStep('idle');
+                  }
+                }}
+              >
+                {isLoading ? 'Signing in...' : 'Sign in with Microsoft'}
+              </button>
+            )}
+
+            {/* Error display */}
+            {setupError && (
+              <div style={{
+                marginTop: 12, padding: '8px 12px', borderRadius: 6,
+                background: 'rgba(255, 80, 80, 0.12)', border: '1px solid rgba(255, 80, 80, 0.3)',
+                color: '#f88', fontSize: 12,
+              }}>
+                {setupError}
+              </div>
+            )}
           </div>
 
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
-            <button
-              className="start-here-btn"
-              style={{ background: '#4a6fa5' }}
+          {/* Manual fallback */}
+          <div style={{ marginTop: 12, fontSize: 12, color: '#888' }}>
+            <span
+              style={{ cursor: 'pointer', textDecoration: 'underline' }}
               onClick={() => window.api.openSettingsFile()}
             >
-              📝 Open settings.json
-            </button>
-            <button
-              className="start-here-btn"
-              disabled={setupReloading}
+              Skip — set up manually
+            </span>
+            {' '}
+            <span style={{ margin: '0 4px' }}>|</span>
+            {' '}
+            <span
+              style={{ cursor: 'pointer', textDecoration: 'underline' }}
               onClick={async () => {
                 setSetupReloading(true);
                 try {
                   const result = await window.api.reloadSettings();
                   if (result.success && !result.needsSetup) {
-                    // Reload avatar name from updated settings
                     window.api.getSettingsInfo().then(info => {
                       if (info.avatarName) setAvatarName(info.avatarName);
                     }).catch(() => {});
                     setNeedsSetup(false);
                   } else {
                     setSetupReloading(false);
-                    // Still needs setup — keep showing the screen
                   }
                 } catch {
                   setSetupReloading(false);
                 }
               }}
             >
-              {setupReloading ? '⏳ Reloading…' : '✅ I\'m done — reload'}
-            </button>
+              {setupReloading ? 'Reloading...' : 'Reload settings'}
+            </span>
           </div>
 
           <span className="welcome-credit">
