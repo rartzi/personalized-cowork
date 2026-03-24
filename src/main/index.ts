@@ -1521,6 +1521,15 @@ Core rules:
         }
       }
 
+      // CRITICAL: Sync conversationMessages with trimmedMessages after payload guard.
+      // Without this, conversationMessages keeps growing across agentic loop iterations
+      // even though trimmedMessages was reduced, because new tool calls/results are
+      // pushed to conversationMessages (not trimmedMessages).
+      if (trimmedMessages.length < conversationMessages.length) {
+        conversationMessages.length = 0;
+        conversationMessages.push(...trimmedMessages);
+      }
+
       // Make the API call with retry on JSON/request errors
       let response;
       try {
