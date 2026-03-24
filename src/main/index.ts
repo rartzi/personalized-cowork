@@ -1574,9 +1574,13 @@ async function chatStreamWithTools(
       // Proactive size guard: if payload is still too large, reduce progressively
       // Instead of emergency-trimming to 10 messages (which loses almost everything),
       // progressively remove oldest messages and re-apply trimContextBloat.
-      const MAX_PAYLOAD_SIZE = 200 * 1024; // 200KB
+      // Derived from model constants: 65% of total char budget (below Layer 2's 75%)
+      // For 200K token model at 3.5 chars/token: 700KB * 0.65 = 455KB
+      const MAX_PAYLOAD_SIZE = Math.floor(MODEL_CONTEXT_WINDOW * CHARS_PER_TOKEN * 0.65);
       if (payloadSize > MAX_PAYLOAD_SIZE) {
-        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — progressive reduction`);
+        const payloadTokens = Math.floor(payloadSize / cpt);
+        const thresholdTokens = Math.floor(MAX_PAYLOAD_SIZE / cpt);
+        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB / ~${payloadTokens} tokens > ${(MAX_PAYLOAD_SIZE / 1024).toFixed(0)}KB / ~${thresholdTokens} tokens = 65% of ${MODEL_CONTEXT_WINDOW} window) — progressive reduction`);
         
         // Step 1: Re-apply trimContextBloat (aggressive Layer 2)
         const sysMessages = trimmedMessages.filter((m: any) => m.role === 'system');
