@@ -1839,7 +1839,8 @@ async function chatStreamWithTools(
           if (inputTokens > 0) {
             lastKnownInputTokens = inputTokens;
             // Calibrate chars-per-token using real API data
-            const estimatedChars = estimateTotalContextChars(conversationMessages) + (toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0);
+            // IMPORTANT: use trimmedMessages (what the API actually received), NOT conversationMessages (full untrimmed history)
+            const estimatedChars = estimatePayloadSize(trimmedMessages) + (toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0);
             if (estimatedChars > 0 && inputTokens > 0) {
               lastKnownCharsPerToken = estimatedChars / inputTokens;
               console.log(`Calibrated chars/token: ${lastKnownCharsPerToken.toFixed(2)} (${(estimatedChars/1024).toFixed(1)}KB / ${inputTokens} tokens)`);
