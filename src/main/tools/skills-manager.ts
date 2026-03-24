@@ -213,20 +213,30 @@ export class SkillsManager {
     return xml;
   }
 
-  // ─── Compact catalog for system prompt (progressive disclosure Level 0) ──
+  // ─── Compact catalog for system prompt (progressive disclosure) ──────────
 
   /**
-   * Returns a compact skills list for the system prompt.
-   * Only includes skill name + source. Full descriptions are deferred
-   * to the skill_list tool call (Level 1) and skill_activate (Level 2).
-   * This keeps the system prompt lean (~200 bytes vs ~3-5KB for full XML).
+   * Returns a compact skills catalog for the system prompt.
+   * Includes name, source, and full description (needed for routing/triggering).
+   * Uses a compact XML format — no tags (available via skill_list).
+   * 
+   * Progressive disclosure levels:
+   *   Level 0 (system prompt): name + description (this method) — routing logic
+   *   Level 1 (skill_list):    + tags, source details
+   *   Level 2 (skill_activate): full body instructions + resources
    */
   getCompactCatalog(): string {
     const catalog = this.getCatalog();
     if (catalog.length === 0) return '';
 
-    const entries = catalog.map(s => `${s.name} (${s.source})`).join(', ');
-    return `<available_skills>${entries}</available_skills>`;
+    let xml = '<available_skills>\n';
+    for (const entry of catalog) {
+      xml += `  <skill name="${this.escapeXml(entry.name)}" source="${entry.source}">\n`;
+      xml += `    <description>${this.escapeXml(entry.description)}</description>\n`;
+      xml += `  </skill>\n`;
+    }
+    xml += '</available_skills>';
+    return xml;
   }
 
 

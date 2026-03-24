@@ -1206,7 +1206,7 @@ async function chatStreamWithTools(
     // Full descriptions are returned by skill_list, full body by skill_activate
     const compactSkillsCatalog = skillsManager.getCompactCatalog();
     const skillsBlock = compactSkillsCatalog
-      ? `\n\n${compactSkillsCatalog}\nUse skill_list to see descriptions. Use skill_activate to load a skill's full instructions.`
+      ? `\n\n${compactSkillsCatalog}\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\nSkills have three sources: "personal" (user-created, editable), "built-in" (shipped with app, read-only), and "enterprise" (from org, read-only).\nEnterprise skills take precedence over built-in/personal skills with the same name.\n</skill_usage_instructions>`
       : '';
 
 
