@@ -1,7 +1,6 @@
-# ─── AZ-Avatar: Build & Release ─────────────────────────────────────────────
+# ─── AZ-Avatar: Build & Release (macOS) ─────────────────────────────────────
 #
-# Builds for macOS (arm64 + x64), Windows, and Linux.
-# Creates a GitHub Release with all artifacts + electron-updater manifests.
+# Builds for macOS (arm64 + x64) and creates a GitHub Release.
 #
 # How to release:
 #   1. Bump version in package.json (e.g., 0.6.0)
@@ -9,9 +8,8 @@
 #   3. Tag:    git tag v0.6.0
 #   4. Push:   git push origin main --tags
 #
-# The workflow will build all platforms and create a draft release.
+# The workflow will build and create a draft release.
 # Review the release on GitHub, then publish it to make it live.
-# electron-updater will pick it up automatically.
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Build & Release
@@ -20,8 +18,6 @@ on:
   push:
     tags:
       - 'v*'
-
-  # Allow manual trigger for testing
   workflow_dispatch:
     inputs:
       draft:
@@ -29,7 +25,6 @@ on:
         type: boolean
         default: true
 
-# Cancel in-progress runs for the same tag
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
@@ -38,7 +33,6 @@ env:
   NODE_VERSION: '20'
 
 jobs:
-  # ─── macOS (Universal: arm64 + x64) ────────────────────────────────────
   build-mac:
     runs-on: macos-latest
     permissions:
@@ -78,86 +72,14 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-  # ─── Windows ────────────────────────────────────────────────────────────
-  build-windows:
-    runs-on: windows-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies (skip optional native modules like canvas)
-        run: npm ci --omit=optional
-
-      - name: Build app
-        run: npm run build
-
-      - name: Package
-        run: npx electron-builder --win --publish never
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: win-artifacts
-          path: |
-            release/*.exe
-            release/*.yml
-            release/*.blockmap
-          if-no-files-found: error
-          retention-days: 5
-
-  # ─── Linux ──────────────────────────────────────────────────────────────
-  build-linux:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies (skip optional native modules like canvas)
-        run: npm ci --omit=optional
-
-      - name: Build app
-        run: npm run build
-
-      - name: Package
-        run: npx electron-builder --linux --publish never
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-artifacts
-          path: |
-            release/*.AppImage
-            release/*.yml
-          if-no-files-found: error
-          retention-days: 5
-
-  # ─── Create GitHub Release ──────────────────────────────────────────────
   publish:
-    needs: [build-mac, build-windows, build-linux]
+    needs: [build-mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download all artifacts
+      - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
