@@ -213,6 +213,23 @@ export class SkillsManager {
     return xml;
   }
 
+  // ─── Compact catalog for system prompt (progressive disclosure Level 0) ──
+
+  /**
+   * Returns a compact skills list for the system prompt.
+   * Only includes skill name + source. Full descriptions are deferred
+   * to the skill_list tool call (Level 1) and skill_activate (Level 2).
+   * This keeps the system prompt lean (~200 bytes vs ~3-5KB for full XML).
+   */
+  getCompactCatalog(): string {
+    const catalog = this.getCatalog();
+    if (catalog.length === 0) return '';
+
+    const entries = catalog.map(s => `${s.name} (${s.source})`).join(', ');
+    return `<available_skills>${entries}</available_skills>`;
+  }
+
+
   private escapeXml(str: string): string {
     return str
       .replace(/&/g, '&amp;')

@@ -931,11 +931,11 @@ function measureContextBaseline(): ContextBreakdown {
   try {
     const localMcpServer = getToolDiscovery().getLocalMcpServer();
     const skillsManager = localMcpServer.getSkillsManager();
-    const skillsCatalogXml = skillsManager.getCatalogXml();
-    // Includes the <available_skills> block + skill_usage_instructions + skill_creation_instructions
-    skillsChars = skillsCatalogXml ? skillsCatalogXml.length + 2000 : 2000; // +2000 for instruction blocks
+    const compactCatalog = skillsManager.getCompactCatalog();
+    // Progressive disclosure: only skill names in system prompt (~200 bytes)
+    skillsChars = compactCatalog ? compactCatalog.length + 100 : 100;
   } catch {
-    skillsChars = 3000;
+    skillsChars = 300;
   }
 
   // 7. Overhead (short-term memory wrapper, voice mode, misc XML)
@@ -1202,52 +1202,13 @@ async function chatStreamWithTools(
     // Inject skills catalog into the system prompt
     const localMcpServer = getToolDiscovery().getLocalMcpServer();
     const skillsManager = localMcpServer.getSkillsManager();
-    const skillsCatalogXml = skillsManager.getCatalogXml();
-    const skillsBlock = skillsCatalogXml
-      ? `\n\nYou have access to a skills system. Skills are reusable instruction sets that guide your behavior for specific tasks. Here is the catalog of available skills:\n\n${skillsCatalogXml}\n\n<skill_usage_instructions>
-To use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.
-Skills have three sources: "personal" (user-created, editable), "built-in" (shipped with app, read-only), and "enterprise" (from org, read-only).
-Enterprise skills take precedence over built-in/personal skills with the same name.
-</skill_usage_instructions>
+    // Progressive skill disclosure: only inject skill names into system prompt
+    // Full descriptions are returned by skill_list, full body by skill_activate
+    const compactSkillsCatalog = skillsManager.getCompactCatalog();
+    const skillsBlock = compactSkillsCatalog
+      ? `\n\n${compactSkillsCatalog}\nUse skill_list to see descriptions. Use skill_activate to load a skill's full instructions.`
+      : '';
 
-<skill_creation_instructions>
-When a user wants to create a new skill, follow this conversational workflow:
-1. INTERVIEW: Ask the user what the skill should do, when it should trigger, what the expected output looks like, and any guidelines or constraints. Ask follow-up questions to clarify scope. Be thorough but concise — 2-4 questions usually suffice.
-2. DRAFT: Based on the interview, compose a complete SKILL.md with YAML frontmatter (name, description, version, author, tags) and a Markdown body with sections like Instructions, Examples, and Guidelines.
-3. EDITOR REVIEW: Use set_editor_content to show the draft SKILL.md in the editor so the user can review and edit it. Tell the user to review it and let you know when ready.
-4. SAVE: When the user confirms (or after they edit in the editor), use get_editor_content to read the final version, then use skill_create to save it. If they edited in the editor, use that content.
-5. CONFIRM: Tell the user the skill is saved and immediately available. Offer to test it.
-
-SKILL.md format:
-\`\`\`
----
-name: my-skill-name
-version: "1.0"
-description: Short description of what this skill does
-author: User
-tags: [tag1, tag2]
----
-
-# Skill Title
-
-## Instructions
-Step-by-step instructions...
-
-## Examples
-- Example usage...
-
-## Guidelines
-- Guideline 1...
-\`\`\`
-</skill_creation_instructions>`
-      : `\n\n<skill_creation_instructions>
-You have access to a skills system. No skills are currently installed. When a user wants to create a new skill, follow this conversational workflow:
-1. INTERVIEW: Ask the user what the skill should do, when it should trigger, what the expected output looks like, and any guidelines or constraints.
-2. DRAFT: Compose a complete SKILL.md with YAML frontmatter (name, description, version, author, tags) and Markdown body (Instructions, Examples, Guidelines).
-3. EDITOR REVIEW: Use set_editor_content to show the draft SKILL.md in the editor so the user can review and edit it.
-4. SAVE: When the user confirms, use get_editor_content to read the final version, then use skill_create to save it.
-5. CONFIRM: Tell the user the skill is saved and available.
-</skill_creation_instructions>`;
 
     const voiceBlock = voiceEnabled
       ? `\n<voice_mode>\nVoice mode is ON. Your response will be read aloud via text-to-speech.\nCRITICAL RULES FOR VOICE:\n- Your written response is ALSO spoken aloud. Do NOT write long responses — the user hears every word.\n- For simple questions: 1-2 sentences max.\n- After using tools or completing tasks: say a SHORT summary of what was done (e.g. "Done, I created the file and committed it"). Do NOT repeat details, code, or lists — the user can already see them on screen.\n- NEVER read out file contents, code blocks, long lists, or technical details. Just summarise the outcome.\n- Be conversational and natural, as if talking to a colleague.\n- If there are important details, say "you can see the details on screen".\n</voice_mode>\n`

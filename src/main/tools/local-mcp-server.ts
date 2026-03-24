@@ -756,7 +756,7 @@ export class LocalMcpServer {
       // Skills tools
       {
         name: 'skill_list',
-        description: 'List all available skills. Returns name, description, source (local/enterprise), and tags for each skill. Use this to see what skills are available before activating one.',
+        description: 'List all available skills with full descriptions, source (local/enterprise), and tags. Use this to see what skills are available and what they do before activating one.',
         inputSchema: {
           type: 'object',
           properties: {},
@@ -797,7 +797,7 @@ export class LocalMcpServer {
       },
       {
         name: 'skill_create',
-        description: 'Create a new personal skill. Creates a directory with a SKILL.md file. The frontmatter contains metadata (name, description, tags, etc.) and the body contains the instructions in Markdown. Use the editor to let the user review/edit the SKILL.md before saving.',
+        description: 'Create a new personal skill. Workflow: (1) interview user about what the skill does, triggers, output, and constraints; (2) draft a SKILL.md with YAML frontmatter (name, description, version, author, tags) and Markdown body (Instructions, Examples, Guidelines); (3) show draft in editor with set_editor_content for user review; (4) read final version with get_editor_content and save with this tool; (5) confirm skill is live. The frontmatter contains metadata and the body contains instructions in Markdown.',
         inputSchema: {
           type: 'object',
           properties: {
