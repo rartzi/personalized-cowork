@@ -333,6 +333,18 @@ export function listTasks(): TaskMeta[] {
   return loadTasksIndex().tasks;
 }
 
+/**
+ * Look up a task by its linked conversation ID.
+ * Returns the full Task (with body) or null if no task is linked.
+ */
+export function getTaskByConversationId(conversationId: string): Task | null {
+  const meta = loadTasksIndex().tasks.find(t => t.conversationId === conversationId);
+  if (!meta) return null;
+  return getTask(meta.id);
+}
+
+
+
 // ---------------------------------------------------------------------------
 // Project CRUD
 // ---------------------------------------------------------------------------

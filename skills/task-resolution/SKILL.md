@@ -6,7 +6,9 @@ description: >-
   with clear sections: description, analysis, possible solutions, chosen
   approach, implementation log, and resources/assets. Ensures task cards serve
   as complete references that survive memory loss. Activate when working on any
-  non-trivial task from the workspace.
+  non-trivial task from the workspace. TRIGGER: activate this skill whenever a
+  <task_context> block is present in the system prompt — this means the
+  conversation is linked to a workspace task.
 author: Aleix Puig
 tags:
   - task
@@ -28,7 +30,7 @@ resources: []
 
 ## When to Activate
 
-Activate automatically when a conversation is linked to a workspace task. This is the default workflow for working on tasks — no special keywords needed. If the user opens a task conversation, this skill is on.
+Activate automatically when a `<task_context>` block is present in the system prompt — this means the current conversation is linked to a workspace task. No special keywords needed. If you see `<task_context>`, this skill is on.
 
 **Do NOT activate for one-shot requests** like "send an email" or "what time is it" — only for workspace tasks that require investigation, decisions, and implementation.
 

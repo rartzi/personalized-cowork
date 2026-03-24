@@ -1301,6 +1301,20 @@ async function chatStreamWithTools(
       ? `\n<short_term_memory file="${memoryFilePath}">\n${shortTermMemory}\n</short_term_memory>`
       : `\n<short_term_memory file="${memoryFilePath}">\n(empty — write here to persist context across turns)\n</short_term_memory>`;
 
+
+    // 4b. Task context — if this conversation is linked to a workspace task,
+    // inject the task metadata + body so the LLM knows it's working on a task
+    let taskContextBlock = '';
+    if (conversationId) {
+      try {
+        const linkedTask = workspace.getTaskByConversationId(conversationId);
+        if (linkedTask) {
+          taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}>\n# ${linkedTask.title}\n${linkedTask.body || '(empty task card)'}\n</task_context>\n`;
+        }
+      } catch { /* task lookup failed — proceed without context */ }
+    }
+
+
     // 5. Build dynamic context (tools, skills, voice mode)
     // Tool list removed from system prompt — the `tools` API parameter already
     // provides tool names + descriptions to the LLM. No need to duplicate them here.
@@ -1338,6 +1352,8 @@ async function chatStreamWithTools(
         longTermMemoryBlock,
         // 5. Short-term memory
         shortTermMemoryBlock,
+        // 5b. Task context (if conversation is linked to a task)
+        taskContextBlock,
         // 6a. Tools — compact instruction only (tool names+descriptions come from `tools` API param)
         tools.length > 0 ? TOOL_USAGE_INSTRUCTIONS : '',
 
