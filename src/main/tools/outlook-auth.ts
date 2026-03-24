@@ -1,6 +1,7 @@
 import * as msal from '@azure/msal-node';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
+import https from 'https';
 import * as path from 'path';
 import { BrowserWindow } from 'electron';
 
@@ -335,5 +336,60 @@ export class OutlookAuth {
       };
     }
     return null;
+  }
+
+  /**
+   * Fetch the authenticated user's profile from Microsoft Graph /me endpoint.
+   * Requires the User.Read scope (already in SCOPES).
+   */
+  async getUserProfile(): Promise<{
+    displayName: string;
+    mail: string;
+    userPrincipalName: string;
+    jobTitle: string | null;
+    department: string | null;
+  }> {
+    const token = await this.getToken();
+    return new Promise((resolve, reject) => {
+      const url = new URL(
+        'https://graph.microsoft.com/v1.0/me?$select=displayName,mail,userPrincipalName,jobTitle,department',
+      );
+      const req = https.request(
+        {
+          hostname: url.hostname,
+          path: url.pathname + url.search,
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        },
+        (res) => {
+          let data = '';
+          res.on('data', (chunk: Buffer) => { data += chunk.toString(); });
+          res.on('end', () => {
+            if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
+              try {
+                const profile = JSON.parse(data);
+                console.log('[OutlookAuth] User profile fetched:', profile.displayName);
+                resolve({
+                  displayName: profile.displayName || '',
+                  mail: profile.mail || '',
+                  userPrincipalName: profile.userPrincipalName || '',
+                  jobTitle: profile.jobTitle || null,
+                  department: profile.department || null,
+                });
+              } catch (e) {
+                reject(new Error(`Failed to parse Graph /me response: ${e}`));
+              }
+            } else {
+              reject(new Error(`Graph API /me returned ${res.statusCode}: ${data}`));
+            }
+          });
+        },
+      );
+      req.on('error', reject);
+      req.end();
+    });
   }
 }

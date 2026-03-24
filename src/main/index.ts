@@ -17,6 +17,8 @@ import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
 import * as workspace from './workspace-manager';
 import { fileLockManager, extractFilePath, WRITE_TOOLS } from './file-lock-manager';
+import { OutlookAuth } from './tools/outlook-auth';
+import { TrueFoundryAuth } from './truefoundry-auth';
 
 
 
@@ -208,8 +210,7 @@ function initializeSettings(): boolean {
   }
 }
 
-// Run initialization immediately
-initializeSettings();
+// Initialization is deferred to app.whenReady() — app.getAppPath() is not available before that.
 
 // Helper to get toolDiscovery safely — throws if not initialized
 function getToolDiscovery(): ToolDiscoveryService {
@@ -2820,6 +2821,56 @@ function setupIpcHandlers() {
     return { success: ok, needsSetup };
   });
 
+  // --- Automated setup: single sign-in for profile + gateway token ---
+  ipcMain.handle('setup-azure-profile', async () => {
+    try {
+      const tfAuth = new TrueFoundryAuth();
+      if (mainWindow) tfAuth.setMainWindow(mainWindow);
+
+      const { idToken, profile } = await tfAuth.authenticate();
+      console.log('[Setup] Authenticated:', profile.name);
+
+      // Read current settings (or start from template)
+      let settings: Record<string, any> = {};
+      try {
+        if (fs.existsSync(SETTINGS_PATH)) {
+          settings = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf-8'));
+        }
+      } catch { /* start fresh */ }
+
+      // Populate user fields from ID token claims
+      settings.user = { name: profile.name, id: profile.id };
+      settings.role = 'Your Role';
+      settings.organisation = 'AstraZeneca';
+      if (!settings.avatar) settings.avatar = { name: 'George' };
+
+      // Populate AI Gateway fields with the ID token
+      settings['AI Gateway'] = {
+        'AI Gateway URL': 'https://v1.ai-gw.astrazeneca.net/api/llm',
+        'AI Gateway Key': idToken,
+        'AI Model': settings['AI Gateway']?.['AI Model'] || 'anthropic/claude-sonnet-4-20250514',
+      };
+
+      fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
+      console.log('[Setup] Settings updated with profile and gateway token');
+
+      // Re-initialize to validate and set up the OpenAI client
+      const ok = initializeSettings();
+      if (ok && toolDiscovery && mainWindow) {
+        toolDiscovery.setMainWindow(mainWindow);
+      }
+
+      return {
+        success: ok,
+        needsSetup,
+        profile: { name: profile.name, id: profile.id, role: 'Your Role', organisation: 'AstraZeneca' },
+      };
+    } catch (error) {
+      console.error('[Setup] Authentication error:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
   // Return avatar/user info from settings.json for UI display
   ipcMain.handle('get-settings-info', () => {
     try {
@@ -3431,7 +3482,9 @@ function setupIpcHandlers() {
 
 
   // Wire workspace tools into the AI tool system
-  const localMcp = getToolDiscovery().getLocalMcpServer();
+  // Guard: toolDiscovery may not be initialized yet if setup is pending
+  if (toolDiscovery) {
+  const localMcp = toolDiscovery.getLocalMcpServer();
   localMcp.setCreateConversation((title: string): string => {
     const convId = generateConversationId();
     const convMeta = {
@@ -3454,6 +3507,7 @@ function setupIpcHandlers() {
       mainWindow?.webContents.send('workspace:project-updated', data);
     }
   });
+  } // end if (toolDiscovery)
 
 
   // Skills IPC handlers
@@ -3768,7 +3822,30 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'local-file', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  // Initialize settings now that app.getAppPath() is available
+  initializeSettings();
+
+  // If settings are loaded, silently refresh the gateway token in the background
+  if (!needsSetup) {
+    const tfAuth = new TrueFoundryAuth();
+    tfAuth.refreshToken().then(newToken => {
+      if (newToken) {
+        try {
+          const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
+          const settings = JSON.parse(raw);
+          settings['AI Gateway']['AI Gateway Key'] = newToken;
+          fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
+          // Re-initialize with the fresh token
+          initializeSettings();
+          console.log('[Startup] Gateway token refreshed silently');
+        } catch (e) {
+          console.warn('[Startup] Failed to update refreshed token:', e);
+        }
+      }
+    }).catch(e => console.warn('[Startup] Token refresh skipped:', e));
+  }
+
   // Register the local-file:// protocol handler — serves files from the filesystem
   protocol.handle('local-file', (request) => {
     // URL format: local-file:///absolute/path/to/file
