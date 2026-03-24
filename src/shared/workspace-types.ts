@@ -16,6 +16,8 @@ export interface TaskMeta {
   status: TaskStatus;
   conversationId: string;
   projectId?: string;        // undefined = standalone task
+  worktreePath?: string;     // Absolute path to git worktree for this task
+  worktreeBranch?: string;   // Branch checked out in the worktree
   createdAt: string;
   updatedAt: string;
 }
@@ -35,6 +37,7 @@ export interface ProjectMeta {
   title: string;
   status: ProjectStatus;
   conversationId: string;
+  gitRepo?: string;          // Absolute path to the project's git repository
   createdAt: string;
   updatedAt: string;
 }
@@ -74,6 +77,7 @@ export interface UpdateTaskParams {
 export interface CreateProjectParams {
   title: string;
   body?: string;
+  gitRepo?: string;          // Link project to a git repository
 }
 
 export interface UpdateProjectParams {
@@ -82,4 +86,5 @@ export interface UpdateProjectParams {
   status?: ProjectStatus;
   body?: string;
   taskIds?: string[];        // Reorder or update task list
+  gitRepo?: string;          // Set or change git repository link
 }

@@ -1336,7 +1336,9 @@ async function chatStreamWithTools(
       try {
         const linkedTask = workspace.getTaskByConversationId(conversationId);
         if (linkedTask) {
-          taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}>\n# ${linkedTask.title}\n${linkedTask.body || '(empty task card)'}\n</task_context>\n`;
+          const wtAttr = linkedTask.worktreePath ? ` workingDirectory="${linkedTask.worktreePath}"` : '';
+          const wtBranch = linkedTask.worktreeBranch ? ` branch="${linkedTask.worktreeBranch}"` : '';
+          taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}${wtAttr}${wtBranch}>\n# ${linkedTask.title}\n${linkedTask.body || '(empty task card)'}\n</task_context>\n`;
         }
       } catch { /* task lookup failed — proceed without context */ }
     }

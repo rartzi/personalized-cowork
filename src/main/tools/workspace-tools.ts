@@ -117,6 +117,7 @@ export class WorkspaceTools {
         name: 'workspace_create_project',
         description:
           'Create a new project. A project has a title and optional markdown body (description, plan, resources). ' +
+          'Can optionally link to a git repository for automatic worktree isolation per task. ' +
           'Returns the created project with its ID and conversationId.',
         inputSchema: {
           type: 'object' as const,
@@ -127,13 +128,17 @@ export class WorkspaceTools {
               description:
                 'Markdown body for the project. Use sections: ## Description, ## Plan, ## Resources',
             },
+            gitRepo: {
+              type: 'string',
+              description: 'Absolute path to a git repository. When set, tasks in this project automatically get their own git worktree for branch isolation.',
+            },
           },
           required: ['title'],
         },
       },
       {
         name: 'workspace_update_project',
-        description: 'Update an existing project. Can change title, status, and/or markdown body.',
+        description: 'Update an existing project. Can change title, status, body, and/or git repository link.',
         inputSchema: {
           type: 'object' as const,
           properties: {
@@ -145,6 +150,10 @@ export class WorkspaceTools {
               description: 'New status (optional)',
             },
             body: { type: 'string', description: 'New markdown body (optional — replaces entire body)' },
+            gitRepo: {
+              type: 'string',
+              description: 'Absolute path to a git repository. When set, tasks get automatic git worktree isolation.',
+            },
           },
           required: ['id'],
         },
@@ -193,9 +202,9 @@ export class WorkspaceTools {
       case 'workspace_get_project':
         return this.getProject(args.id);
       case 'workspace_create_project':
-        return this.createProject(args.title, args.body);
+        return this.createProject(args.title, args.body, args.gitRepo);
       case 'workspace_update_project':
-        return this.updateProject(args.id, args.title, args.status, args.body);
+        return this.updateProject(args.id, args.title, args.status, args.body, args.gitRepo);
       case 'workspace_delete_project':
         return this.deleteProject(args.id);
       case 'workspace_add_task_to_project':
@@ -258,17 +267,18 @@ export class WorkspaceTools {
     return this.wrap(result);
   }
 
-  private createProject(title: string, body?: string) {
+  private createProject(title: string, body?: string, gitRepo?: string) {
     const convId = this.createConversation(`Project: ${title}`);
-    const project = workspace.createProject({ title, body }, convId);
+    const project = workspace.createProject({ title, body, gitRepo }, convId);
     return this.wrap({ message: `Project "${title}" created`, project });
   }
 
-  private updateProject(id: string, title?: string, status?: ProjectStatus, body?: string) {
+  private updateProject(id: string, title?: string, status?: ProjectStatus, body?: string, gitRepo?: string) {
     const params: any = { id };
     if (title !== undefined) params.title = title;
     if (status !== undefined) params.status = status;
     if (body !== undefined) params.body = body;
+    if (gitRepo !== undefined) params.gitRepo = gitRepo;
     const project = workspace.updateProject(params);
     if (!project) throw new Error(`Project ${id} not found`);
     this.notifyUpdate?.('project', project);

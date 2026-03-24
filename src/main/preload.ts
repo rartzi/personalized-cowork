@@ -383,11 +383,11 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('workspace:get-project', id);
   },
 
-  workspaceCreateProject: (params: { title: string; body?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
+  workspaceCreateProject: (params: { title: string; body?: string; gitRepo?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
     return ipcRenderer.invoke('workspace:create-project', params);
   },
 
-  workspaceUpdateProject: (params: { id: string; title?: string; status?: string; body?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
+  workspaceUpdateProject: (params: { id: string; title?: string; status?: string; body?: string; gitRepo?: string }): Promise<{ success: boolean; project?: any; error?: string }> => {
     return ipcRenderer.invoke('workspace:update-project', params);
   },
 

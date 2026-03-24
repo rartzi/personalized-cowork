@@ -15,6 +15,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { execSync } from 'child_process';
 import { AZ_AVATAR_DIR } from './config';
 import {
   Task, TaskMeta, TaskStatus, TasksIndex,
@@ -250,6 +251,164 @@ function saveProjectsIndex(index: ProjectsIndex): void {
   fs.writeFileSync(PROJECTS_INDEX, JSON.stringify(index, null, 2), 'utf-8');
 }
 
+
+// ---------------------------------------------------------------------------
+// Git Worktree Lifecycle — auto-create/cleanup worktrees for tasks
+// ---------------------------------------------------------------------------
+
+/**
+ * Derive a sanitised branch name from a task title.
+ * E.g. "Fix Unicode in task cards" → "task/fix-unicode-in-task-cards"
+ */
+function taskBranchName(taskId: string, title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 50);
+  return `task/${slug || taskId}`;
+}
+
+/**
+ * Derive the worktree directory path from the repo path and branch name.
+ * Convention: <repo-parent>/<repo-name>--<branch-slug>
+ */
+function worktreeDirPath(repoPath: string, branch: string): string {
+  const repoName = path.basename(repoPath);
+  const branchSlug = branch.replace(/\//g, '-');
+  return path.join(path.dirname(repoPath), `${repoName}--${branchSlug}`);
+}
+
+/**
+ * Ensure a git worktree exists for a task.
+ * Creates one if the task's project has a gitRepo and the task has no worktree yet.
+ * Returns the updated task (with worktreePath/worktreeBranch set) or the original task.
+ * Non-fatal: if worktree creation fails, task proceeds without one.
+ */
+export function ensureTaskWorktree(task: Task): Task {
+  // Already has a worktree — verify it still exists on disk
+  if (task.worktreePath) {
+    if (fs.existsSync(task.worktreePath)) return task;
+    // Worktree was removed externally — clear fields and re-create below
+    console.log(`[workspace] Worktree path gone: ${task.worktreePath}, will re-create`);
+    task.worktreePath = undefined;
+    task.worktreeBranch = undefined;
+  }
+
+  // Only for tasks in a project with a gitRepo
+  if (!task.projectId) return task;
+  const project = getProject(task.projectId);
+  if (!project?.gitRepo) return task;
+
+  // Verify the repo exists and is a git repo
+  const repoPath = project.gitRepo;
+  if (!fs.existsSync(path.join(repoPath, '.git'))) {
+    console.log(`[workspace] gitRepo not a valid git repo: ${repoPath}`);
+    return task;
+  }
+
+  const branch = taskBranchName(task.id, task.title);
+  const wtPath = worktreeDirPath(repoPath, branch);
+
+  try {
+    // Create worktree + branch
+    execSync(`git worktree add "${wtPath}" -b "${branch}"`, {
+      cwd: repoPath,
+      stdio: 'pipe',
+      timeout: 30000,
+    });
+    console.log(`[workspace] Created worktree: ${wtPath} (branch: ${branch})`);
+
+    // Auto-symlink node_modules if the project has them
+    const primaryNodeModules = path.join(repoPath, 'node_modules');
+    if (fs.existsSync(primaryNodeModules) && fs.existsSync(path.join(repoPath, 'package.json'))) {
+      try {
+        const relPath = path.relative(wtPath, primaryNodeModules);
+        fs.symlinkSync(relPath, path.join(wtPath, 'node_modules'));
+        console.log(`[workspace] Symlinked node_modules in worktree`);
+      } catch (e: any) {
+        console.warn(`[workspace] node_modules symlink failed (non-fatal): ${e.message}`);
+      }
+    }
+
+    // Persist worktree info on task
+    task.worktreePath = wtPath;
+    task.worktreeBranch = branch;
+    task.updatedAt = new Date().toISOString();
+
+    // Save to disk and index
+    const found = findTaskFile(task.id, task.projectId);
+    if (found) {
+      const md = toMarkdown(taskMetaToFrontmatter(task), task.body);
+      fs.writeFileSync(found.filePath, md, 'utf-8');
+    }
+    const index = loadTasksIndex();
+    const idx = index.tasks.findIndex(t => t.id === task.id);
+    if (idx >= 0) {
+      index.tasks[idx] = taskToMeta(task);
+      saveTasksIndex(index);
+    }
+  } catch (e: any) {
+    console.error(`[workspace] Failed to create worktree (non-fatal): ${e.message}`);
+  }
+
+  return task;
+}
+
+/**
+ * Remove the git worktree for a task.
+ * Called when task is completed or deleted. Non-fatal on failure.
+ */
+export function cleanupTaskWorktree(task: Task): void {
+  if (!task.worktreePath) return;
+
+  // Find the repo to run git worktree remove
+  let repoPath: string | null = null;
+  if (task.projectId) {
+    const project = getProject(task.projectId);
+    if (project?.gitRepo) repoPath = project.gitRepo;
+  }
+
+  try {
+    if (repoPath) {
+      execSync(`git worktree remove "${task.worktreePath}" --force`, {
+        cwd: repoPath,
+        stdio: 'pipe',
+        timeout: 30000,
+      });
+      console.log(`[workspace] Removed worktree: ${task.worktreePath}`);
+    } else if (fs.existsSync(task.worktreePath)) {
+      // Fallback: just delete the directory
+      fs.rmSync(task.worktreePath, { recursive: true, force: true });
+      console.log(`[workspace] Deleted worktree dir (no repo ref): ${task.worktreePath}`);
+    }
+  } catch (e: any) {
+    console.warn(`[workspace] Failed to remove worktree (non-fatal): ${e.message}`);
+    // Try harder — delete directory if it exists
+    try {
+      if (fs.existsSync(task.worktreePath)) {
+        fs.rmSync(task.worktreePath, { recursive: true, force: true });
+      }
+    } catch { /* give up */ }
+  }
+
+  // Optionally delete the branch too (only if it was merged or force-cleanup)
+  if (repoPath && task.worktreeBranch) {
+    try {
+      execSync(`git branch -d "${task.worktreeBranch}"`, {
+        cwd: repoPath,
+        stdio: 'pipe',
+        timeout: 10000,
+      });
+      console.log(`[workspace] Deleted branch: ${task.worktreeBranch}`);
+    } catch {
+      // Branch not fully merged — keep it (user can force-delete manually)
+      console.log(`[workspace] Branch ${task.worktreeBranch} not deleted (not fully merged)`);
+    }
+  }
+}
+
+
 // ---------------------------------------------------------------------------
 // Task CRUD
 // ---------------------------------------------------------------------------
@@ -302,6 +461,8 @@ export function getTask(id: string): Task | null {
     status: (frontmatter.status as TaskStatus) || 'todo',
     conversationId: frontmatter.conversationId || '',
     projectId: frontmatter.projectId || undefined,
+    worktreePath: frontmatter.worktreePath || undefined,
+    worktreeBranch: frontmatter.worktreeBranch || undefined,
     createdAt: frontmatter.createdAt || '',
     updatedAt: frontmatter.updatedAt || '',
     body,
@@ -319,6 +480,13 @@ export function updateTask(params: UpdateTaskParams): Task | null {
   if (params.body !== undefined) task.body = params.body;
   if (params.projectId !== undefined) task.projectId = params.projectId;
   task.updatedAt = new Date().toISOString();
+
+  // Cleanup worktree when task is completed
+  if (params.status === 'done' && oldStatus !== 'done' && task.worktreePath) {
+    cleanupTaskWorktree(task);
+    task.worktreePath = undefined;
+    task.worktreeBranch = undefined;
+  }
 
   const newProjectId = task.projectId;
   const wasArchived = oldStatus === 'done' && !!oldProjectId;
@@ -356,6 +524,11 @@ export function deleteTask(id: string): boolean {
   const task = getTask(id);
   if (!task) return false;
 
+  // Cleanup worktree if one exists
+  if (task.worktreePath) {
+    cleanupTaskWorktree(task);
+  }
+
   // Remove entire task folder (includes task.md + any artifacts)
   const found = findTaskFile(id, task.projectId);
   if (found) {
@@ -385,11 +558,20 @@ export function listTasks(): TaskMeta[] {
 /**
  * Look up a task by its linked conversation ID.
  * Returns the full Task (with body) or null if no task is linked.
+ * Lazily creates a git worktree if the task's project has a gitRepo.
  */
 export function getTaskByConversationId(conversationId: string): Task | null {
   const meta = loadTasksIndex().tasks.find(t => t.conversationId === conversationId);
   if (!meta) return null;
-  return getTask(meta.id);
+  let task = getTask(meta.id);
+  if (!task) return null;
+
+  // Lazy worktree creation: if task is active and has a project with a gitRepo
+  if (task.status !== 'done' && task.projectId) {
+    task = ensureTaskWorktree(task);
+  }
+
+  return task;
 }
 
 
@@ -407,6 +589,7 @@ export function createProject(params: CreateProjectParams, conversationId: strin
     title: params.title,
     status: 'planning',
     conversationId,
+    gitRepo: params.gitRepo,
     createdAt: now,
     updatedAt: now,
   };
@@ -439,6 +622,7 @@ export function getProject(id: string): Project | null {
     title: frontmatter.title || 'Untitled',
     status: (frontmatter.status as ProjectStatus) || 'planning',
     conversationId: frontmatter.conversationId || '',
+    gitRepo: frontmatter.gitRepo || undefined,
     createdAt: frontmatter.createdAt || '',
     updatedAt: frontmatter.updatedAt || '',
     body,
@@ -454,6 +638,7 @@ export function updateProject(params: UpdateProjectParams): Project | null {
   if (params.status !== undefined) project.status = params.status;
   if (params.body !== undefined) project.body = params.body;
   if (params.taskIds !== undefined) project.taskIds = params.taskIds;
+  if (params.gitRepo !== undefined) project.gitRepo = params.gitRepo;
   project.updatedAt = new Date().toISOString();
 
   const fm = { ...projectMetaToFrontmatter(project), taskIds: project.taskIds };
@@ -800,7 +985,7 @@ export function loadTaskTabs(taskId: string): {
 // ---------------------------------------------------------------------------
 
 function taskMetaToFrontmatter(meta: TaskMeta): Record<string, any> {
-  return {
+  const fm: Record<string, any> = {
     id: meta.id,
     title: meta.title,
     status: meta.status,
@@ -809,6 +994,9 @@ function taskMetaToFrontmatter(meta: TaskMeta): Record<string, any> {
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
+  if (meta.worktreePath) fm.worktreePath = meta.worktreePath;
+  if (meta.worktreeBranch) fm.worktreeBranch = meta.worktreeBranch;
+  return fm;
 }
 
 function taskToMeta(task: Task): TaskMeta {
@@ -818,13 +1006,15 @@ function taskToMeta(task: Task): TaskMeta {
     status: task.status,
     conversationId: task.conversationId,
     projectId: task.projectId,
+    worktreePath: task.worktreePath,
+    worktreeBranch: task.worktreeBranch,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
   };
 }
 
 function projectMetaToFrontmatter(meta: ProjectMeta): Record<string, any> {
-  return {
+  const fm: Record<string, any> = {
     id: meta.id,
     title: meta.title,
     status: meta.status,
@@ -832,6 +1022,8 @@ function projectMetaToFrontmatter(meta: ProjectMeta): Record<string, any> {
     createdAt: meta.createdAt,
     updatedAt: meta.updatedAt,
   };
+  if (meta.gitRepo) fm.gitRepo = meta.gitRepo;
+  return fm;
 }
 
 function projectToMeta(project: Project): ProjectMeta {
@@ -840,6 +1032,7 @@ function projectToMeta(project: Project): ProjectMeta {
     title: project.title,
     status: project.status,
     conversationId: project.conversationId,
+    gitRepo: project.gitRepo,
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
   };
