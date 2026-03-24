@@ -94,6 +94,14 @@ export default function TaskView({ taskId, onStatusChange, onClose, onNavigateTo
           )}
         </div>
         <span className="task-view-title">{task.title}</span>
+        {task.worktreeBranch && (
+          <span
+            className="task-view-branch-badge"
+            title={`Worktree: ${task.worktreePath || task.worktreeBranch}`}
+          >
+            🌿 {task.worktreeBranch}
+          </span>
+        )}
       </div>
       <div className="task-view-right">
         {contextUsage && (

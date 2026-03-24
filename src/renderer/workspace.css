@@ -404,6 +404,21 @@
   flex-shrink: 0;
 }
 
+.task-view-branch-badge {
+  font-size: 11px;
+  color: #66bb6a;
+  background-color: rgba(102, 187, 106, 0.1);
+  border: 1px solid rgba(102, 187, 106, 0.25);
+  padding: 2px 8px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+}
+
 .task-view-right {
   display: flex;
   align-items: center;

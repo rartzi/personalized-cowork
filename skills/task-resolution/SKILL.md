@@ -1,6 +1,6 @@
 ---
 name: task-resolution
-version: 2.0.0
+version: 2.1.0
 description: >-
   Systematic methodology for resolving workspace tasks. Structures every task
   with clear sections: description, analysis, possible solutions, chosen
@@ -107,6 +107,26 @@ The card is a **living document** updated throughout the dialogue. You don't fil
 - If you create or modify a file, add it to Resources immediately.
 - **Every task card update must also update editor tab 0** to keep the live view in sync.
 
+## Worktree Awareness
+
+When the `<task_context>` block includes `workingDirectory` and `branch` attributes, this task has a **dedicated git worktree** — an isolated checkout directory with its own branch.
+
+### On activation / resumption, announce it:
+
+> 📂 Working in worktree: `<workingDirectory basename>` on branch `<branch>`
+
+### Rules when a worktree is present:
+
+- **All file operations** (read, write, build, test) MUST use the `workingDirectory` path, not the main repo
+- **All git operations** (commit, diff, status) MUST use `cwd: workingDirectory`
+- **Never switch branches** in the worktree — the branch is set by the worktree lifecycle
+- When the task is done, the worktree is automatically cleaned up on status change to "done"
+
+### When no worktree is present:
+
+- The task's project may not have a `gitRepo`, or the worktree hasn't been created yet
+- Follow normal coding practices (create a temporary branch manually if working on code)
+
 ## Resumption Protocol
 
 When returning to a task (new conversation, memory loss, or continuation):
@@ -114,9 +134,10 @@ When returning to a task (new conversation, memory loss, or continuation):
 1. Read the task card with `workspace_get_task`
 2. Read the short-term memory if available
 3. Display the task card in editor tab 0
-4. Tell the user: *"Here's where I think we left off: [summary]. Does that sound right?"*
-5. Wait for confirmation before continuing
-6. **Never silently restart** — always acknowledge the existing state
+4. **If worktree is present**: announce it (see Worktree Awareness above)
+5. Tell the user: *"Here's where I think we left off: [summary]. Does that sound right?"*
+6. Wait for confirmation before continuing
+7. **Never silently restart** — always acknowledge the existing state
 
 ## Guidelines
 
