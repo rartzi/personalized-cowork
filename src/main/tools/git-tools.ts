@@ -8,6 +8,7 @@
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import * as path from 'path';
+import * as fs from 'fs';
 
 const execRaw = promisify(exec);
 
@@ -187,6 +188,10 @@ export const GIT_TOOL_DEFINITIONS = [
           type: 'boolean',
           description: 'Force removal even if worktree has modifications (for remove)',
         },
+        setupNodeModules: {
+          type: 'boolean',
+          description: 'For add: symlink node_modules from primary worktree into the new one (default: true). Saves ~1GB disk and avoids npm install.',
+        },
         cwd: {
           type: 'string',
           description: 'Working directory — must be inside an existing git repo',
@@ -330,6 +335,7 @@ export async function gitWorktree(
   worktreePath?: string,
   branch?: string,
   force?: boolean,
+  setupNodeModules?: boolean,
   cwd?: string
 ): Promise<any> {
   try {
@@ -362,10 +368,15 @@ export async function gitWorktree(
         }
 
         const { stdout, stderr } = await execAsync(command, options);
+
+        // Auto-symlink node_modules from the primary worktree (opt-out with setupNodeModules: false)
+        const symlinked = await symlinkNodeModules(resolvedPath, options, setupNodeModules);
+
         return {
           message: `Worktree created at ${resolvedPath}` + (branch ? ` on branch '${branch}'` : ''),
           path: resolvedPath,
           branch: branch || undefined,
+          nodeModulesSymlinked: symlinked,
           output: (stdout + stderr).trim(),
         };
       }
@@ -415,7 +426,7 @@ export async function handleGitTool(name: string, args: Record<string, any>): Pr
     case 'git_checkout':
       return gitCheckout(args.target, args.createBranch, args.cwd);
     case 'git_worktree':
-      return gitWorktree(args.action, args.path, args.branch, args.force, args.cwd);
+      return gitWorktree(args.action, args.path, args.branch, args.force, args.setupNodeModules, args.cwd);
     default:
       throw new Error(`Unknown git tool: ${name}`);
   }
@@ -429,6 +440,68 @@ export function isGitTool(name: string): boolean {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
+
+/**
+ * After creating a worktree, symlink node_modules from the primary worktree.
+ * This avoids a 1GB+ `npm install` per worktree while keeping builds functional.
+ *
+ * Strategy:
+ * 1. Find the primary worktree (the one that owns .git as a directory, not a file)
+ * 2. Check if it has node_modules/
+ * 3. Symlink it into the new worktree (only if the new worktree has package.json)
+ *
+ * Returns true if symlink was created, false otherwise.
+ */
+async function symlinkNodeModules(
+  worktreePath: string,
+  execOptions: Record<string, unknown>,
+  enabled?: boolean
+): Promise<boolean> {
+  // Opt-out: explicitly disabled
+  if (enabled === false) return false;
+
+  try {
+    // Only symlink if the new worktree has a package.json (it's a Node project)
+    const worktreePackageJson = path.join(worktreePath, 'package.json');
+    if (!fs.existsSync(worktreePackageJson)) return false;
+
+    // Find primary worktree path (first worktree where .git is a directory)
+    const { stdout } = await execAsync('git worktree list --porcelain', execOptions);
+    const primaryPath = findPrimaryWorktree(stdout);
+    if (!primaryPath) return false;
+
+    const sourceNodeModules = path.join(primaryPath, 'node_modules');
+    const targetNodeModules = path.join(worktreePath, 'node_modules');
+
+    // Source must exist and target must not
+    if (!fs.existsSync(sourceNodeModules)) return false;
+    if (fs.existsSync(targetNodeModules)) return false;
+
+    // Create symlink (relative path for portability)
+    const relativePath = path.relative(worktreePath, sourceNodeModules);
+    fs.symlinkSync(relativePath, targetNodeModules);
+    return true;
+  } catch {
+    // Non-fatal — worktree was created successfully, just no symlink
+    return false;
+  }
+}
+
+/**
+ * Find the primary worktree path from `git worktree list --porcelain` output.
+ * The primary worktree is the first one listed (it has the real .git directory).
+ */
+function findPrimaryWorktree(porcelainOutput: string): string | null {
+  const firstBlock = porcelainOutput.trim().split('\n\n')[0];
+  if (!firstBlock) return null;
+
+  for (const line of firstBlock.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      return line.substring('worktree '.length);
+    }
+  }
+  return null;
+}
 
 interface WorktreeInfo {
   path: string;
