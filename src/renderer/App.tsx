@@ -1090,6 +1090,12 @@ function App() {
 
   // Track whether user is near the bottom of the chat
   const isNearBottomRef = useRef(true);
+  // Track whether user has intentionally scrolled away (disables auto-scroll until re-engaged)
+  const userScrolledAwayRef = useRef(false);
+  // Flag to distinguish programmatic scrolls from user-initiated ones
+  const isProgrammaticScrollRef = useRef(false);
+  // State to show/hide the "scroll to bottom" floating button
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
 
   // Flush editor tabs to localStorage (and disk for tasks) on app close
   useEffect(() => {
@@ -1126,31 +1132,66 @@ function App() {
 
   const handleChatScroll = useCallback(() => {
     if (chatContainerRef.current) {
+      // Skip tracking when we caused the scroll programmatically
+      if (isProgrammaticScrollRef.current) return;
+
       const { scrollTop, scrollHeight, clientHeight } = chatContainerRef.current;
-      // Consider "near bottom" if within 150px of the bottom
-      isNearBottomRef.current = scrollHeight - scrollTop - clientHeight < 150;
+      const distanceFromBottom = scrollHeight - scrollTop - clientHeight;
+      const nearBottom = distanceFromBottom < 150;
+
+      isNearBottomRef.current = nearBottom;
+
+      if (nearBottom) {
+        // User scrolled back to bottom — re-engage auto-scroll
+        userScrolledAwayRef.current = false;
+        setShowScrollToBottom(false);
+      } else {
+        // User scrolled away from bottom — disengage auto-scroll
+        userScrolledAwayRef.current = true;
+        setShowScrollToBottom(true);
+      }
     }
   }, []);
 
-  // Auto-scroll to bottom only if user is already near the bottom
-  useEffect(() => {
-    if (chatContainerRef.current && isNearBottomRef.current) {
+  // Helper: programmatically scroll to bottom without triggering the scroll handler
+  const scrollToBottomProgrammatic = useCallback(() => {
+    if (chatContainerRef.current) {
+      isProgrammaticScrollRef.current = true;
       chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
+      // Reset the flag after the scroll event has fired
+      requestAnimationFrame(() => {
+        isProgrammaticScrollRef.current = false;
+      });
     }
-  }, [messages, streamingContent]);
+  }, []);
+
+  // User-initiated scroll to bottom (e.g., clicking the button)
+  const handleScrollToBottom = useCallback(() => {
+    userScrolledAwayRef.current = false;
+    isNearBottomRef.current = true;
+    setShowScrollToBottom(false);
+    scrollToBottomProgrammatic();
+  }, [scrollToBottomProgrammatic]);
+
+  // Auto-scroll to bottom only if user hasn't scrolled away
+  useEffect(() => {
+    if (!userScrolledAwayRef.current && isNearBottomRef.current) {
+      scrollToBottomProgrammatic();
+    }
+  }, [messages, streamingContent, scrollToBottomProgrammatic]);
 
   // Scroll to bottom when switching conversations
   useEffect(() => {
     if (chatContainerRef.current && activeConversationId) {
       isNearBottomRef.current = true;
+      userScrolledAwayRef.current = false;
+      setShowScrollToBottom(false);
       // Use requestAnimationFrame to scroll after React renders the new messages
       requestAnimationFrame(() => {
-        if (chatContainerRef.current) {
-          chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-        }
+        scrollToBottomProgrammatic();
       });
     }
-  }, [activeConversationId]);
+  }, [activeConversationId, scrollToBottomProgrammatic]);
 
   // Auto-save conversation whenever messages change, and keep messagesMapRef in sync
   useEffect(() => {
@@ -1762,6 +1803,8 @@ function App() {
 
     // Reset scroll-to-bottom tracking since user just sent a message
     isNearBottomRef.current = true;
+    userScrolledAwayRef.current = false;
+    setShowScrollToBottom(false);
 
     // Use streaming
     window.api.chatStream(messagesToSend, { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
@@ -2893,6 +2936,8 @@ function App() {
                 setStreamingContent('');
                 setActiveTools([]);
                 isNearBottomRef.current = true;
+                userScrolledAwayRef.current = false;
+                setShowScrollToBottom(false);
                 // Register this conversation as streaming
                 if (activeConversationId) {
                   streamingConversationsRef.current.add(activeConversationId);
@@ -2924,6 +2969,15 @@ function App() {
 
         )}
         </div>
+        {showScrollToBottom && (
+          <button
+            className="scroll-to-bottom-btn"
+            onClick={handleScrollToBottom}
+            title="Scroll to bottom"
+          >
+            ↓
+          </button>
+        )}
         {error && <div className="error-message">{error}</div>}
 
         <div className="input-area" onDrop={handleDrop} onDragOver={handleDragOver}>
