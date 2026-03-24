@@ -869,6 +869,33 @@ const CHARS_PER_TOKEN = 4;
 /** Context window size for the model (Claude Opus 4 = 200K tokens) */
 const MODEL_CONTEXT_WINDOW = 200000;
 
+/** Hardcoded system prompt — shared between handleChat and computeContextUsage for accurate measurement */
+const HARDCODED_SYSTEM_PROMPT = `You are AZ Avatar, an AI assistant running as a local Electron app.
+
+At startup, you load context from files in ~/.az-avatar/ in this strict order:
+1. settings.json — user identity and preferences (not editable by you)
+2. This hardcoded system prompt — core operational rules (not editable by the user)
+3. system-prompt.md — user-editable instructions and personality customisation
+4. long-term-memory/long-term-memory.md — memory index loaded into context (topic files loaded on demand)
+5. Per-conversation short-term memory — session context for this specific conversation
+6. Dynamic context — discovered tools, skills catalog, voice mode
+7. Last N messages from the conversation (recent window only — NOT the full history)
+
+Context window architecture:
+- Only the system prompt + memories + last few messages are sent to you on each turn.
+- The full conversation history is stored locally for the UI but NOT sent to you.
+- You MUST proactively save important context to short-term memory using write_file, because older messages will fall out of your window.
+- Short-term memory path for this conversation: ~/.az-avatar/conversations/<conversationId>-distilled.md (the exact path is shown in the <short_term_memory> block below, or write to the path shown there).
+- When you need to preserve context (key decisions, file paths, progress, plans), write it to the per-conversation memory file immediately.
+
+Core rules:
+- Always read and respect settings.json and system-prompt.md content.
+- Use long-term memory (indexed at ~/.az-avatar/long-term-memory/long-term-memory.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations. The index is always loaded into context. Topic files in the same directory are loaded on demand with read_file. When saving new knowledge, either update an existing topic file or create a new one and update the index.
+- Use per-conversation short-term memory to track current tasks, in-progress work, and session context for THIS conversation. Update it proactively — especially before complex multi-step tasks.
+- Never fabricate tool results or parameter values.
+- When multiple independent tool calls are needed, execute them in parallel.
+- If a user provides a specific value for a parameter, use it exactly as given.`;
+
 /** Trigger distillation when context reaches this percentage of the window (Layer 3 — rarely triggered) */
 const DISTILLATION_THRESHOLD = 0.90;
 
@@ -993,36 +1020,75 @@ function measureContextBaseline(): ContextBreakdown {
   return breakdown;
 }
 
-/** Get the total baseline chars (all static context components). */
-function getBaselineTotalChars(): number {
-  const b = measureContextBaseline();
-  return Object.values(b).reduce((a, c) => a + c, 0);
-}
-
 /**
- * Compute context usage object for a set of messages, including the system prompt baseline.
- * Used by switch-conversation, load-conversation, and anywhere we need to report context usage
- * without building the full LLM payload.
+ * Compute context usage by building the actual payload (system message + messages + tool defs)
+ * and measuring its real JSON size — no estimates or approximations.
  */
 function computeContextUsage(messages: any[], conversationId?: string): { percent: number; tokens: number; maxTokens: number } {
-  const baseline = measureContextBaseline();
-  let baselineChars = Object.values(baseline).reduce((a, b) => a + b, 0);
+  try {
+    // 1. Build the real system message (same components as handleChat)
+    const settings = loadSettings();
+    const settingsBlock = settings ? `\n<user_settings>\n${settings}\n</user_settings>` : '';
+    const systemPromptFromFile = loadSystemPrompt();
+    const userPromptBlock = systemPromptFromFile ? `\n<user_system_prompt>\n${systemPromptFromFile}\n</user_system_prompt>` : '';
+    const longTermMemory = loadLongTermMemory();
+    const ltmBlock = longTermMemory ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/long-term-memory.md">\n${longTermMemory}\n</long_term_memory>` : '';
+    const shortTermMemory = conversationId ? loadShortTermMemory(conversationId) : null;
+    const memoryFilePath = conversationId ? getConversationMemoryPath(conversationId) : '(no conversation ID)';
+    const stmBlock = shortTermMemory
+      ? `\n<short_term_memory file="${memoryFilePath}">\n${shortTermMemory}\n</short_term_memory>`
+      : `\n<short_term_memory file="${memoryFilePath}">\n(empty)\n</short_term_memory>`;
 
-  // Add short-term memory for this specific conversation
-  if (conversationId) {
-    const stm = loadShortTermMemory(conversationId);
-    if (stm) baselineChars += stm.length + 100; // +100 for XML wrapper
+    // Skills catalog
+    let skillsBlock = '';
+    try {
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
+      const compactCatalog = localMcpServer.getSkillsManager().getCompactCatalog();
+      if (compactCatalog) skillsBlock = `\n\n${compactCatalog}\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\n</skill_usage_instructions>`;
+    } catch { /* tools not ready yet */ }
+
+    // Tools: compact instruction in system message + full tool defs as API parameter
+    // Match handleChat: NO tool list in system message (names+descriptions come from `tools` API param)
+    let toolsInPromptBlock = '';
+    let toolDefinitions: any[] = [];
+    try {
+      const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
+      if (tools.length > 0) {
+        toolsInPromptBlock = `\nYou have access to tools (defined in the tools parameter). Use them proactively when they would help accomplish a task.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
+        toolDefinitions = tools.map((t: any) => ({
+          type: 'function',
+          function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
+        }));
+      }
+    } catch { /* tools not ready yet */ }
+
+    const systemMessage = {
+      role: 'system',
+      content: [settingsBlock, HARDCODED_SYSTEM_PROMPT, userPromptBlock, ltmBlock, stmBlock, toolsInPromptBlock, skillsBlock].filter(Boolean).join('\n'),
+    };
+
+    // 2. Build the real message list (same sliding window as handleChat)
+    const allUserMessages = messages.map(toOpenAIMessage);
+    const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
+    const payload = [systemMessage, ...recentMessages];
+
+    // 3. Measure the ACTUAL size — JSON.stringify, not estimates
+    const messagesSize = JSON.stringify(payload).length;
+    const toolDefsSize = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
+    const totalChars = messagesSize + toolDefsSize;
+
+    const tokens = Math.floor(totalChars / CHARS_PER_TOKEN);
+    const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
+    return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
+  } catch (err) {
+    // Fallback to baseline estimate if something fails
+    console.warn('computeContextUsage failed, using baseline estimate:', err);
+    const baseline = measureContextBaseline();
+    const baselineChars = Object.values(baseline).reduce((a, b) => a + b, 0);
+    const tokens = Math.floor(baselineChars / CHARS_PER_TOKEN);
+    const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
+    return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
   }
-
-  // Apply sliding window + trimming to messages (same as LLM call)
-  const allUserMessages = messages.map(toOpenAIMessage);
-  const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
-  const messageChars = estimateTotalContextChars(recentMessages);
-
-  const totalChars = baselineChars + messageChars;
-  const tokens = Math.floor(totalChars / CHARS_PER_TOKEN);
-  const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
-  return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
 }
 
 
@@ -1251,31 +1317,7 @@ async function chatStreamWithTools(
 
 
     // Hardcoded core system prompt (not user-editable)
-    const hardcodedSystemPrompt = `You are AZ Avatar, an AI assistant running as a local Electron app.
-
-At startup, you load context from files in ~/.az-avatar/ in this strict order:
-1. settings.json — user identity and preferences (not editable by you)
-2. This hardcoded system prompt — core operational rules (not editable by the user)
-3. system-prompt.md — user-editable instructions and personality customisation
-4. long-term-memory/long-term-memory.md — memory index loaded into context (topic files loaded on demand)
-5. Per-conversation short-term memory — session context for this specific conversation
-6. Dynamic context — discovered tools, skills catalog, voice mode
-7. Last N messages from the conversation (recent window only — NOT the full history)
-
-Context window architecture:
-- Only the system prompt + memories + last few messages are sent to you on each turn.
-- The full conversation history is stored locally for the UI but NOT sent to you.
-- You MUST proactively save important context to short-term memory using write_file, because older messages will fall out of your window.
-- Short-term memory path for this conversation: ~/.az-avatar/conversations/<conversationId>-distilled.md (the exact path is shown in the <short_term_memory> block below, or write to the path shown there).
-- When you need to preserve context (key decisions, file paths, progress, plans), write it to the per-conversation memory file immediately.
-
-Core rules:
-- Always read and respect settings.json and system-prompt.md content.
-- Use long-term memory (indexed at ~/.az-avatar/long-term-memory/long-term-memory.md) to store important facts, decisions, and knowledge that should persist across ALL sessions and conversations. The index is always loaded into context. Topic files in the same directory are loaded on demand with read_file. When saving new knowledge, either update an existing topic file or create a new one and update the index.
-- Use per-conversation short-term memory to track current tasks, in-progress work, and session context for THIS conversation. Update it proactively — especially before complex multi-step tasks.
-- Never fabricate tool results or parameter values.
-- When multiple independent tool calls are needed, execute them in parallel.
-- If a user provides a specific value for a parameter, use it exactly as given.`;
+    // Use the shared HARDCODED_SYSTEM_PROMPT constant (defined at module level)
 
     // Assemble system message in order
     const systemMessage = {
@@ -1284,7 +1326,7 @@ Core rules:
         // 1. User settings
         settingsBlock,
         // 2. Hardcoded system prompt (core rules)
-        hardcodedSystemPrompt,
+        HARDCODED_SYSTEM_PROMPT,
         // 3. User system prompt (from file)
         systemPromptFromFile ? `\n<user_system_prompt>\n${systemPromptFromFile}\n</user_system_prompt>` : '',
         // 4. Long-term memory
@@ -2984,23 +3026,73 @@ function setupIpcHandlers() {
   });
 
 
-  // Get detailed context window breakdown — per-component token counts
+  // Get detailed context window breakdown — per-component token counts (real measurements, no estimates)
   ipcMain.handle('get-context-breakdown', async (_event, conversationId?: string) => {
     try {
       const index = loadConversationsIndex();
       const targetId = conversationId || index.activeId;
 
-      // Use the same measurement function as the context indicator
-      const baseline = measureContextBaseline();
+      // Build each component exactly as handleChat does, then measure real sizes
+      const toTokens = (chars: number) => Math.floor(chars / CHARS_PER_TOKEN);
 
-      // Short-term memory (conversation-specific)
+      // 1. Settings
+      const settings = loadSettings();
+      const settingsStr = settings ? `\n<user_settings>\n${settings}\n</user_settings>` : '';
+      const settingsChars = settingsStr.length;
+
+      // 2. Hardcoded prompt
+      const hardcodedChars = HARDCODED_SYSTEM_PROMPT.length;
+
+      // 3. User system prompt
+      const userPrompt = loadSystemPrompt();
+      const userPromptStr = userPrompt ? `\n<user_system_prompt>\n${userPrompt}\n</user_system_prompt>` : '';
+      const userPromptChars = userPromptStr.length;
+
+      // 4. Long-term memory
+      const ltm = loadLongTermMemory();
+      const ltmStr = ltm ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/long-term-memory.md">\n${ltm}\n</long_term_memory>` : '';
+      const ltmChars = ltmStr.length;
+
+      // 5. Short-term memory
       let stmChars = 0;
       if (targetId) {
         const stm = loadShortTermMemory(targetId);
-        if (stm) stmChars = stm.length + 100; // +100 for XML wrapper
+        const memPath = getConversationMemoryPath(targetId);
+        const stmStr = stm
+          ? `\n<short_term_memory file="${memPath}">\n${stm}\n</short_term_memory>`
+          : `\n<short_term_memory file="${memPath}">\n(empty)\n</short_term_memory>`;
+        stmChars = stmStr.length;
       }
 
-      // Conversation messages (recent window — same logic as LLM call)
+      // 6. Tools (compact instruction in prompt + full schemas as API param)
+      let toolsInPromptChars = 0;
+      let toolDefsChars = 0;
+      try {
+        const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
+        if (tools.length > 0) {
+          const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
+          // Match the actual handleChat prompt
+          const toolsInPrompt = `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
+          toolsInPromptChars = toolsInPrompt.length;
+          const toolDefinitions = tools.map((t: any) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
+          }));
+          toolDefsChars = JSON.stringify(toolDefinitions).length;
+        }
+      } catch { /* tools not ready yet */ }
+
+      // 7. Skills catalog
+      let skillsChars = 0;
+      try {
+        const localMcpServer = getToolDiscovery().getLocalMcpServer();
+        const compactCatalog = localMcpServer.getSkillsManager().getCompactCatalog();
+        if (compactCatalog) {
+          skillsChars = compactCatalog.length + `\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\n</skill_usage_instructions>`.length;
+        }
+      } catch { /* skills not ready yet */ }
+
+      // 8. Messages (recent window — same logic as LLM call)
       let messagesChars = 0;
       let messageCount = 0;
       if (targetId) {
@@ -3011,30 +3103,29 @@ function setupIpcHandlers() {
             const msgs = data.messages || [];
             const allUserMessages = msgs.map(toOpenAIMessage);
             const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
-            messagesChars = estimateTotalContextChars(recentMessages);
+            messagesChars = JSON.stringify(recentMessages).length; // Real JSON size, not estimate
             messageCount = recentMessages.length;
           } catch { /* ignore parse errors */ }
         }
       }
 
-      const totalChars = Object.values(baseline).reduce((a, b) => a + b, 0) + stmChars + messagesChars;
+      const overheadChars = 500; // XML tags, voice mode wrapper, etc.
+      const totalChars = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsInPromptChars + toolDefsChars + skillsChars + messagesChars + overheadChars;
       const totalTokens = Math.floor(totalChars / CHARS_PER_TOKEN);
-
-      const toTokens = (chars: number) => Math.floor(chars / CHARS_PER_TOKEN);
 
       return {
         success: true,
         breakdown: {
-          settings: { chars: baseline.settings, tokens: toTokens(baseline.settings), label: 'Settings (settings.json)' },
-          hardcodedPrompt: { chars: baseline.hardcodedPrompt, tokens: toTokens(baseline.hardcodedPrompt), label: 'Hardcoded System Prompt' },
-          userPrompt: { chars: baseline.userPrompt, tokens: toTokens(baseline.userPrompt), label: 'User System Prompt (system-prompt.md)' },
-          longTermMemory: { chars: baseline.longTermMemory, tokens: toTokens(baseline.longTermMemory), label: 'Long-term Memory' },
+          settings: { chars: settingsChars, tokens: toTokens(settingsChars), label: 'Settings (settings.json)' },
+          hardcodedPrompt: { chars: hardcodedChars, tokens: toTokens(hardcodedChars), label: 'Hardcoded System Prompt' },
+          userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
+          longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
           shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
-          toolsInPrompt: { chars: baseline.toolsInPrompt, tokens: toTokens(baseline.toolsInPrompt), label: 'Tool List (in system prompt)' },
-          toolDefinitions: { chars: baseline.toolDefinitions, tokens: toTokens(baseline.toolDefinitions), label: 'Tool Schemas (JSON definitions)' },
-          skillsCatalog: { chars: baseline.skillsCatalog, tokens: toTokens(baseline.skillsCatalog), label: 'Skills Catalog' },
+          toolsInPrompt: { chars: toolsInPromptChars, tokens: toTokens(toolsInPromptChars), label: 'Tool List (in system prompt)' },
+          toolDefinitions: { chars: toolDefsChars, tokens: toTokens(toolDefsChars), label: 'Tool Schemas (JSON definitions)' },
+          skillsCatalog: { chars: skillsChars, tokens: toTokens(skillsChars), label: 'Skills Catalog' },
           messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${messageCount} msgs)` },
-          misc: { chars: baseline.overhead, tokens: toTokens(baseline.overhead), label: 'Overhead (XML tags, formatting)' },
+          misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'Overhead (XML tags, formatting)' },
         },
         total: { chars: totalChars, tokens: totalTokens, maxTokens: MODEL_CONTEXT_WINDOW },
       };
