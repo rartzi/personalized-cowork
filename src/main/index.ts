@@ -464,9 +464,16 @@ function toOpenAIMessage(m: ChatMessage): any {
 
 // === Conversation size management ===
 // These constants control how much history we send to the LLM and keep on disk.
+// Model constants are defined here so trimming functions can reference them.
+
+/** Model context window size in tokens */
+const MODEL_CONTEXT_WINDOW = 200000;
+
+/** Average characters per token (calibrated at runtime via lastKnownCharsPerToken) */
+const CHARS_PER_TOKEN = 3.5;
 
 /** Number of recent messages to include in the LLM context window (sliding window) */
-const CONTEXT_WINDOW_MESSAGES = 30;
+const CONTEXT_WINDOW_MESSAGES = 80;
 
 /** Max character length for a single tool result before truncation */
 const MAX_TOOL_RESULT_LENGTH = 30000;
@@ -530,19 +537,27 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
 /**
  * Trim images and verbose tool/assistant content from older messages to save tokens.
  * 
- * AGGRESSIVE Layer 2 design:
+ * Layer 2 design (derived from model constants):
+ * - Budget is derived from MODEL_CONTEXT_WINDOW, not hardcoded
  * - Only the LAST message keeps images (images are ~85K tokens each!)
  * - Only the last 2 messages keep full tool results / assistant content
  * - Everything else is trimmed hard — old tool results to 200 chars, old assistant to 400
  * - Budget enforcement drops oldest messages if still over budget
  * 
- * This is the PRIMARY defense against context bloat. Layer 3 (distillation) should
- * rarely trigger because Layer 2 keeps things lean.
+ * Context budget hierarchy:
+ *   Layer 2 (this): MESSAGE_BUDGET_FRACTION (75%) of total char budget → trim + drop old messages
+ *   Layer 3 (distillation): DISTILLATION_THRESHOLD (90%) of total → summarize conversation
+ *   Layer 2 must be lower than Layer 3 so aggressive trimming kicks in before distillation.
  */
 function trimContextBloat(messages: any[]): any[] {
   const len = messages.length;
-  // Total budget for non-system messages (leave room for system prompt ~30KB)
-  const MAX_CONTEXT_BUDGET = 120000; // ~30K tokens worth of messages
+  // Derive message budget from model constants:
+  // Total char budget = MODEL_CONTEXT_WINDOW * CHARS_PER_TOKEN = 200K * 3.5 = 700KB
+  // Reserve ~25% for system prompt (~50KB), tool defs (~25KB), output (~100KB), overhead
+  // Message budget = 75% of total = ~525KB
+  const MESSAGE_BUDGET_FRACTION = 0.75;
+  const totalCharBudget = MODEL_CONTEXT_WINDOW * CHARS_PER_TOKEN;
+  const MAX_CONTEXT_BUDGET = Math.floor(totalCharBudget * MESSAGE_BUDGET_FRACTION);
 
   // Tier thresholds (measured from the END of the array)
   const IMAGE_KEEP_LAST = 1;        // ONLY last message keeps images
@@ -869,12 +884,8 @@ function validateMessagesJSON(messages: any[]): string | null {
 // === Context distillation ===
 // Instead of emergency trimming (which loses all context), we distill the conversation
 // into a summary that gets saved to the conversation's short-term memory.
-
-/** Approximate chars-per-token ratio for Claude models (JSON/mixed content averages ~3.5) */
-const CHARS_PER_TOKEN = 3.5;
-
-/** Context window size for the model (Claude Opus 4 = 200K tokens) */
-const MODEL_CONTEXT_WINDOW = 200000;
+// NOTE: MODEL_CONTEXT_WINDOW and CHARS_PER_TOKEN are defined at the top of the
+// conversation-management section (near CONTEXT_WINDOW_MESSAGES).
 
 /** Last known real token count from the API — used to calibrate estimates */
 let lastKnownInputTokens = 0;
@@ -915,7 +926,7 @@ const TOOL_USAGE_INSTRUCTIONS = `\nYou have access to tools (defined in the tool
 /** Trigger distillation when context reaches this percentage of the window (Layer 3 — rarely triggered) */
 const DISTILLATION_THRESHOLD = 0.90;
 
-/** Max chars before we trigger distillation (80% of 200K tokens × 4 chars/token) */
+/** Max chars before we trigger distillation (90% of 200K tokens × 3.5 chars/token = 630KB) */
 const MAX_CONTEXT_CHARS = Math.floor(MODEL_CONTEXT_WINDOW * DISTILLATION_THRESHOLD * CHARS_PER_TOKEN);
 
 /**
