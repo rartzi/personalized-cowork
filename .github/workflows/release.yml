@@ -1,6 +1,6 @@
-# ─── AZ-Avatar: Build & Release (macOS) ─────────────────────────────────────
+# ─── AZ-Avatar: Build & Release (macOS + Windows) ───────────────────────────
 #
-# Builds for macOS (arm64 + x64) and creates a GitHub Release.
+# Builds for macOS (arm64 + x64) and Windows (x64), creates a GitHub Release.
 #
 # How to release:
 #   1. Bump version in package.json (e.g., 0.6.0)
@@ -72,8 +72,43 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        run: npm run build
+
+      - name: Package (x64)
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            release/*.exe
+            release/*.yml
+            release/*.blockmap
+          if-no-files-found: error
+          retention-days: 5
+
   publish:
-    needs: [build-mac]
+    needs: [build-mac, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
