@@ -654,6 +654,146 @@ export function detachTaskFromProject(taskId: string): boolean {
 }
 
 
+// ---------------------------------------------------------------------------
+// Task Tab Persistence — save/load editor tabs as files in the task folder
+// ---------------------------------------------------------------------------
+
+/** Metadata stored in tabs.json inside the task folder */
+interface TabManifestEntry {
+  id: string;
+  title: string;
+  type: string;        // 'text' | 'html' | 'code' | 'pdf' | 'image' | 'notebook'
+  viewMode?: string;
+  fileName: string;    // relative filename within task folder (e.g. 'analysis.html')
+  filePath?: string;   // original absolute filePath for binary refs (PDF, images)
+}
+
+interface TabManifest {
+  activeTabId: string;
+  tabs: TabManifestEntry[];
+}
+
+/** Sanitise a tab title into a safe filename */
+function tabTitleToFileName(title: string, type: string, existingNames: Set<string>): string {
+  // Map type to extension
+  const extMap: Record<string, string> = {
+    text: '.md', html: '.html', code: '.txt', notebook: '.ipynb',
+    pdf: '.pdf', image: '.png',
+  };
+  const ext = extMap[type] || '.md';
+
+  // Sanitise: lowercase, replace non-alphanum with hyphens, collapse
+  let base = (title || 'untitled')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60) || 'untitled';
+
+  let candidate = base + ext;
+  let counter = 2;
+  while (existingNames.has(candidate) || candidate === 'task.md' || candidate === 'tabs.json') {
+    candidate = `${base}-${counter}${ext}`;
+    counter++;
+  }
+  return candidate;
+}
+
+/**
+ * Save editor tabs to the task folder on disk.
+ * - Writes tabs.json manifest
+ * - Writes each tab's content as a separate file
+ * - Skips binary tabs (PDF, image) — only stores their filePath reference
+ */
+export function saveTaskTabs(
+  taskId: string,
+  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[],
+  activeTabId: string,
+): boolean {
+  const index = loadTasksIndex();
+  const meta = index.tasks.find(t => t.id === taskId);
+  const found = findTaskFile(taskId, meta?.projectId);
+  if (!found) return false;
+
+  const dir = path.dirname(found.filePath);
+  const manifest: TabManifest = { activeTabId, tabs: [] };
+  const usedNames = new Set<string>();
+
+  for (const tab of tabs) {
+    const isBinary = tab.type === 'pdf' || tab.type === 'image';
+    const fileName = tabTitleToFileName(tab.title, tab.type, usedNames);
+    usedNames.add(fileName);
+
+    manifest.tabs.push({
+      id: tab.id,
+      title: tab.title,
+      type: tab.type,
+      viewMode: tab.viewMode,
+      fileName: isBinary ? '' : fileName,
+      filePath: isBinary ? tab.filePath : undefined,
+    });
+
+    // Write content file for non-binary tabs
+    if (!isBinary && tab.content) {
+      fs.writeFileSync(path.join(dir, fileName), tab.content, 'utf-8');
+    }
+  }
+
+  fs.writeFileSync(path.join(dir, 'tabs.json'), JSON.stringify(manifest, null, 2), 'utf-8');
+  return true;
+}
+
+/**
+ * Load editor tabs from the task folder on disk.
+ * Returns null if no tabs.json exists (task has no saved tabs).
+ */
+export function loadTaskTabs(taskId: string): {
+  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[];
+  activeTabId: string;
+} | null {
+  const index = loadTasksIndex();
+  const meta = index.tasks.find(t => t.id === taskId);
+  const found = findTaskFile(taskId, meta?.projectId);
+  if (!found) return null;
+
+  const dir = path.dirname(found.filePath);
+  const manifestPath = path.join(dir, 'tabs.json');
+  if (!fs.existsSync(manifestPath)) return null;
+
+  let manifest: TabManifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+  } catch {
+    return null;
+  }
+
+  const tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[] = [];
+
+  for (const entry of manifest.tabs) {
+    const isBinary = entry.type === 'pdf' || entry.type === 'image';
+    let content = '';
+
+    if (!isBinary && entry.fileName) {
+      const filePath = path.join(dir, entry.fileName);
+      if (fs.existsSync(filePath)) {
+        content = fs.readFileSync(filePath, 'utf-8');
+      }
+    }
+
+    tabs.push({
+      id: entry.id,
+      title: entry.title,
+      content,
+      type: entry.type,
+      viewMode: entry.viewMode,
+      filePath: isBinary ? entry.filePath : undefined,
+    });
+  }
+
+  return { tabs, activeTabId: manifest.activeTabId };
+}
+
+
+
 
 // ---------------------------------------------------------------------------
 // Conversion helpers

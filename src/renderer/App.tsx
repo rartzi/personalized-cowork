@@ -259,6 +259,9 @@ declare global {
       workspaceDeleteProject: (id: string) => Promise<{ success: boolean; error?: string }>;
       workspaceMoveTaskToProject: (taskId: string, projectId: string) => Promise<{ success: boolean; error?: string }>;
       workspaceDetachTaskFromProject: (taskId: string) => Promise<{ success: boolean; error?: string }>;
+      workspaceSaveTaskTabs: (taskId: string, tabs: any[], activeTabId: string) => Promise<{ success: boolean; error?: string }>;
+      workspaceLoadTaskTabs: (taskId: string) => Promise<{ success: boolean; data?: { tabs: any[]; activeTabId: string } | null; error?: string }>;
+
       resetContext: (id?: string) => Promise<{ success: boolean; error?: string }>;
       onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => () => void;
 
@@ -915,6 +918,50 @@ function App() {
     }, 500);
   }, []);
 
+  // Helper: persist editor tabs to task folder on disk (debounced, separate timer)
+  const diskPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const persistTaskTabsToDisk = useCallback(() => {
+    if (diskPersistTimerRef.current) clearTimeout(diskPersistTimerRef.current);
+    diskPersistTimerRef.current = setTimeout(() => {
+      const taskId = activeTaskIdRef.current;
+      if (!taskId) return; // only persist for tasks
+      const currentTabs = editorTabsRef.current;
+      if (currentTabs.length === 0) return;
+      const serializable = currentTabs.map(t => ({
+        id: t.id, title: t.title, content: t.content || '',
+        type: t.type, viewMode: t.viewMode, filePath: t.filePath,
+      }));
+      window.api.workspaceSaveTaskTabs(taskId, serializable, activeTabIdRef.current)
+        .catch(e => console.warn('Failed to persist task tabs to disk:', e));
+    }, 1500); // longer debounce than localStorage — disk writes are heavier
+  }, []);
+
+  /** Immediately save current editor tabs & cache before navigating away.
+   *  Call this in every handler that switches context (conversation, task, project, new chat). */
+  const flushEditorTabsBeforeSwitch = useCallback(() => {
+    const editorKey = getEditorContextKey();
+    if (editorKey) {
+      editorTabsMapRef.current.set(editorKey, {
+        tabs: [...editorTabsRef.current],
+        activeTabId: activeTabIdRef.current,
+      });
+    }
+    // Flush to disk if the current entity is a task
+    const taskId = activeTaskIdRef.current;
+    if (taskId && editorTabsRef.current.length > 0) {
+      if (diskPersistTimerRef.current) clearTimeout(diskPersistTimerRef.current);
+      const serializable = editorTabsRef.current.map(t => ({
+        id: t.id, title: t.title, content: t.content || '',
+        type: t.type, viewMode: t.viewMode, filePath: t.filePath,
+      }));
+      window.api.workspaceSaveTaskTabs(taskId, serializable, activeTabIdRef.current).catch(() => {});
+    }
+  }, [getEditorContextKey]);
+
+
+
+
+
   const editorTabsRef = useRef<EditorTab[]>([]);
   const activeTabIdRef = useRef('');
   const pendingActiveTabIdRef = useRef<string | null>(null);
@@ -1044,10 +1091,11 @@ function App() {
   // Track whether user is near the bottom of the chat
   const isNearBottomRef = useRef(true);
 
-  // Flush editor tabs to localStorage on app close
+  // Flush editor tabs to localStorage (and disk for tasks) on app close
   useEffect(() => {
     const handleBeforeUnload = () => {
       if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+      if (diskPersistTimerRef.current) clearTimeout(diskPersistTimerRef.current);
       try {
         // Save current tabs to the map before persisting
         const editorKey = getEditorContextKey();
@@ -1060,6 +1108,16 @@ function App() {
         const entries = Array.from(editorTabsMapRef.current.entries());
         localStorage.setItem('editorTabsMap', JSON.stringify(entries));
         localStorage.setItem('lastEditorContextKey', editorKey || '');
+        // Synchronous disk save for active task (best effort — sendBeacon won't work for IPC)
+        const taskId = activeTaskIdRef.current;
+        if (taskId && editorTabsRef.current.length > 0) {
+          const serializable = editorTabsRef.current.map(t => ({
+            id: t.id, title: t.title, content: t.content || '',
+            type: t.type, viewMode: t.viewMode, filePath: t.filePath,
+          }));
+          window.api.workspaceSaveTaskTabs(taskId, serializable, activeTabIdRef.current)
+            .catch(() => { /* best effort */ });
+        }
       } catch { /* best effort */ }
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -1363,8 +1421,10 @@ function App() {
         activeTabId: activeTabIdRef.current,
       });
       persistEditorTabsMap();
+      // Also persist to disk if this is a task
+      persistTaskTabsToDisk();
     }
-  }, [editorTabs, activeTabId, persistEditorTabsMap, getEditorContextKey]);
+  }, [editorTabs, activeTabId, persistEditorTabsMap, persistTaskTabsToDisk, getEditorContextKey]);
 
   // Handle editor IPC events (mount once)
   useEffect(() => {
@@ -1696,13 +1756,7 @@ function App() {
     // Create a new conversation without confirmation prompt
     try {
       // Save current editor tabs before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.createConversation();
       if (result.success && result.data) {
@@ -1761,13 +1815,7 @@ function App() {
       }
 
       // Save current editor tabs state before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.switchConversation(id);
       if (result.success && result.data) {
@@ -1887,13 +1935,7 @@ function App() {
     // Switch to the task's conversation and track the active task
     try {
       // Save current editor tabs before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.switchConversation(task.conversationId);
       if (result.success && result.data) {
@@ -1914,16 +1956,30 @@ function App() {
       console.error('Failed to select task:', err);
     }
 
-    // Show task details in editor — or restore saved tabs
+    // Show task details in editor — try disk first, then in-memory cache, then default
     try {
-      const savedEditorState = editorTabsMapRef.current.get(task.id);
-      if (savedEditorState && savedEditorState.tabs.length > 0) {
-        setEditorTabs(savedEditorState.tabs);
-        setActiveTabId(savedEditorState.activeTabId);
+      // 1. Try loading from disk (source of truth for tasks)
+      const diskResult = await window.api.workspaceLoadTaskTabs(task.id);
+      if (diskResult.success && diskResult.data && diskResult.data.tabs.length > 0) {
+        const diskTabs = diskResult.data.tabs.map(t => createTab(t.title, t.content, t.type as EditorTabType, t.filePath));
+        // Preserve the tab IDs from the manifest for activeTabId matching
+        const restoredTabs = diskResult.data.tabs.map((t, i) => ({ ...diskTabs[i], id: t.id, viewMode: (t.viewMode as any) || diskTabs[i].viewMode }));
+        setEditorTabs(restoredTabs);
+        setActiveTabId(diskResult.data.activeTabId || restoredTabs[0]?.id || '');
+        // Also update in-memory cache
+        editorTabsMapRef.current.set(task.id, { tabs: restoredTabs, activeTabId: diskResult.data.activeTabId });
       } else {
-        const res = await window.api.workspaceGetTask(task.id);
-        if (res.success && res.task) {
-          showTaskInEditor(res.task);
+        // 2. Fall back to in-memory cache
+        const savedEditorState = editorTabsMapRef.current.get(task.id);
+        if (savedEditorState && savedEditorState.tabs.length > 0) {
+          setEditorTabs(savedEditorState.tabs);
+          setActiveTabId(savedEditorState.activeTabId);
+        } else {
+          // 3. Default: show task card
+          const res = await window.api.workspaceGetTask(task.id);
+          if (res.success && res.task) {
+            showTaskInEditor(res.task);
+          }
         }
       }
     } catch (err) {
@@ -1940,13 +1996,7 @@ function App() {
     if (project.conversationId) {
       try {
         // Save current editor tabs before switching away
-        const currentEditorKey = getEditorContextKey();
-        if (currentEditorKey) {
-          editorTabsMapRef.current.set(currentEditorKey, {
-            tabs: [...editorTabsRef.current],
-            activeTabId: activeTabIdRef.current,
-          });
-        }
+        flushEditorTabsBeforeSwitch();
 
         const result = await window.api.switchConversation(project.conversationId);
         if (result.success && result.data) {
@@ -2059,13 +2109,7 @@ function App() {
   const handleProjectOpenChat = useCallback(async (conversationId: string) => {
     try {
       // Save current editor tabs before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.switchConversation(conversationId);
       if (result.success && result.data) {
@@ -2097,13 +2141,7 @@ function App() {
   const handleProjectSelectTask = useCallback(async (taskId: string, conversationId: string) => {
     try {
       // Save current editor tabs before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.switchConversation(conversationId);
       if (result.success && result.data) {
@@ -2146,13 +2184,7 @@ function App() {
     if (!title) return;
     try {
       // Save current editor tabs before switching away
-      const currentEditorKey = getEditorContextKey();
-      if (currentEditorKey) {
-        editorTabsMapRef.current.set(currentEditorKey, {
-          tabs: [...editorTabsRef.current],
-          activeTabId: activeTabIdRef.current,
-        });
-      }
+      flushEditorTabsBeforeSwitch();
 
       const result = await window.api.workspaceCreateTask({ title, projectId });
       if (result.success && result.task) {

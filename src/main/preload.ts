@@ -398,6 +398,16 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('workspace:detach-task-from-project', taskId);
   },
 
+  workspaceSaveTaskTabs: (taskId: string, tabs: any[], activeTabId: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('workspace:save-task-tabs', taskId, tabs, activeTabId);
+  },
+
+  workspaceLoadTaskTabs: (taskId: string): Promise<{ success: boolean; data?: { tabs: any[]; activeTabId: string } | null; error?: string }> => {
+    return ipcRenderer.invoke('workspace:load-task-tabs', taskId);
+  },
+
+
+
   resetContext: (id?: string): Promise<{ success: boolean; error?: string }> => {
     return ipcRenderer.invoke('reset-context', id);
   },

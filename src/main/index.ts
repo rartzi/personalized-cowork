@@ -3311,6 +3311,30 @@ function setupIpcHandlers() {
     }
   });
 
+  // Save editor tabs to task folder on disk
+  ipcMain.handle('workspace:save-task-tabs', async (_event, taskId: string, tabs: any[], activeTabId: string) => {
+    try {
+      const success = workspace.saveTaskTabs(taskId, tabs, activeTabId);
+      if (!success) return { success: false, error: 'Task not found' };
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+  // Load editor tabs from task folder on disk
+  ipcMain.handle('workspace:load-task-tabs', async (_event, taskId: string) => {
+    try {
+      const result = workspace.loadTaskTabs(taskId);
+      if (!result) return { success: true, data: null }; // no saved tabs — not an error
+      return { success: true, data: result };
+    } catch (error) {
+      return { success: false, error: String(error) };
+    }
+  });
+
+
+
 
 
   // Wire workspace tools into the AI tool system
