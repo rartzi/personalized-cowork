@@ -1568,8 +1568,8 @@ Core rules:
           }
         }
 
-        // Check if it's a JSON/size/request error that might be recoverable
-        const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400/i.test(apiErrMsg);
+        // Check if it's a recoverable error (JSON/size issues OR network drops)
+        const isRecoverable = /invalid.*json|json.*invalid|request.*too.*large|payload.*too.*large|bad.*request|400|terminated|ECONNRESET|EPIPE|socket hang up|ETIMEDOUT/i.test(apiErrMsg);
         if (isRecoverable) {
           console.log('Recoverable API error detected — reducing context and retrying...');
           trimmedMessages = emergencyTrimMessages(conversationMessages, 10);
@@ -2121,36 +2121,74 @@ Core rules:
     }
 
     const message = error instanceof Error ? error.message : 'Unknown error';
-    // Try to extract more context about what was happening
     const errorStr = error instanceof Error ? error.stack || error.message : String(error);
     console.error('Chat stream error (OUTER CATCH):', errorStr);
-    
-    // Dump conversation state for debugging (this outer catch means the error escaped the inner try/catch)
-    try {
-      const outerDumpPath = path.join(AZ_AVATAR_DIR, `debug-outer-catch-${Date.now()}.json`);
-      // Also try to read the persisted conversation for context
-      let persistedConvo = 'N/A';
+
+    // === OUTER CATCH RECOVERY ===
+    // The "terminated" error from TLS socket closures can escape the inner retry loop
+    // (e.g. when it occurs between create() returning and for-await starting).
+    // Instead of dying, attempt an emergency recovery.
+    const isNetworkError = /terminated|ECONNRESET|EPIPE|socket hang up|network|ETIMEDOUT/i.test(message);
+
+    if (isNetworkError) {
+      console.log('OUTER CATCH: Network error detected — attempting emergency recovery...');
+      onText('\n\n_⚡ Connection lost — attempting emergency recovery..._\n\n');
+
       try {
-        const debugConvoDir = path.join(AZ_AVATAR_DIR, 'conversations');
-        const debugIndexPath = path.join(debugConvoDir, '_index.json');
-        if (fs.existsSync(debugIndexPath)) {
-          const idx = JSON.parse(fs.readFileSync(debugIndexPath, 'utf-8'));
-          const activeConvPath = path.join(debugConvoDir, `${idx.activeId}.json`);
-          if (idx.activeId && fs.existsSync(activeConvPath)) {
-            const raw = fs.readFileSync(activeConvPath, 'utf-8');
-            const data = JSON.parse(raw);
-            const msgs = data.messages || [];
-            persistedConvo = `${idx.conversations?.length || 0} conversations, active has ${msgs.length} messages`;
-          } else {
-            persistedConvo = `${idx.conversations?.length || 0} conversations, no active`;
+        // Discover tools fresh (the previous discovery result is out of scope)
+        const recoveryTools = await getToolDiscovery().discoverTools();
+        const recoveryToolDefs = recoveryTools.map((t: any) => ({
+          type: 'function' as const,
+          function: {
+            name: t.name,
+            description: t.description || '',
+            parameters: t.inputSchema || { type: 'object', properties: {} },
+          },
+        }));
+
+        // Emergency trim: keep only system + last 4 messages
+        const recoveryMessages = emergencyTrimMessages(messages, 4);
+        const recoverySize = estimatePayloadSize(recoveryMessages);
+        console.log(`OUTER CATCH recovery: ${recoveryMessages.length} messages, ~${(recoverySize / 1024).toFixed(0)}KB`);
+
+        const recoveryResponse = await openai!.chat.completions.create({
+          model: AZ_AVATAR_AI_MODEL,
+          messages: recoveryMessages,
+          ...(recoveryToolDefs.length > 0 ? { tools: recoveryToolDefs, tool_choice: 'auto' as const } : {}),
+          max_tokens: 4096, // Short to minimize disconnection risk
+          stream: true,
+        });
+
+        // Process recovery stream (simplified — text only, no tool calls)
+        let recoveryText = '';
+        for await (const chunk of recoveryResponse) {
+          if (abortSignal?.aborted) { onDone(); return; }
+          const delta = chunk.choices?.[0]?.delta;
+          if (delta?.content) {
+            recoveryText += delta.content;
+            onText(delta.content);
           }
         }
-      } catch {}
+        if (recoveryText) {
+          console.log(`OUTER CATCH recovery succeeded: ${recoveryText.length} chars`);
+        }
+        onDone();
+        return;
+      } catch (recoveryErr) {
+        const recoveryMsg = recoveryErr instanceof Error ? recoveryErr.message : String(recoveryErr);
+        console.error(`OUTER CATCH recovery also failed: ${recoveryMsg}`);
+        // Fall through to error display below
+      }
+    }
+
+    // Dump conversation state for debugging
+    try {
+      const outerDumpPath = path.join(AZ_AVATAR_DIR, `debug-outer-catch-${Date.now()}.json`);
       const dumpData = {
         error: message,
         stack: errorStr,
-        persistedConversation: persistedConvo,
-        note: 'Error escaped to outer catch — inner API error handler did not catch it. Check if error came from stream iteration, not API creation.',
+        recoveryAttempted: isNetworkError,
+        note: 'Error escaped to outer catch — inner retry loop did not catch it.',
       };
       fs.writeFileSync(outerDumpPath, JSON.stringify(dumpData, null, 2));
       console.log(`DEBUG: Outer catch dump saved to ${outerDumpPath}`);
@@ -2158,11 +2196,12 @@ Core rules:
       console.error('Failed to dump outer catch state:', dumpErr);
     }
 
-    // Provide a more helpful error message
-    if (/invalid.*json|json.*invalid/i.test(message)) {
+    // Final error message to user
+    if (isNetworkError) {
+      onText('\n\n_❌ Connection repeatedly lost. The AI Gateway may be overloaded. Try:_\n_• Send your message again (context has been trimmed)_\n_• Start a new conversation if the problem persists_');
+      onDone();
+    } else if (/invalid.*json|json.*invalid/i.test(message)) {
       onError(`Invalid JSON in API request. The conversation may contain data that breaks serialization. Try starting a new chat. (${message})`);
-    } else if (/timeout|ETIMEDOUT|ECONNREFUSED|terminated|ECONNRESET|socket hang up/i.test(message)) {
-      onError(`Connection lost: ${message}. The AI Gateway or network dropped the connection. Try again — the request will be retried automatically.`);
     } else {
       onError(message);
     }
