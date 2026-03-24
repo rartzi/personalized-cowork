@@ -870,11 +870,15 @@ function validateMessagesJSON(messages: any[]): string | null {
 // Instead of emergency trimming (which loses all context), we distill the conversation
 // into a summary that gets saved to the conversation's short-term memory.
 
-/** Approximate chars-per-token ratio for Claude models */
-const CHARS_PER_TOKEN = 4;
+/** Approximate chars-per-token ratio for Claude models (JSON/mixed content averages ~3.5) */
+const CHARS_PER_TOKEN = 3.5;
 
 /** Context window size for the model (Claude Opus 4 = 200K tokens) */
 const MODEL_CONTEXT_WINDOW = 200000;
+
+/** Last known real token count from the API — used to calibrate estimates */
+let lastKnownInputTokens = 0;
+let lastKnownCharsPerToken = CHARS_PER_TOKEN;
 
 /** Hardcoded system prompt — shared between handleChat and computeContextUsage for accurate measurement */
 const HARDCODED_SYSTEM_PROMPT = `You are AZ Avatar, an AI assistant running as a local Electron app.
@@ -1089,15 +1093,19 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
     const toolDefsSize = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
     const totalChars = messagesSize + toolDefsSize;
 
-    const tokens = Math.floor(totalChars / CHARS_PER_TOKEN);
+    // Use calibrated chars-per-token if we have real API data, otherwise default
+    const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
+    const tokens = Math.floor(totalChars / cpt);
     const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
+    console.log(`computeContextUsage: ${recentMessages.length} msgs, payload=${(messagesSize/1024).toFixed(1)}KB, tools=${(toolDefsSize/1024).toFixed(1)}KB, total=${(totalChars/1024).toFixed(1)}KB, ${tokens} tokens (cpt=${cpt.toFixed(2)}), ${percent}%`);
     return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
   } catch (err) {
     // Fallback to baseline estimate if something fails
     console.warn('computeContextUsage failed, using baseline estimate:', err);
     const baseline = measureContextBaseline();
     const baselineChars = Object.values(baseline).reduce((a, b) => a + b, 0);
-    const tokens = Math.floor(baselineChars / CHARS_PER_TOKEN);
+    const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
+    const tokens = Math.floor(baselineChars / cpt);
     const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
     return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
   }
@@ -1415,8 +1423,10 @@ async function chatStreamWithTools(
       const toolDefsChars = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
       const totalContextChars = contextChars + toolDefsChars;
       // Emit context usage percentage to renderer
-      const contextTokens = Math.floor(totalContextChars / CHARS_PER_TOKEN);
+      const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
+      const contextTokens = Math.floor(totalContextChars / cpt);
       const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
+      console.log(`handleChat context-usage: ${conversationMessages.length} msgs, msgChars=${(contextChars/1024).toFixed(1)}KB, toolDefs=${(toolDefsChars/1024).toFixed(1)}KB, total=${(totalContextChars/1024).toFixed(1)}KB, ${contextTokens} tokens (cpt=${cpt.toFixed(2)}), ${contextPercent}%`);
       mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
 
       if (totalContextChars > MAX_CONTEXT_CHARS && conversationId) {
@@ -1608,6 +1618,7 @@ async function chatStreamWithTools(
           ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
           max_tokens: 16384,
           stream: true,
+          stream_options: { include_usage: true },
         });
       } catch (apiError) {
         const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
@@ -1816,6 +1827,27 @@ async function chatStreamWithTools(
               accumulated.arguments += toolCall.function.arguments;
               console.log(`  Arguments chunk: ${toolCall.function.arguments.substring(0, 50)}...`);
             }
+          }
+        }
+
+        // Capture real token usage from the API (last chunk when stream_options.include_usage is set)
+        if ((chunk as any).usage) {
+          const usage = (chunk as any).usage;
+          const inputTokens = usage.prompt_tokens || usage.input_tokens || 0;
+          const outputTokens = usage.completion_tokens || usage.output_tokens || 0;
+          const totalTokens = inputTokens + outputTokens;
+          console.log(`API usage: input=${inputTokens}, output=${outputTokens}, total=${totalTokens}`);
+          // Update context indicator with REAL token count from the API
+          if (inputTokens > 0) {
+            lastKnownInputTokens = inputTokens;
+            // Calibrate chars-per-token using real API data
+            const estimatedChars = estimateTotalContextChars(conversationMessages) + (toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0);
+            if (estimatedChars > 0 && inputTokens > 0) {
+              lastKnownCharsPerToken = estimatedChars / inputTokens;
+              console.log(`Calibrated chars/token: ${lastKnownCharsPerToken.toFixed(2)} (${(estimatedChars/1024).toFixed(1)}KB / ${inputTokens} tokens)`);
+            }
+            const realPercent = Math.min(100, Math.round((inputTokens / MODEL_CONTEXT_WINDOW) * 100));
+            mainWindow?.webContents.send('context-usage', { percent: realPercent, tokens: inputTokens, maxTokens: MODEL_CONTEXT_WINDOW });
           }
         }
 
@@ -3101,7 +3133,8 @@ function setupIpcHandlers() {
       const targetId = conversationId || index.activeId;
 
       // Build each component exactly as handleChat does, then measure real sizes
-      const toTokens = (chars: number) => Math.floor(chars / CHARS_PER_TOKEN);
+      const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
+      const toTokens = (chars: number) => Math.floor(chars / cpt);
 
       // 1. Settings
       const settings = loadSettings();
@@ -3179,7 +3212,7 @@ function setupIpcHandlers() {
 
       const overheadChars = 500; // XML tags, voice mode wrapper, etc.
       const totalChars = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsInPromptChars + toolDefsChars + skillsChars + messagesChars + overheadChars;
-      const totalTokens = Math.floor(totalChars / CHARS_PER_TOKEN);
+      const totalTokens = Math.floor(totalChars / cpt);
 
       return {
         success: true,
