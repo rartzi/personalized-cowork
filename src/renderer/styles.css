@@ -817,6 +817,26 @@ body {
   box-shadow: 0 4px 16px rgba(212, 15, 125, 0.3);
 }
 
+/* Stopping state — dimmed, no interaction */
+.stop-button.stopping {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+.stop-button.stopping::before {
+  animation: none;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.stop-button.stopping:hover {
+  background: rgba(220, 53, 69, 0.15);
+  color: #ff6b7a;
+  transform: none;
+  box-shadow: none;
+}
+
 /* Spinning ring inside the button */
 .stop-spinner {
   position: relative;

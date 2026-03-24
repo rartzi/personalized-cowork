@@ -810,6 +810,7 @@ function App() {
 
   // Tracks which conversations are actively streaming (for UI indicators)
   const [streamingConversationIds, setStreamingConversationIds] = useState<Set<string>>(new Set());
+  const [stoppingConversationIds, setStoppingConversationIds] = useState<Set<string>>(new Set());
 
   // Setup / first-run state
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null); // null = loading
@@ -827,6 +828,7 @@ function App() {
   // isLoading is derived from whether the active conversation is streaming
   // This ensures the send/stop button always reflects the correct state
   const isLoading = streamingConversationIds.has(activeConversationId);
+  const isStopping = stoppingConversationIds.has(activeConversationId);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
@@ -1329,6 +1331,11 @@ function App() {
           next.delete(chunkConvId);
           return next;
         });
+        setStoppingConversationIds(prev => {
+          const next = new Set(prev);
+          next.delete(chunkConvId);
+          return next;
+        });
         if (isActiveConv) {
           setError(chunk.error || 'An error occurred');
           // isLoading derived from streamingConversationIds
@@ -1341,6 +1348,11 @@ function App() {
         streamingConversationsRef.current.delete(chunkConvId);
         streamingContentMapRef.current.delete(chunkConvId);
         setStreamingConversationIds(prev => {
+          const next = new Set(prev);
+          next.delete(chunkConvId);
+          return next;
+        });
+        setStoppingConversationIds(prev => {
           const next = new Set(prev);
           next.delete(chunkConvId);
           return next;
@@ -3110,9 +3122,14 @@ function App() {
               rows={1}
             />
             {isLoading ? (
-              <button className="stop-button" onClick={() => window.api.abortStream(activeConversationId || undefined)}>
+              <button className={`stop-button${isStopping ? ' stopping' : ''}`} onClick={() => {
+                  if (!isStopping) {
+                    setStoppingConversationIds(prev => new Set(prev).add(activeConversationId));
+                    window.api.abortStream(activeConversationId || undefined);
+                  }
+                }} disabled={isStopping}>
                 <span className="stop-spinner"></span>
-                <span className="stop-label">Stop</span>
+                <span className="stop-label">{isStopping ? 'Stopping…' : 'Stop'}</span>
               </button>
             ) : (
               <button onClick={handleSubmit} disabled={!input.trim() && pendingImages.length === 0 && pendingFiles.length === 0}>
