@@ -27,6 +27,7 @@ let a2aServer: A2AServer | null = null;
 // --- Settings & first-run setup ---
 import { AZ_AVATAR_DIR } from './config';
 const SETTINGS_PATH = path.join(AZ_AVATAR_DIR, 'settings.json');
+const DEBUG_DIR = path.join(AZ_AVATAR_DIR, 'debug');
 
 /**
  * Load the settings template from the bundled resource (settings-template.json).
@@ -139,6 +140,12 @@ function initializeSettings(): boolean {
   if (!fs.existsSync(AZ_AVATAR_DIR)) {
     fs.mkdirSync(AZ_AVATAR_DIR, { recursive: true });
     console.log('Created', AZ_AVATAR_DIR);
+  }
+
+  // Ensure debug dump directory exists
+  if (!fs.existsSync(DEBUG_DIR)) {
+    fs.mkdirSync(DEBUG_DIR, { recursive: true });
+    console.log('Created', DEBUG_DIR);
   }
 
   // Create default files if they don't exist
@@ -1609,7 +1616,7 @@ async function chatStreamWithTools(
 
         // Dump the payload to a file for debugging
         // Use multiple fallback strategies since JSON.stringify itself may fail
-        const dumpPath = path.join(AZ_AVATAR_DIR, `debug-payload-${Date.now()}.json`);
+        const dumpPath = path.join(DEBUG_DIR, `debug-payload-${Date.now()}.json`);
         try {
           const fullPayload = {
             model: AZ_AVATAR_AI_MODEL,
@@ -1689,7 +1696,7 @@ async function chatStreamWithTools(
             const retryErrMsg = retryError instanceof Error ? retryError.message : String(retryError);
             console.error(`Retry also failed: ${retryErrMsg}`);
             // Dump the retry payload for debugging
-            const retryDumpPath = path.join(AZ_AVATAR_DIR, `debug-payload-retry-${Date.now()}.json`);
+            const retryDumpPath = path.join(DEBUG_DIR, `debug-payload-retry-${Date.now()}.json`);
             try {
               fs.writeFileSync(retryDumpPath, JSON.stringify({ model: AZ_AVATAR_AI_MODEL, messages: trimmedMessages }, null, 2));
               console.log(`DEBUG: Retry payload dumped to ${retryDumpPath}`);
@@ -2284,7 +2291,7 @@ async function chatStreamWithTools(
 
     // Dump conversation state for debugging
     try {
-      const outerDumpPath = path.join(AZ_AVATAR_DIR, `debug-outer-catch-${Date.now()}.json`);
+      const outerDumpPath = path.join(DEBUG_DIR, `debug-outer-catch-${Date.now()}.json`);
       const dumpData = {
         error: message,
         stack: errorStr,
