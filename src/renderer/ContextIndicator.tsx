@@ -26,6 +26,7 @@ interface BreakdownData {
 /**
  * A small circular progress indicator showing context window usage.
  * Click to see a detailed breakdown of what's consuming context.
+ * The breakdown auto-refreshes when context-usage events arrive while the popup is open.
  * Colour transitions: green (<50%) → yellow (50-75%) → orange (75-90%) → red (>90%).
  */
 export const ContextIndicator: React.FC<ContextIndicatorProps> = ({ percent, tokens, maxTokens, conversationId }) => {
@@ -52,13 +53,8 @@ export const ContextIndicator: React.FC<ContextIndicatorProps> = ({ percent, tok
   const tokensK = Math.round(tokens / 1000);
   const maxK = Math.round(maxTokens / 1000);
 
-  const handleClick = useCallback(async () => {
-    if (showPopup) {
-      setShowPopup(false);
-      return;
-    }
-    setShowPopup(true);
-    setLoading(true);
+  /** Fetch breakdown data from the backend */
+  const fetchBreakdown = useCallback(async () => {
     try {
       const result = await window.api.getContextBreakdown(conversationId);
       if (result.success) {
@@ -67,10 +63,29 @@ export const ContextIndicator: React.FC<ContextIndicatorProps> = ({ percent, tok
       }
     } catch (err) {
       console.error('Failed to get context breakdown:', err);
-    } finally {
-      setLoading(false);
     }
-  }, [showPopup, conversationId]);
+  }, [conversationId]);
+
+  /** Click handler: toggle popup and fetch initial data */
+  const handleClick = useCallback(async () => {
+    if (showPopup) {
+      setShowPopup(false);
+      return;
+    }
+    setShowPopup(true);
+    setLoading(true);
+    await fetchBreakdown();
+    setLoading(false);
+  }, [showPopup, fetchBreakdown]);
+
+  /**
+   * Auto-refresh breakdown when context-usage events arrive while popup is open.
+   * The parent's props (percent/tokens) update on these events, so we watch them.
+   */
+  useEffect(() => {
+    if (!showPopup || loading) return;
+    fetchBreakdown();
+  }, [showPopup, loading, percent, tokens, fetchBreakdown]);
 
   // Close popup on outside click
   useEffect(() => {
