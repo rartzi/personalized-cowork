@@ -1417,20 +1417,13 @@ async function chatStreamWithTools(
         return;
       }
 
-      // === Context distillation: if context is too large, distill instead of trimming ===
-      const contextChars = estimateTotalContextChars(conversationMessages);
-      // Also count tool definitions JSON (sent as separate `tools` parameter, not in messages)
+      // === Context distillation check (pre-trim estimate for distillation trigger only) ===
       const toolDefsChars = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
-      const totalContextChars = contextChars + toolDefsChars;
-      // Emit context usage percentage to renderer
-      const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
-      const contextTokens = Math.floor(totalContextChars / cpt);
-      const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
-      console.log(`handleChat context-usage: ${conversationMessages.length} msgs, msgChars=${(contextChars/1024).toFixed(1)}KB, toolDefs=${(toolDefsChars/1024).toFixed(1)}KB, total=${(totalContextChars/1024).toFixed(1)}KB, ${contextTokens} tokens (cpt=${cpt.toFixed(2)}), ${contextPercent}%`);
-      mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
+      // Use JSON.stringify for accurate measurement (content-only estimate misses tool_calls, JSON overhead)
+      const prePayloadChars = estimatePayloadSize(conversationMessages) + toolDefsChars;
 
-      if (totalContextChars > MAX_CONTEXT_CHARS && conversationId) {
-        console.log(`Context size (~${(totalContextChars / 1024).toFixed(0)}KB chars, ~${Math.floor(totalContextChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
+      if (prePayloadChars > MAX_CONTEXT_CHARS && conversationId) {
+        console.log(`Context size (~${(prePayloadChars / 1024).toFixed(0)}KB chars, ~${Math.floor(prePayloadChars / CHARS_PER_TOKEN / 1000)}K tokens) exceeds ${Math.floor(DISTILLATION_THRESHOLD * 100)}% of model window. Distilling...`);
         onText('\n\n*[Context distillation in progress — summarizing conversation to stay within limits...]*\n\n');
 
         const summary = await distillConversation(conversationMessages, conversationId);
@@ -1555,9 +1548,14 @@ async function chatStreamWithTools(
         }
       }
 
-      // Log payload size for debugging
+      // Log payload size and emit context usage (AFTER trimming — matches what the API actually receives)
       const payloadSize = estimatePayloadSize(trimmedMessages);
-      console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+      const totalPayloadWithTools = payloadSize + toolDefsChars;
+      const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
+      const contextTokens = Math.floor(totalPayloadWithTools / cpt);
+      const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
+      console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB + tools ${(toolDefsChars / 1024).toFixed(0)}KB = ${(totalPayloadWithTools / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages, ~${contextTokens} tokens (${contextPercent}%)`);
+      mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
 
       // Proactive size guard: if payload is still too large, reduce progressively
       // Instead of emergency-trimming to 10 messages (which loses almost everything),
