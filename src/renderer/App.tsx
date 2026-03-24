@@ -918,6 +918,38 @@ function App() {
     }, 500);
   }, []);
 
+  const editorTabsRef = useRef<EditorTab[]>([]);
+  const activeTabIdRef = useRef('');
+  const pendingActiveTabIdRef = useRef<string | null>(null);
+  const voiceAutoSendPendingRef = useRef(false);
+
+  // Refs for task/project IDs (needed inside callbacks for editor tab keying)
+  const activeTaskIdRef = useRef<string | null>(null);
+  const activeProjectIdRef = useRef<string | null>(null);
+
+  // Keep refs in sync with state
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
+  useEffect(() => {
+    conversationListRef.current = conversationList;
+  }, [conversationList]);
+  useEffect(() => {
+    activeTaskIdRef.current = activeTaskId;
+  }, [activeTaskId]);
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
+
+  /** Returns the key used to store/restore editor tabs: taskId > projectId > conversationId.
+   *  Pass overrides when the target entity IDs are known but not yet set in state/refs. */
+  const getEditorContextKey = useCallback((overrides?: { taskId?: string | null; projectId?: string | null; conversationId?: string }) => {
+    if (overrides) {
+      return overrides.taskId || overrides.projectId || overrides.conversationId || '';
+    }
+    return activeTaskIdRef.current || activeProjectIdRef.current || activeConversationIdRef.current || '';
+  }, []);
+
   // Helper: persist editor tabs to task folder on disk (debounced, separate timer)
   const diskPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const persistTaskTabsToDisk = useCallback(() => {
@@ -959,40 +991,6 @@ function App() {
   }, [getEditorContextKey]);
 
 
-
-
-
-  const editorTabsRef = useRef<EditorTab[]>([]);
-  const activeTabIdRef = useRef('');
-  const pendingActiveTabIdRef = useRef<string | null>(null);
-  const voiceAutoSendPendingRef = useRef(false);
-
-  // Refs for task/project IDs (needed inside callbacks for editor tab keying)
-  const activeTaskIdRef = useRef<string | null>(null);
-  const activeProjectIdRef = useRef<string | null>(null);
-
-  // Keep refs in sync with state
-  useEffect(() => {
-    activeConversationIdRef.current = activeConversationId;
-  }, [activeConversationId]);
-  useEffect(() => {
-    conversationListRef.current = conversationList;
-  }, [conversationList]);
-  useEffect(() => {
-    activeTaskIdRef.current = activeTaskId;
-  }, [activeTaskId]);
-  useEffect(() => {
-    activeProjectIdRef.current = activeProjectId;
-  }, [activeProjectId]);
-
-  /** Returns the key used to store/restore editor tabs: taskId > projectId > conversationId.
-   *  Pass overrides when the target entity IDs are known but not yet set in state/refs. */
-  const getEditorContextKey = useCallback((overrides?: { taskId?: string | null; projectId?: string | null; conversationId?: string }) => {
-    if (overrides) {
-      return overrides.taskId || overrides.projectId || overrides.conversationId || '';
-    }
-    return activeTaskIdRef.current || activeProjectIdRef.current || activeConversationIdRef.current || '';
-  }, []);
 
   // Load config and discover tools on mount
   useEffect(() => {
