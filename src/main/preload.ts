@@ -226,6 +226,11 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('reload-settings');
   },
 
+  // Automated setup — single sign-in for profile + gateway token
+  setupAzureProfile: (): Promise<{ success: boolean; needsSetup?: boolean; profile?: { name: string; id: string; role: string; organisation: string }; error?: string }> => {
+    return ipcRenderer.invoke('setup-azure-profile');
+  },
+
   getSettingsInfo: (): Promise<{ avatarName: string; userName: string; aiModel: string }> => {
     return ipcRenderer.invoke('get-settings-info');
   },
