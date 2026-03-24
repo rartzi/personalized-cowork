@@ -87,10 +87,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
 
-      - name: Install dependencies (skip optional native modules)
-        run: npm ci --omit=optional
+      - name: Install dependencies
+        run: npm ci
+        env:
+          # Skip canvas native compilation during npm ci
+          npm_config_canvas_binary_host_mirror: "https://invalid.example.com"
 
-      - name: Remove canvas if present (optional dep of pdfjs-dist, needs GTK on Windows)
+      - name: Remove canvas native module (optional dep of pdfjs-dist, needs GTK on Windows)
         run: |
           if (Test-Path "node_modules\canvas") {
             Remove-Item -Recurse -Force "node_modules\canvas"
