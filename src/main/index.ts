@@ -1071,7 +1071,7 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
     try {
       const localMcpServer = getToolDiscovery().getLocalMcpServer();
       const compactCatalog = localMcpServer.getSkillsManager().getCompactCatalog();
-      if (compactCatalog) skillsBlock = `\n\n${compactCatalog}\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\n</skill_usage_instructions>`;
+      if (compactCatalog) skillsBlock = `\n\n${compactCatalog}\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\nSkills have three sources: "personal" (user-created, editable), "built-in" (shipped with app, read-only), and "enterprise" (from org, read-only).\nEnterprise skills take precedence over built-in/personal skills with the same name.\n</skill_usage_instructions>`;
     } catch { /* tools not ready yet */ }
 
     // Tools: compact instruction in system message + full tool defs as API parameter
@@ -3199,69 +3199,64 @@ function setupIpcHandlers() {
       const index = loadConversationsIndex();
       const targetId = conversationId || index.activeId;
 
-      // Build each component exactly as handleChat does, then measure real sizes
+      // Use calibrated chars-per-token for consistency with indicator
       const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
       const toTokens = (chars: number) => Math.floor(chars / cpt);
 
-      // 1. Settings
+      // === Build the EXACT same payload as handleChat / computeContextUsage ===
+      // This ensures the breakdown total matches the indicator exactly.
+
+      // 1. System prompt components (measured as raw strings for breakdown)
       const settings = loadSettings();
       const settingsStr = settings ? `\n<user_settings>\n${settings}\n</user_settings>` : '';
-      const settingsChars = settingsStr.length;
 
-      // 2. Hardcoded prompt
-      const hardcodedChars = HARDCODED_SYSTEM_PROMPT.length;
-
-      // 3. User system prompt
       const userPrompt = loadSystemPrompt();
       const userPromptStr = userPrompt ? `\n<user_system_prompt>\n${userPrompt}\n</user_system_prompt>` : '';
-      const userPromptChars = userPromptStr.length;
 
-      // 4. Long-term memory
       const ltm = loadLongTermMemory();
       const ltmStr = ltm ? `\n<long_term_memory file="~/.az-avatar/long-term-memory/long-term-memory.md">\n${ltm}\n</long_term_memory>` : '';
-      const ltmChars = ltmStr.length;
 
-      // 5. Short-term memory
-      let stmChars = 0;
+      let stmStr = '';
       if (targetId) {
         const stm = loadShortTermMemory(targetId);
         const memPath = getConversationMemoryPath(targetId);
-        const stmStr = stm
+        stmStr = stm
           ? `\n<short_term_memory file="${memPath}">\n${stm}\n</short_term_memory>`
           : `\n<short_term_memory file="${memPath}">\n(empty)\n</short_term_memory>`;
-        stmChars = stmStr.length;
       }
 
-      // 6. Tools (compact instruction in prompt + full schemas as API param)
-      // 6. Tools (compact instruction in prompt + full schemas as API param)
-      let toolsInPromptChars = 0;
-      let toolDefsChars = 0;
-      try {
-        const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
-        if (tools.length > 0) {
-          // Uses shared constant — same as handleChat and computeContextUsage
-          toolsInPromptChars = TOOL_USAGE_INSTRUCTIONS.length;
-          const toolDefinitions = tools.map((t: any) => ({
-            type: 'function',
-            function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
-          }));
-          toolDefsChars = JSON.stringify(toolDefinitions).length;
-        }
-      } catch { /* tools not ready yet */ }
-
-
-      // 7. Skills catalog
-      let skillsChars = 0;
+      // Skills catalog
+      let skillsStr = '';
       try {
         const localMcpServer = getToolDiscovery().getLocalMcpServer();
         const compactCatalog = localMcpServer.getSkillsManager().getCompactCatalog();
         if (compactCatalog) {
-          skillsChars = compactCatalog.length + `\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\n</skill_usage_instructions>`.length;
+          skillsStr = `\n\n${compactCatalog}\n\n<skill_usage_instructions>\nTo use a skill when the user's request matches one, call skill_activate with the skill name to load full instructions.\nSkills have three sources: "personal" (user-created, editable), "built-in" (shipped with app, read-only), and "enterprise" (from org, read-only).\nEnterprise skills take precedence over built-in/personal skills with the same name.\n</skill_usage_instructions>`;
         }
       } catch { /* skills not ready yet */ }
 
-      // 8. Messages (recent window — same logic as LLM call)
-      let messagesChars = 0;
+      // Tool definitions (API parameter, not in system prompt)
+      let toolsInPromptStr = '';
+      let toolDefinitions: any[] = [];
+      try {
+        const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
+        if (tools.length > 0) {
+          toolsInPromptStr = TOOL_USAGE_INSTRUCTIONS;
+          toolDefinitions = tools.map((t: any) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
+          }));
+        }
+      } catch { /* tools not ready yet */ }
+
+      // 2. Build the complete system message (identical to handleChat)
+      const systemMessage = {
+        role: 'system',
+        content: [settingsStr, HARDCODED_SYSTEM_PROMPT, userPromptStr, ltmStr, stmStr, toolsInPromptStr, skillsStr].filter(Boolean).join('\n'),
+      };
+
+      // 3. Build conversation messages (identical to computeContextUsage)
+      let recentMessages: any[] = [];
       let messageCount = 0;
       if (targetId) {
         const convPath = path.join(AZ_AVATAR_DIR, 'conversations', `${targetId}.json`);
@@ -3270,16 +3265,37 @@ function setupIpcHandlers() {
             const data = JSON.parse(fs.readFileSync(convPath, 'utf-8'));
             const msgs = data.messages || [];
             const allUserMessages = msgs.map(toOpenAIMessage);
-            const recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
-            messagesChars = JSON.stringify(recentMessages).length; // Real JSON size, not estimate
+            recentMessages = selectRecentMessages(allUserMessages, CONTEXT_WINDOW_MESSAGES);
             messageCount = recentMessages.length;
           } catch { /* ignore parse errors */ }
         }
       }
 
-      const overheadChars = 500; // XML tags, voice mode wrapper, etc.
-      const totalChars = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsInPromptChars + toolDefsChars + skillsChars + messagesChars + overheadChars;
+      // 4. Measure the COMPLETE payload with JSON.stringify — matches what the API receives
+      const fullPayload = [systemMessage, ...recentMessages];
+      const payloadJsonSize = JSON.stringify(fullPayload).length;
+      const toolDefsJsonSize = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
+      const totalChars = payloadJsonSize + toolDefsJsonSize;
       const totalTokens = Math.floor(totalChars / cpt);
+
+      // 5. Component sizes for the breakdown display
+      // These are raw content sizes — they won't sum to totalChars exactly because
+      // JSON serialization adds overhead (brackets, quotes, escaping).
+      // We attribute the JSON overhead to a separate "overhead" row.
+      const settingsChars = settingsStr.length;
+      const hardcodedChars = HARDCODED_SYSTEM_PROMPT.length;
+      const userPromptChars = userPromptStr.length;
+      const ltmChars = ltmStr.length;
+      const stmChars = stmStr.length;
+      const toolsInPromptChars = toolsInPromptStr.length;
+      const skillsChars = skillsStr.length;
+      const messagesChars = recentMessages.length > 0 ? JSON.stringify(recentMessages).length : 0;
+
+      // JSON/structural overhead = total - sum of components
+      // This covers: {"role":"system","content":"..."} wrapper, array brackets, commas,
+      // JSON escaping of newlines/quotes, message role/content fields, etc.
+      const componentSum = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsInPromptChars + toolDefsJsonSize + skillsChars + messagesChars;
+      const overheadChars = Math.max(0, totalChars - componentSum);
 
       return {
         success: true,
@@ -3289,11 +3305,11 @@ function setupIpcHandlers() {
           userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
           longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
           shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
-          toolsInPrompt: { chars: toolsInPromptChars, tokens: toTokens(toolsInPromptChars), label: 'Tool List (in system prompt)' },
-          toolDefinitions: { chars: toolDefsChars, tokens: toTokens(toolDefsChars), label: 'Tool Schemas (JSON definitions)' },
+          toolsInPrompt: { chars: toolsInPromptChars, tokens: toTokens(toolsInPromptChars), label: 'Tool Instructions (in system prompt)' },
+          toolDefinitions: { chars: toolDefsJsonSize, tokens: toTokens(toolDefsJsonSize), label: 'Tool Schemas (JSON definitions)' },
           skillsCatalog: { chars: skillsChars, tokens: toTokens(skillsChars), label: 'Skills Catalog' },
           messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${messageCount} msgs)` },
-          misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'Overhead (XML tags, formatting)' },
+          misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'JSON/structural overhead' },
         },
         total: { chars: totalChars, tokens: totalTokens, maxTokens: MODEL_CONTEXT_WINDOW },
       };
