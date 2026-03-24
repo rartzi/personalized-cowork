@@ -1958,8 +1958,9 @@ function App() {
   const handleSelectTask = useCallback(async (task: TaskMeta) => {
     // Switch to the task's conversation and track the active task
     try {
-      // Save current editor tabs before switching away
+      // Save current editor tabs before switching away, then clear them
       flushEditorTabsBeforeSwitch();
+      setEditorTabs([]);
 
       const result = await window.api.switchConversation(task.conversationId);
       if (result.success && result.data) {
