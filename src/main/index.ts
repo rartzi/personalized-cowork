@@ -896,6 +896,11 @@ Core rules:
 - When multiple independent tool calls are needed, execute them in parallel.
 - If a user provides a specific value for a parameter, use it exactly as given.`;
 
+/** Compact tool usage instructions — shared across handleChat, computeContextUsage, and context breakdown */
+const TOOL_USAGE_INSTRUCTIONS = `\nYou have access to tools (defined in the tools parameter). Use them proactively when they would help accomplish a task.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
+
+
+
 /** Trigger distillation when context reaches this percentage of the window (Layer 3 — rarely triggered) */
 const DISTILLATION_THRESHOLD = 0.90;
 
@@ -969,10 +974,9 @@ function measureContextBaseline(): ContextBreakdown {
     const td = getToolDiscovery();
     const tools = td.getLastDiscoveredTools?.() || [];
     if (tools.length > 0) {
-      // What goes into the system message content
-      const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
-      const toolsBlock = `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
-      toolsInPromptChars = toolsBlock.length;
+      // Uses shared constant — same as handleChat
+      toolsInPromptChars = TOOL_USAGE_INSTRUCTIONS.length;
+
 
       // What goes as the separate `tools` parameter — full JSON schemas
       const toolDefinitions = tools.map((t: any) => ({
@@ -1054,7 +1058,8 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
     try {
       const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
       if (tools.length > 0) {
-        toolsInPromptBlock = `\nYou have access to tools (defined in the tools parameter). Use them proactively when they would help accomplish a task.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
+        toolsInPromptBlock = TOOL_USAGE_INSTRUCTIONS;
+
         toolDefinitions = tools.map((t: any) => ({
           type: 'function',
           function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
@@ -1334,7 +1339,8 @@ async function chatStreamWithTools(
         // 5. Short-term memory
         shortTermMemoryBlock,
         // 6a. Tools — compact instruction only (tool names+descriptions come from `tools` API param)
-        tools.length > 0 ? '\nYou have access to tools (defined in the tools parameter). Use them proactively when they would help accomplish a task.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user\'s request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).' : '',
+        tools.length > 0 ? TOOL_USAGE_INSTRUCTIONS : '',
+
 
 
         // 6b. Voice mode
@@ -3065,15 +3071,14 @@ function setupIpcHandlers() {
       }
 
       // 6. Tools (compact instruction in prompt + full schemas as API param)
+      // 6. Tools (compact instruction in prompt + full schemas as API param)
       let toolsInPromptChars = 0;
       let toolDefsChars = 0;
       try {
         const tools = getToolDiscovery().getLastDiscoveredTools?.() || [];
         if (tools.length > 0) {
-          const toolsList = tools.map((t: any) => `- ${t.name}: ${t.description}`).join('\n');
-          // Match the actual handleChat prompt
-          const toolsInPrompt = `\nYou have access to the following tools:\n\n${toolsList}\n\nYou can use these tools to help users accomplish their tasks. When a user asks what tools you have or what you can do, refer to this list. Use tools proactively when they would help accomplish the user's request.\n\nWhen making function calls using tools that accept array or object parameters ensure those are structured using JSON. For example:\n{"parameter": [{"color": "orange", "options": {"option_key_1": true, "option_key_2": "value"}}, {"color": "purple", "options": {"option_key_1": true, "option_key_2": "value"}}]}\n\nAnswer the user's request using the relevant tool(s), if they are available. Check that all the required parameters for each tool call are provided or can reasonably be inferred from context. IF there are no relevant tools or there are missing values for required parameters, ask the user to supply these values; otherwise proceed with the tool calls. If the user provides a specific value for a parameter (for example provided in quotes), make sure to use that value EXACTLY. DO NOT make up values for or ask about optional parameters.\n\nIf you intend to call multiple tools and there are no dependencies between the calls, make all of the independent calls in the same response, otherwise you MUST wait for previous calls to finish first to determine the dependent values (do NOT use placeholders or guess missing parameters).`;
-          toolsInPromptChars = toolsInPrompt.length;
+          // Uses shared constant — same as handleChat and computeContextUsage
+          toolsInPromptChars = TOOL_USAGE_INSTRUCTIONS.length;
           const toolDefinitions = tools.map((t: any) => ({
             type: 'function',
             function: { name: t.name, description: t.description, parameters: stripParamDescriptions(t.input_schema) },
@@ -3081,6 +3086,7 @@ function setupIpcHandlers() {
           toolDefsChars = JSON.stringify(toolDefinitions).length;
         }
       } catch { /* tools not ready yet */ }
+
 
       // 7. Skills catalog
       let skillsChars = 0;
