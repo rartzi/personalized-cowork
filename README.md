@@ -129,6 +129,10 @@ graph TD
 - **Archive section** — completed tasks and projects move to a collapsible archive in the navigator
 - **Fold/unfold persistence** — navigator section states survive app restarts
 - **Standalone tasks** — tasks without a project live in the flat `tasks/` directory
+- **Task folders** — each task gets its own folder for persistent editor tabs and artifact storage
+- **Task context injection** — active task context is injected into the system prompt automatically
+- **Auto-trigger task-resolution skill** — structured methodology activates when working on tasks
+- **Auto-refresh editor** — editor tabs refresh when task/project files are updated on disk
 - All data stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
 
 
@@ -137,10 +141,16 @@ graph TD
 - **Background streaming** — AI keeps generating when you switch conversations
 - **Context window indicator** — clickable circle in the header showing context usage with detailed breakdown
 - **Context reset** — one-click button to reset context when approaching limits
-- **Tiered context trimming** — smart trimming of tool results to maximize useful context
+- **Tiered context trimming** — aggressive tool-result trimming (Layer 2) with softer message trimming (Layer 3)
+- **Progressive tool disclosure** — compact skill catalog in system prompt, parameter descriptions stripped to save tokens
+- **Real payload measurement** — context indicator uses actual JSON payload size, not estimates
+- **Chars-per-token calibration** — uses trimmed messages for accurate token counting
 - **Auto-generated titles** — conversation titles derived from first exchange
 
 ### 🛡️ Reliability & Safety
+- **Stream auto-retry** — automatic retry on stream disconnection (TypeError: terminated)
+- **Progressive max_tokens reduction** — reduces output limit on retries to avoid repeated failures
+- **Fallback strategies** — graceful recovery when all stream retries are exhausted
 - **Send/stop button sync** — button accurately reflects streaming state per conversation
 - **File lock manager** — prevents concurrent file writes to the same path
 - **Resilient shell execution** — fallback strategies prevent ENOENT retry loops
@@ -158,13 +168,26 @@ graph TD
 
 ### 🛠️ Skills System
 - Reusable instruction sets that guide AI behavior for specific tasks
-- **Built-in skills**: docx, xlsx, pdf, pptx, git-graph, mcp-builder, skill-creator, tutorial
+- **Built-in skills**: docx, xlsx, pdf, pptx, git-graph, mcp-builder, skill-creator, task-resolution, tutorial
 - **Personal skills**: create your own — just ask *"Create a skill for [whatever you need]"*
 - Skills are Markdown files with YAML frontmatter — easy to read, write, and share
 - Auto-triggered based on skill descriptions matching user intent
 
 ### 🌐 Web Access
 - Fetch and read web pages via MCP fetch tool
+
+### 🔍 RAG — Semantic Code & Document Search
+- **BM25-based indexing** — index any directory or codebase for fast keyword/semantic search
+- **Code-aware chunking** — splits by function/class for code, by heading for Markdown
+- **PDF RAG** — index and search PDFs page-by-page using pdfjs-dist
+- **Word document RAG** — index and search .docx files by section/heading
+- **Incremental updates** — only re-indexes changed files; use `force` to rebuild
+- **3 tools**: `rag_index`, `rag_search`, `rag_status`
+
+### 🔐 Authentication
+- **Automated SSO** — Azure AD ID token for AI Gateway authentication
+- **MSAL device code flow** — for Microsoft Graph (Outlook, SharePoint)
+- **First-run disclaimer** — consent dialog on initial launch
 │   │   ├── workspace-manager.ts  # Project & task CRUD, file migration
 
 
@@ -192,6 +215,8 @@ az-avatar/
 │   │       ├── workspace-tools.ts    # Project & task tool handlers
 │   │       ├── workspace-manager.ts # Project & task CRUD, file operations
 │   │       ├── sharepoint-tools.ts  # SharePoint integration via Graph API
+│   │       ├── rag-tools.ts         # RAG indexing & search (BM25, PDF, Word)
+│   │       ├── sso-auth.ts          # Automated SSO with Azure AD ID token
 │   │       └── a2a-types.ts         # A2A type definitions
 │   ├── renderer/                # React frontend
 │   │   ├── App.tsx              # Main chat UI + artifact editor

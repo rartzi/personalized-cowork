@@ -1,6 +1,6 @@
 ---
 name: az-avatar-tutorial
-version: 1.6.0
+version: 1.7.0
 description: Interactive onboarding tutorial that walks new users through
   AZ-Avatar's capabilities. Triggered by the "Start here" button on the welcome
   screen.
@@ -72,8 +72,10 @@ Present a quick overview of what you can do. Use a concise bullet list:
 **🧠 Memory** — Long-term and short-term memory that persists across sessions
 **🎯 Skills** — Reusable instruction sets that guide specific tasks
 **📋 Workspace** — Built-in project & task management with a navigator sidebar — drag-and-drop, inline rename, archiving, and **parallel task execution** (work on multiple tasks simultaneously)
+**🔍 RAG Search** — Index codebases, PDFs, and Word documents for fast semantic search — find relevant code or content without reading entire files
 **🤖 A2A Agents** — Discover and collaborate with other AI agents on the network via Google's A2A protocol
 **🔌 MCPs** — Connect to external services via the Model Context Protocol
+**🔐 SSO Authentication** — Automated Azure AD sign-in — no manual token management needed
 
 ### Step 3: Interactive Demo — Editor (MAKE IT VISUAL)
 Demonstrate the editor by creating a **visually stunning** welcome document:
@@ -104,6 +106,8 @@ Show the workspace navigator (should already be open by default on the left side
 - **Drag and drop**: move tasks between projects by dragging them in the navigator
 - **Auto-promote**: tasks automatically move from To Do → In Progress when you send the first message
 - **Archive**: completed tasks move to a collapsible archive section — they're preserved, not deleted
+- **Task folders**: each task gets its own folder on disk — editor tabs, artifacts, and documents are stored alongside the task and persist across sessions
+- **Task context injection**: when you're working on a task, its context (goals, checklist, resources) is automatically injected into my system prompt — I always know what we're working on
 - **Fold/unfold persistence**: navigator section states survive app restarts
 - **Task parallelization**: multiple tasks can run **simultaneously** — each task has its own conversation, so you can start one task, switch to another while the first is still streaming, and come back later. The spinning indicator in the navigator shows which tasks are actively generating. This lets you work like a manager delegating to parallel workers.
 - All data is stored as Markdown files in `~/.az-avatar/projects/` and `~/.az-avatar/tasks/`
@@ -133,6 +137,9 @@ Explain that the avatar works **directly with files on the user's machine** — 
    - Example: "Add review comments to the proposal doc" → opens in Word with comments anchored to specific text
 4. **SharePoint** — "I can also browse SharePoint sites, search for content, download files to work on them locally, and upload them back. All from right here in chat."
 5. **Git integration** — "If your docs live in a repo, I can track changes, commit, branch, and diff — full version control."
+6. **RAG Search** — "For large codebases or document collections, I can index everything and then search semantically. Instead of reading entire files, I find just the relevant sections — functions, headings, pages — instantly."
+   - Example: "Index this repo and find where authentication is handled"
+   - Example: "Search that 200-page PDF for anything about data classification"
 
 **Key point**: The user never has to upload, download, copy-paste, or manually transfer content. "Just tell me where the file is — I'll handle the rest."
 
