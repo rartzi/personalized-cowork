@@ -892,6 +892,14 @@ function validateMessagesJSON(messages: any[]): string | null {
 let lastKnownInputTokens = 0;
 let lastKnownCharsPerToken = CHARS_PER_TOKEN;
 
+/** Cached context breakdown — populated at each context-usage emit so the breakdown popup
+ *  shows the EXACT same data as the indicator circle, not a stale recalculation from disk. */
+let lastContextBreakdown: {
+  breakdown: Record<string, { chars: number; tokens: number; label: string }>;
+  total: { chars: number; tokens: number; maxTokens: number };
+  messageCount: number;
+} | null = null;
+
 /** Hardcoded system prompt — shared between handleChat and computeContextUsage for accurate measurement */
 const HARDCODED_SYSTEM_PROMPT = `You are AZ Avatar, an AI assistant running as a local Electron app.
 
@@ -1110,6 +1118,39 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
     const tokens = Math.floor(totalChars / cpt);
     const percent = Math.min(100, Math.round((tokens / MODEL_CONTEXT_WINDOW) * 100));
     console.log(`computeContextUsage: ${recentMessages.length} msgs, payload=${(messagesSize/1024).toFixed(1)}KB, tools=${(toolDefsSize/1024).toFixed(1)}KB, total=${(totalChars/1024).toFixed(1)}KB, ${tokens} tokens (cpt=${cpt.toFixed(2)}), ${percent}%`);
+
+    // Cache breakdown so get-context-breakdown matches the indicator exactly
+    {
+      const toTokens = (c: number) => Math.floor(c / cpt);
+      const recentMsgsChars = recentMessages.length > 0 ? JSON.stringify(recentMessages).length : 0;
+      const settingsChars = settingsBlock.length;
+      const hardcodedChars = HARDCODED_SYSTEM_PROMPT.length;
+      const userPromptChars = userPromptBlock.length;
+      const ltmChars = ltmBlock.length;
+      const stmChars = stmBlock.length;
+      const toolsPromptChars = toolsInPromptBlock.length;
+      const skillsCatChars = skillsBlock.length;
+      const componentSum = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsPromptChars + toolDefsSize + skillsCatChars + recentMsgsChars;
+      const overheadChars = Math.max(0, totalChars - componentSum);
+
+      lastContextBreakdown = {
+        messageCount: recentMessages.length,
+        total: { chars: totalChars, tokens, maxTokens: MODEL_CONTEXT_WINDOW },
+        breakdown: {
+          settings: { chars: settingsChars, tokens: toTokens(settingsChars), label: 'Settings (settings.json)' },
+          hardcodedPrompt: { chars: hardcodedChars, tokens: toTokens(hardcodedChars), label: 'Hardcoded System Prompt' },
+          userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
+          longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
+          shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
+          toolsInPrompt: { chars: toolsPromptChars, tokens: toTokens(toolsPromptChars), label: 'Tool Instructions (in system prompt)' },
+          toolDefinitions: { chars: toolDefsSize, tokens: toTokens(toolDefsSize), label: 'Tool Schemas (JSON definitions)' },
+          skillsCatalog: { chars: skillsCatChars, tokens: toTokens(skillsCatChars), label: 'Skills Catalog' },
+          messages: { chars: recentMsgsChars, tokens: toTokens(recentMsgsChars), label: `Conversation Messages (${recentMessages.length} msgs)` },
+          misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'JSON/structural overhead' },
+        },
+      };
+    }
+
     return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
   } catch (err) {
     // Fallback to baseline estimate if something fails
@@ -1571,6 +1612,43 @@ async function chatStreamWithTools(
       console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB + tools ${(toolDefsChars / 1024).toFixed(0)}KB = ${(totalPayloadWithTools / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages, ~${contextTokens} tokens (${contextPercent}%)`);
       mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
 
+      // Cache breakdown so get-context-breakdown returns the EXACT same data as the indicator
+      {
+        const toTokens = (chars: number) => Math.floor(chars / cpt);
+        const nonSysMsgs = trimmedMessages.filter((m: any) => m.role !== 'system');
+        const messagesChars = nonSysMsgs.length > 0 ? JSON.stringify(nonSysMsgs).length : 0;
+        const settingsChars = settingsBlock.length;
+        const hardcodedChars = HARDCODED_SYSTEM_PROMPT.length;
+        const userPromptChars = systemPromptFromFile ? systemPromptFromFile.length + 40 : 0; // +40 for XML tags
+        const ltmChars = longTermMemoryBlock.length;
+        const stmChars = shortTermMemoryBlock.length;
+        const taskChars = taskContextBlock.length;
+        const toolsInPromptChars = (tools.length > 0 ? TOOL_USAGE_INSTRUCTIONS : '').length;
+        const skillsCatalogChars = skillsBlock.length;
+        const voiceChars = voiceBlock.length;
+        const componentSum = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + taskChars + toolsInPromptChars + toolDefsChars + skillsCatalogChars + voiceChars + messagesChars;
+        const overheadChars = Math.max(0, totalPayloadWithTools - componentSum);
+
+        lastContextBreakdown = {
+          messageCount: nonSysMsgs.length,
+          total: { chars: totalPayloadWithTools, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW },
+          breakdown: {
+            settings: { chars: settingsChars, tokens: toTokens(settingsChars), label: 'Settings (settings.json)' },
+            hardcodedPrompt: { chars: hardcodedChars, tokens: toTokens(hardcodedChars), label: 'Hardcoded System Prompt' },
+            userPrompt: { chars: userPromptChars, tokens: toTokens(userPromptChars), label: 'User System Prompt (system-prompt.md)' },
+            longTermMemory: { chars: ltmChars, tokens: toTokens(ltmChars), label: 'Long-term Memory' },
+            shortTermMemory: { chars: stmChars, tokens: toTokens(stmChars), label: 'Short-term Memory (distilled)' },
+            taskContext: { chars: taskChars, tokens: toTokens(taskChars), label: 'Task Context' },
+            toolsInPrompt: { chars: toolsInPromptChars, tokens: toTokens(toolsInPromptChars), label: 'Tool Instructions (in system prompt)' },
+            toolDefinitions: { chars: toolDefsChars, tokens: toTokens(toolDefsChars), label: 'Tool Schemas (JSON definitions)' },
+            skillsCatalog: { chars: skillsCatalogChars, tokens: toTokens(skillsCatalogChars), label: 'Skills Catalog' },
+            voiceMode: { chars: voiceChars, tokens: toTokens(voiceChars), label: 'Voice Mode' },
+            messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${nonSysMsgs.length} msgs)` },
+            misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'JSON/structural overhead' },
+          },
+        };
+      }
+
       // Proactive size guard: if payload is still too large, reduce progressively
       // Instead of emergency-trimming to 10 messages (which loses almost everything),
       // progressively remove oldest messages and re-apply trimContextBloat.
@@ -1865,6 +1943,16 @@ async function chatStreamWithTools(
             }
             const realPercent = Math.min(100, Math.round((inputTokens / MODEL_CONTEXT_WINDOW) * 100));
             mainWindow?.webContents.send('context-usage', { percent: realPercent, tokens: inputTokens, maxTokens: MODEL_CONTEXT_WINDOW });
+
+            // Update cached breakdown with REAL token counts (recalculate component tokens with calibrated cpt)
+            if (lastContextBreakdown) {
+              const realCpt = lastKnownCharsPerToken;
+              const toRealTokens = (chars: number) => Math.floor(chars / realCpt);
+              for (const comp of Object.values(lastContextBreakdown.breakdown)) {
+                comp.tokens = toRealTokens(comp.chars);
+              }
+              lastContextBreakdown.total.tokens = inputTokens;
+            }
           }
         }
 
@@ -3196,6 +3284,18 @@ function setupIpcHandlers() {
   // Get detailed context window breakdown — per-component token counts (real measurements, no estimates)
   ipcMain.handle('get-context-breakdown', async (_event, conversationId?: string) => {
     try {
+      // Return the cached breakdown if available — this is the EXACT data that matches the indicator circle.
+      // The cache is populated at every context-usage emit (handleChat, computeContextUsage).
+      // Only fall back to recalculation if no cache exists (e.g., app just started, no messages sent yet).
+      if (lastContextBreakdown) {
+        return {
+          success: true,
+          breakdown: lastContextBreakdown.breakdown,
+          total: lastContextBreakdown.total,
+        };
+      }
+
+      // Fallback: recalculate from disk (less accurate but better than nothing)
       const index = loadConversationsIndex();
       const targetId = conversationId || index.activeId;
 
@@ -3203,10 +3303,7 @@ function setupIpcHandlers() {
       const cpt = lastKnownCharsPerToken > 0 ? lastKnownCharsPerToken : CHARS_PER_TOKEN;
       const toTokens = (chars: number) => Math.floor(chars / cpt);
 
-      // === Build the EXACT same payload as handleChat / computeContextUsage ===
-      // This ensures the breakdown total matches the indicator exactly.
-
-      // 1. System prompt components (measured as raw strings for breakdown)
+      // Build system prompt components
       const settings = loadSettings();
       const settingsStr = settings ? `\n<user_settings>\n${settings}\n</user_settings>` : '';
 
@@ -3225,7 +3322,6 @@ function setupIpcHandlers() {
           : `\n<short_term_memory file="${memPath}">\n(empty)\n</short_term_memory>`;
       }
 
-      // Skills catalog
       let skillsStr = '';
       try {
         const localMcpServer = getToolDiscovery().getLocalMcpServer();
@@ -3235,7 +3331,6 @@ function setupIpcHandlers() {
         }
       } catch { /* skills not ready yet */ }
 
-      // Tool definitions (API parameter, not in system prompt)
       let toolsInPromptStr = '';
       let toolDefinitions: any[] = [];
       try {
@@ -3249,13 +3344,11 @@ function setupIpcHandlers() {
         }
       } catch { /* tools not ready yet */ }
 
-      // 2. Build the complete system message (identical to handleChat)
       const systemMessage = {
         role: 'system',
         content: [settingsStr, HARDCODED_SYSTEM_PROMPT, userPromptStr, ltmStr, stmStr, toolsInPromptStr, skillsStr].filter(Boolean).join('\n'),
       };
 
-      // 3. Build conversation messages (identical to computeContextUsage)
       let recentMessages: any[] = [];
       let messageCount = 0;
       if (targetId) {
@@ -3271,7 +3364,6 @@ function setupIpcHandlers() {
         }
       }
 
-      // 4. Measure the COMPLETE payload with JSON.stringify — matches what the API receives
       const fullPayload = [systemMessage, ...recentMessages];
       const payloadJsonSize = JSON.stringify(fullPayload).length;
       const toolDefsJsonSize = toolDefinitions.length > 0 ? JSON.stringify(toolDefinitions).length : 0;
