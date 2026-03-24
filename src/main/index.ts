@@ -522,14 +522,15 @@ function selectRecentMessages(messages: any[], maxMessages: number): any[] {
 
 /**
  * Trim images and verbose tool/assistant content from older messages to save tokens.
- * Uses tiered limits based on message age (distance from end):
- * - Last 6: keep images, full content
- * - Last 10: full tool results, full assistant content
- * - Last 20: moderate trim on tool results + assistant content
- * - Older: aggressive trim on everything
  * 
- * Also enforces a total context budget. If after per-message trimming the total
- * still exceeds the budget, drops oldest messages until it fits.
+ * AGGRESSIVE Layer 2 design:
+ * - Only the LAST message keeps images (images are ~85K tokens each!)
+ * - Only the last 2 messages keep full tool results / assistant content
+ * - Everything else is trimmed hard — old tool results to 200 chars, old assistant to 400
+ * - Budget enforcement drops oldest messages if still over budget
+ * 
+ * This is the PRIMARY defense against context bloat. Layer 3 (distillation) should
+ * rarely trigger because Layer 2 keeps things lean.
  */
 function trimContextBloat(messages: any[]): any[] {
   const len = messages.length;
@@ -537,15 +538,14 @@ function trimContextBloat(messages: any[]): any[] {
   const MAX_CONTEXT_BUDGET = 120000; // ~30K tokens worth of messages
 
   // Tier thresholds (measured from the END of the array)
-  // Aggressive settings: images are ~85K tokens each, so keep very few
-  const IMAGE_KEEP_LAST = 2;        // only last 2 messages keep images (was 6)
-  const FULL_CONTENT_LAST = 4;      // keep full content in last 4 (was 10)
-  const MODERATE_TRIM_LAST = 8;     // moderate trim for messages 5-8 from end (was 20)
+  const IMAGE_KEEP_LAST = 1;        // ONLY last message keeps images
+  const FULL_CONTENT_LAST = 2;      // keep full content in last 2 messages only
+  const MODERATE_TRIM_LAST = 5;     // moderate trim for messages 3-5 from end
 
-  const TOOL_LIMIT_AGGRESSIVE = 300;   // was 500
-  const TOOL_LIMIT_MODERATE = 1000;    // was 2000
-  const ASSISTANT_LIMIT_AGGRESSIVE = 500;  // was 1000
-  const ASSISTANT_LIMIT_MODERATE = 2000;   // was 4000
+  const TOOL_LIMIT_AGGRESSIVE = 200;   // very short summaries for old tool results
+  const TOOL_LIMIT_MODERATE = 800;
+  const ASSISTANT_LIMIT_AGGRESSIVE = 400;
+  const ASSISTANT_LIMIT_MODERATE = 1500;
 
   let trimmedCount = 0;
   let charsSaved = 0;
@@ -553,17 +553,23 @@ function trimContextBloat(messages: any[]): any[] {
   let result = messages.map((msg, idx) => {
     const distFromEnd = len - 1 - idx;
 
-    // --- Strip images from older messages ---
+    // --- Strip images from all but the very last message ---
     if (distFromEnd >= IMAGE_KEEP_LAST && Array.isArray(msg.content)) {
-      const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
-      if (filtered.length === 0) {
-        msg = { ...msg, content: '[image removed to save context]' };
-      } else if (filtered.length < msg.content.length) {
-        msg = { ...msg, content: filtered };
+      const hasImages = msg.content.some((part: any) => part.type === 'image_url');
+      if (hasImages) {
+        const filtered = msg.content.filter((part: any) => part.type !== 'image_url');
+        const imgCount = msg.content.length - filtered.length;
+        charsSaved += imgCount * 300000; // each image ~300K chars
+        if (filtered.length === 0) {
+          msg = { ...msg, content: '[image removed to save context]' };
+        } else {
+          msg = { ...msg, content: filtered };
+        }
+        trimmedCount++;
       }
     }
 
-    // Skip recent messages entirely
+    // Skip recent messages entirely — they need full content
     if (distFromEnd < FULL_CONTENT_LAST) return msg;
 
     const isModerate = distFromEnd < MODERATE_TRIM_LAST;
@@ -579,7 +585,7 @@ function trimContextBloat(messages: any[]): any[] {
       }
     }
 
-    // --- Trim assistant messages (NEW: also trim verbose assistant responses) ---
+    // --- Trim assistant messages ---
     if (msg.role === 'assistant' && typeof msg.content === 'string') {
       const limit = isModerate ? ASSISTANT_LIMIT_MODERATE : ASSISTANT_LIMIT_AGGRESSIVE;
       if (msg.content.length > limit) {
@@ -597,7 +603,7 @@ function trimContextBloat(messages: any[]): any[] {
   let totalChars = result.reduce((sum, msg) => sum + estimateMessageSize(msg), 0);
   let droppedCount = 0;
 
-  while (totalChars > MAX_CONTEXT_BUDGET && result.length > 6) {
+  while (totalChars > MAX_CONTEXT_BUDGET && result.length > 4) {
     const dropped = result.shift();
     if (dropped) {
       const droppedSize = estimateMessageSize(dropped);
@@ -706,8 +712,9 @@ function ensureToolCallIntegrity(messages: any[]): any[] {
 
 /**
  * Emergency trim: extract system messages and last N non-system messages,
- * fix tool call integrity, ensure first non-system message is 'user' role
- * (required by Anthropic), and sanitize all messages.
+ * fix tool call integrity, apply trimContextBloat to reduce content,
+ * ensure first non-system message is 'user' role (required by Anthropic),
+ * and sanitize all messages.
  */
 function emergencyTrimMessages(allMessages: any[], keepLast: number = 10): any[] {
   const sysMsg = allMessages.filter((m: any) => m.role === 'system');
@@ -715,6 +722,9 @@ function emergencyTrimMessages(allMessages: any[], keepLast: number = 10): any[]
 
   // Fix orphaned tool calls/results
   nonSys = ensureToolCallIntegrity(nonSys);
+
+  // Apply aggressive trimming to the kept messages (don't just keep them full!)
+  nonSys = trimContextBloat(nonSys);
 
   // Drop leading non-user messages (Anthropic requires user-first after system)
   while (nonSys.length > 0 && nonSys[0].role !== 'user') {
@@ -825,7 +835,7 @@ const CHARS_PER_TOKEN = 4;
 /** Context window size for the model (Claude Opus 4 = 200K tokens) */
 const MODEL_CONTEXT_WINDOW = 200000;
 
-/** Trigger distillation when context reaches this percentage of the window */
+/** Trigger distillation when context reaches this percentage of the window (Layer 3 — rarely triggered) */
 const DISTILLATION_THRESHOLD = 0.90;
 
 /** Max chars before we trigger distillation (80% of 200K tokens × 4 chars/token) */
@@ -1351,6 +1361,7 @@ Core rules:
           const nonSystemMessages = conversationMessages.filter(m => m.role !== 'system');
           let keepMessages = nonSystemMessages.slice(-5); // keep last 5 messages
           keepMessages = ensureToolCallIntegrity(keepMessages);
+          keepMessages = trimContextBloat(keepMessages); // trim bloat from kept messages too
           // Ensure first non-system message is 'user' (required by Anthropic)
           while (keepMessages.length > 0 && keepMessages[0].role !== 'user') {
             keepMessages = keepMessages.slice(1);
@@ -1469,13 +1480,45 @@ Core rules:
       const payloadSize = estimatePayloadSize(trimmedMessages);
       console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
 
-      // Proactive size guard: if payload is still too large, reduce further
+      // Proactive size guard: if payload is still too large, reduce progressively
+      // Instead of emergency-trimming to 10 messages (which loses almost everything),
+      // progressively remove oldest messages and re-apply trimContextBloat.
       const MAX_PAYLOAD_SIZE = 200 * 1024; // 200KB
       if (payloadSize > MAX_PAYLOAD_SIZE) {
-        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — reducing context`);
-        trimmedMessages = emergencyTrimMessages(trimmedMessages, 10);
-        const newSize = estimatePayloadSize(trimmedMessages);
-        console.log(`After reduction: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+        console.warn(`Payload too large (${(payloadSize / 1024).toFixed(0)}KB > ${MAX_PAYLOAD_SIZE / 1024}KB) — progressive reduction`);
+        
+        // Step 1: Re-apply trimContextBloat (aggressive Layer 2)
+        const sysMessages = trimmedMessages.filter((m: any) => m.role === 'system');
+        let nonSysMessages = trimmedMessages.filter((m: any) => m.role !== 'system');
+        nonSysMessages = trimContextBloat(nonSysMessages);
+        trimmedMessages = [...sysMessages, ...nonSysMessages];
+        let newSize = estimatePayloadSize(trimmedMessages);
+        console.log(`After re-trim: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+
+        // Step 2: If still too large, progressively drop oldest non-system messages
+        if (newSize > MAX_PAYLOAD_SIZE) {
+          nonSysMessages = trimmedMessages.filter((m: any) => m.role !== 'system');
+          while (newSize > MAX_PAYLOAD_SIZE && nonSysMessages.length > 4) {
+            nonSysMessages.shift(); // drop oldest
+            // Fix orphaned tool results at start
+            while (nonSysMessages.length > 0 && nonSysMessages[0].role === 'tool') {
+              nonSysMessages.shift();
+            }
+            nonSysMessages = ensureToolCallIntegrity(nonSysMessages);
+            trimmedMessages = [...sysMessages, ...nonSysMessages];
+            newSize = estimatePayloadSize(trimmedMessages);
+          }
+          // Ensure starts with user message (Anthropic requirement)
+          while (nonSysMessages.length > 0 && nonSysMessages[0].role !== 'user') {
+            nonSysMessages.shift();
+          }
+          if (nonSysMessages.length === 0) {
+            nonSysMessages = [{ role: 'user', content: 'Please continue.' }];
+          }
+          trimmedMessages = [...sysMessages, ...nonSysMessages];
+          newSize = estimatePayloadSize(trimmedMessages);
+          console.log(`After progressive drop: ~${(newSize / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages`);
+        }
       }
 
       // Make the API call with retry on JSON/request errors
