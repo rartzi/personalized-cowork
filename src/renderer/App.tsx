@@ -1912,6 +1912,22 @@ function App() {
   }, []);
 
 
+  /** Clear the orange attention blink for a conversation (e.g., when user clicks on it) */
+  const handleClearAttention = useCallback((conversationId: string) => {
+    setAttentionConversationIds(prev => {
+      const next = new Set(prev);
+      next.delete(conversationId);
+      return next;
+    });
+    const timer = attentionTimersRef.current.get(conversationId);
+    if (timer) {
+      clearTimeout(timer);
+      attentionTimersRef.current.delete(conversationId);
+    }
+  }, []);
+
+
+
   const handleSwitchConversation = useCallback(async (id: string) => {
     try {
       // Clear attention blink for the conversation being switched to
@@ -2385,21 +2401,6 @@ function App() {
       console.error('Failed to rename project:', err);
     }
   }, [bumpWorkspaceRefresh]);
-
-
-  /** Clear the orange attention blink for a conversation (e.g., when user clicks on it) */
-  const handleClearAttention = useCallback((conversationId: string) => {
-    setAttentionConversationIds(prev => {
-      const next = new Set(prev);
-      next.delete(conversationId);
-      return next;
-    });
-    const timer = attentionTimersRef.current.get(conversationId);
-    if (timer) {
-      clearTimeout(timer);
-      attentionTimersRef.current.delete(conversationId);
-    }
-  }, []);
 
   const handleDeleteTask = useCallback(async (taskId: string) => {
     try {
