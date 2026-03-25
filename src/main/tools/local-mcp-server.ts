@@ -3,6 +3,7 @@ import { SharePointTools } from './sharepoint-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
 import { PluginManager } from './plugin-manager';
+import { McpClientManager } from './mcp-client-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
 import { RAG_TOOL_DEFINITIONS, handleRagIndex, handleRagSearch, handleRagStatus } from './rag-tools';
 import { GIT_TOOL_DEFINITIONS, handleGitTool, isGitTool } from './git-tools';
@@ -105,6 +106,7 @@ export class LocalMcpServer {
   private workspaceTools: WorkspaceTools | null = null;
   private skillsManager: SkillsManager;
   private pluginManager: PluginManager;
+  private mcpClientManager: McpClientManager;
   private _voiceMode: boolean = false;
   private a2aClient: A2AClient;
 
@@ -115,6 +117,7 @@ export class LocalMcpServer {
     this.sharepointTools = new SharePointTools(this.outlookTools.getAuth());
     this.skillsManager = new SkillsManager();
     this.pluginManager = new PluginManager();
+    this.mcpClientManager = new McpClientManager();
     this.a2aClient = new A2AClient();
   }
 
@@ -941,9 +944,74 @@ export class LocalMcpServer {
 
       // RAG pipeline tools (codebase indexing & semantic search)
       ...RAG_TOOL_DEFINITIONS,
+
+      // MCP server management tools (Phase 2)
+      {
+        name: 'plugin_mcp_start',
+        description: 'Start an MCP server from an installed plugin. Spawns the server process, discovers its tools, and makes them available for use. Required env vars can be passed as key-value pairs.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            plugin: {
+              type: 'string',
+              description: 'Plugin name that provides the MCP server',
+            },
+            server: {
+              type: 'string',
+              description: 'MCP server name within the plugin (optional if plugin has only one)',
+            },
+            env: {
+              type: 'object',
+              description: 'Environment variable overrides (key-value pairs) for required/optional env vars',
+            },
+          },
+          required: ['plugin'],
+        },
+      },
+      {
+        name: 'plugin_mcp_stop',
+        description: 'Stop a running MCP server from an installed plugin.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            plugin: {
+              type: 'string',
+              description: 'Plugin name',
+            },
+            server: {
+              type: 'string',
+              description: 'MCP server name to stop',
+            },
+          },
+          required: ['plugin', 'server'],
+        },
+      },
+      {
+        name: 'plugin_mcp_status',
+        description: 'Show status of all running MCP servers from installed plugins, including their discovered tools.',
+        inputSchema: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      },
     ];
 
+    // Merge dynamically discovered tools from running MCP servers
+    const dynamicTools = this.mcpClientManager.getDynamicToolDefinitions();
+    if (dynamicTools.length > 0) {
+      allTools.push(...dynamicTools);
+    }
+
     return allTools;
+  }
+  /**
+   * Shutdown all managed MCP server child processes.
+   * Call this on app quit to prevent orphaned processes.
+   */
+  async shutdown(): Promise<void> {
+    console.log('[LocalMCP] Shutting down MCP client manager...');
+    await this.mcpClientManager.stopAll();
   }
 
   /**
@@ -1032,6 +1100,12 @@ export class LocalMcpServer {
         return this.pluginInstall(args.name as string);
       case 'plugin_uninstall':
         return this.pluginUninstall(args.name as string);
+      case 'plugin_mcp_start':
+        return this.pluginMcpStart(args.plugin as string, args.server as string | undefined, args.env as Record<string, string> | undefined);
+      case 'plugin_mcp_stop':
+        return this.pluginMcpStop(args.plugin as string, args.server as string);
+      case 'plugin_mcp_status':
+        return this.pluginMcpStatus();
 
       // A2A Agent-to-Agent operations
       case 'a2a_discover_agents':
@@ -1084,6 +1158,10 @@ export class LocalMcpServer {
         return handleRagStatus();
 
       default:
+        // Check if it's a dynamic MCP server tool (namespaced as mcp_*)
+        if (this.mcpClientManager.isDynamicTool(toolName)) {
+          return this.mcpClientManager.callDynamicTool(toolName, args);
+        }
         throw new Error(`Unknown tool: ${toolName}`);
     }
   }
@@ -2546,6 +2624,74 @@ export class LocalMcpServer {
     this.pluginManager.uninstall(name);
     return {
       message: `Plugin "${name}" uninstalled successfully.`,
+    };
+  }
+
+  // ─── Plugin MCP server tool implementations ───────────────────────────────
+
+  private async pluginMcpStart(
+    pluginName: string,
+    serverName?: string,
+    envOverrides?: Record<string, string>,
+  ): Promise<any> {
+    // Get MCP servers for this plugin
+    const servers = this.pluginManager.getPluginMcpServers(pluginName);
+    if (servers.length === 0) {
+      throw new Error(
+        `Plugin "${pluginName}" has no MCP servers. ` +
+        `Use plugin_browse or plugin_search to find plugins with MCP servers.`
+      );
+    }
+
+    // If no server name specified, use the first (or only) one
+    let targetServer;
+    if (serverName) {
+      targetServer = servers.find(s => s.name === serverName);
+      if (!targetServer) {
+        throw new Error(
+          `MCP server "${serverName}" not found in plugin "${pluginName}". ` +
+          `Available: ${servers.map(s => s.name).join(', ')}`
+        );
+      }
+    } else if (servers.length === 1) {
+      targetServer = servers[0];
+    } else {
+      throw new Error(
+        `Plugin "${pluginName}" has ${servers.length} MCP servers. ` +
+        `Please specify which one: ${servers.map(s => s.name).join(', ')}`
+      );
+    }
+
+    const status = await this.mcpClientManager.startServer(pluginName, targetServer, envOverrides);
+
+    return {
+      message: `MCP server "${targetServer.name}" started successfully.`,
+      server: status,
+      hint: status.tools.length > 0
+        ? `Discovered ${status.tools.length} tools. They are now available as mcp_* prefixed tools.`
+        : 'No tools discovered. The server may not expose any tools.',
+    };
+  }
+
+  private async pluginMcpStop(pluginName: string, serverName: string): Promise<any> {
+    await this.mcpClientManager.stopServer(pluginName, serverName);
+    return {
+      message: `MCP server "${serverName}" (plugin: ${pluginName}) stopped.`,
+    };
+  }
+
+  private pluginMcpStatus(): any {
+    const statuses = this.mcpClientManager.getStatuses();
+    if (statuses.length === 0) {
+      return {
+        message: 'No MCP servers are running.',
+        servers: [],
+        hint: 'Use plugin_mcp_start to start an MCP server from an installed plugin.',
+      };
+    }
+    return {
+      count: statuses.length,
+      servers: statuses,
     };
   }
 

@@ -123,6 +123,8 @@ export interface InstalledPlugin {
   governanceGroup: string;
   skills: string[];    // Installed skill names
   commands: string[];  // Installed command names
+  mcpServers: McpServerComponent[];  // MCP server configs (Phase 2)
+  hooks: HookComponent[];            // Hook configs (Phase 3)
 }
 
 export interface InstalledPluginsManifest {
@@ -315,7 +317,7 @@ export class PluginManager {
       }
     }
 
-    // Save plugin metadata
+    // Save plugin metadata (including MCP server + hook configs for later spawning)
     const pluginMeta: InstalledPlugin = {
       name: plugin.name,
       displayName: plugin.displayName,
@@ -326,6 +328,8 @@ export class PluginManager {
       governanceGroup: plugin.governanceGroup,
       skills: installedSkills,
       commands: installedCommands,
+      mcpServers: plugin.components.mcpServers,
+      hooks: plugin.components.hooks,
     };
 
     // Write plugin.json metadata to the plugin dir
@@ -387,6 +391,34 @@ export class PluginManager {
 
   isInstalled(pluginName: string): boolean {
     return this.getInstalledManifest().plugins.some(p => p.name === pluginName);
+  }
+
+  // ─── MCP Server Configs (for McpClientManager) ─────────────────────────
+
+  /**
+   * Get all MCP server configs from installed plugins.
+   * Returns tuples of [pluginName, serverConfig] for spawning.
+   */
+  getInstalledMcpServers(): Array<{ pluginName: string; server: McpServerComponent }> {
+    const manifest = this.getInstalledManifest();
+    const servers: Array<{ pluginName: string; server: McpServerComponent }> = [];
+    for (const plugin of manifest.plugins) {
+      if (plugin.mcpServers) {
+        for (const server of plugin.mcpServers) {
+          servers.push({ pluginName: plugin.name, server });
+        }
+      }
+    }
+    return servers;
+  }
+
+  /**
+   * Get MCP server configs for a specific installed plugin.
+   */
+  getPluginMcpServers(pluginName: string): McpServerComponent[] {
+    const manifest = this.getInstalledManifest();
+    const plugin = manifest.plugins.find(p => p.name === pluginName);
+    return plugin?.mcpServers || [];
   }
 
   // ─── Plugin Skills Directory (for SkillsManager integration) ───────────
