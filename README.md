@@ -204,7 +204,7 @@ az-avatar/
 │   │   ├── preload.ts           # Context bridge (main ↔ renderer)
 │   │   ├── whisper-service.ts   # Local speech-to-text
 │   │   └── tools/
-│   │       ├── local-tools.ts       # File, git, editor, doc, screenshot tools
+│   │       ├── local-tools.ts       # File, git, editor, doc tools
 │   │       ├── local-mcp-server.ts  # MCP protocol wrapper for local tools
 │   │       ├── discovery.ts         # Tool discovery (local + remote MCP)
 │   │       ├── outlook-tools.ts     # Microsoft Graph integration

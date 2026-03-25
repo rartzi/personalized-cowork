@@ -57,6 +57,7 @@ import { ContextIndicator } from './ContextIndicator';
 
 // ProjectView no longer rendered inline — project description shown in editor
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
+import { repairMojibake } from '../shared/text-repair';
 import './workspace.css';
 
 
@@ -448,7 +449,10 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </>
       );
     }
-    // Complex HTML content: render via srcdoc
+    // Complex HTML content: render via srcdoc (ensure UTF-8 charset)
+    const srcdocContent = tab.content?.startsWith('<!DOCTYPE') || tab.content?.startsWith('<html')
+      ? tab.content
+      : `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body>${tab.content}</body></html>`;
     return (
       <>
         <div className="editor-header">
@@ -456,7 +460,7 @@ function EditorContent({ tab, onContentChange, onTitleChange, onViewModeChange }
         </div>
         <iframe
           className="editor-file-viewer"
-          srcDoc={tab.content}
+          srcDoc={srcdocContent}
           sandbox="allow-scripts allow-same-origin"
           title={tab.title}
         />
@@ -1231,12 +1235,14 @@ function App() {
   // Refresh task/project editor tab content in-place
   const refreshTaskTabContent = useCallback((task: any) => {
     const statusEmoji: Record<string, string> = { todo: '⬜', 'in-progress': '🔄', done: '✅', blocked: '🚫' };
-    const taskTabTitle = `📋 ${task.title}`;
+    const safeTitle = repairMojibake(task.title);
+    const safeBody = repairMojibake(task.body || '');
+    const taskTabTitle = `📋 ${safeTitle}`;
     const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
     const md = [
-      `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
+      `# ${statusEmoji[task.status] || '⬜'} ${safeTitle}`,
       '', `**Status:** ${task.status}${projectLink}`, '', '---', '',
-      task.body || '_No description yet._',
+      safeBody || '_No description yet._',
     ].join('\n');
     setEditorTabs(prev => {
       // Match by exact title, or by title starting with 📋 (handles title renames)
@@ -1668,10 +1674,14 @@ function App() {
     });
     return () => unsubscribe();
   }, []);
-  // Listen for context usage updates from main process
+  // Listen for context usage updates from main process (only apply to the active conversation)
   useEffect(() => {
-    const unsubscribe = window.api.onContextUsage((data) => {
-      setContextUsage(data);
+    const unsubscribe = window.api.onContextUsage((data: { percent: number; tokens: number; maxTokens: number; conversationId?: string }) => {
+      // Only update indicator if the event belongs to the currently visible conversation
+      // (or if no conversationId is provided, for backwards compatibility)
+      if (!data.conversationId || data.conversationId === activeConversationIdRef.current) {
+        setContextUsage(data);
+      }
     });
     return () => unsubscribe();
   }, []);
@@ -2048,20 +2058,22 @@ function App() {
 
   const showTaskInEditor = useCallback((task: any) => {
     const statusEmoji: Record<string, string> = { todo: '⬜', 'in-progress': '🔄', done: '✅', blocked: '🚫' };
+    const safeTitle = repairMojibake(task.title);
+    const safeBody = repairMojibake(task.body || '');
     const projectLink = task.projectId ? `\n**Project:** [Open project](avatar://project/${task.projectId})` : '';
     const md = [
-      `# ${statusEmoji[task.status] || '⬜'} ${task.title}`,
+      `# ${statusEmoji[task.status] || '⬜'} ${safeTitle}`,
       '',
       `**Status:** ${task.status}${projectLink}`,
       '',
       '---',
       '',
-      task.body || '_No description yet._',
+      safeBody || '_No description yet._',
     ].join('\n');
 
     setEditorVisible(true);
     setEditorTabs(prev => {
-      const taskTabTitle = `📋 ${task.title}`;
+      const taskTabTitle = `📋 ${safeTitle}`;
       const existing = prev.find(t => t.title === taskTabTitle);
       if (existing) {
         setActiveTabId(existing.id);

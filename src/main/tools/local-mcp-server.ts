@@ -2,6 +2,9 @@ import { OutlookTools } from './outlook-tools';
 import { SharePointTools } from './sharepoint-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
+import { PluginManager } from './plugin-manager';
+import { McpClientManager } from './mcp-client-manager';
+import { HooksManager, HookContext } from './hooks-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
 import { RAG_TOOL_DEFINITIONS, handleRagIndex, handleRagSearch, handleRagStatus } from './rag-tools';
 import { GIT_TOOL_DEFINITIONS, handleGitTool, isGitTool } from './git-tools';
@@ -103,6 +106,9 @@ export class LocalMcpServer {
   private sharepointTools: SharePointTools;
   private workspaceTools: WorkspaceTools | null = null;
   private skillsManager: SkillsManager;
+  private pluginManager: PluginManager;
+  private mcpClientManager: McpClientManager;
+  private hooksManager: HooksManager;
   private _voiceMode: boolean = false;
   private a2aClient: A2AClient;
 
@@ -112,7 +118,23 @@ export class LocalMcpServer {
     // SharePoint shares the same auth instance as Outlook (same MSAL token, extended scopes)
     this.sharepointTools = new SharePointTools(this.outlookTools.getAuth());
     this.skillsManager = new SkillsManager();
+    this.pluginManager = new PluginManager();
+    this.mcpClientManager = new McpClientManager();
+    this.hooksManager = new HooksManager();
     this.a2aClient = new A2AClient();
+
+    // Register hooks from already-installed plugins
+    this.loadInstalledPluginHooks();
+  }
+
+  /** Load hooks from all already-installed plugins on startup */
+  private loadInstalledPluginHooks(): void {
+    const installed = this.pluginManager.getInstalledPlugins();
+    for (const plugin of installed) {
+      if (plugin.hooks && plugin.hooks.length > 0) {
+        this.hooksManager.registerPluginHooks(plugin.name, plugin.hooks);
+      }
+    }
   }
 
   /** Set the agent name (used as sender identity in A2A messages) */
@@ -758,6 +780,120 @@ export class LocalMcpServer {
         },
       },
 
+      // Plugin marketplace tools
+      {
+        name: 'plugin_browse',
+        description: 'Browse available plugins from the Pluginfish marketplace. Returns plugin names, descriptions, components (skills, commands, MCP servers), and governance tier. Use to explore what plugins are available.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            category: {
+              type: 'string',
+              description: 'Filter by category (e.g. "productivity", "code-quality")',
+            },
+            group: {
+              type: 'string',
+              description: 'Filter by governance group (e.g. "foundation", "community")',
+            },
+            limit: {
+              type: 'number',
+              description: 'Max plugins to return (default: 20)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'plugin_search',
+        description: 'Search the Pluginfish marketplace for plugins by keyword. Searches name, description, keywords, category, and component names.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description: 'Search query (keyword, plugin name, or topic)',
+            },
+            limit: {
+              type: 'number',
+              description: 'Max results to return (default: 10)',
+            },
+          },
+          required: ['query'],
+        },
+      },
+      {
+        name: 'plugin_install',
+        description: 'Install a plugin from the Pluginfish marketplace. Downloads its skills and commands to ~/.az-avatar/plugins/<name>/ and makes them available via skill_list/skill_activate.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Plugin name to install (exact match from marketplace)',
+            },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'plugin_uninstall',
+        description: 'Uninstall a marketplace plugin. Removes its skills, commands, and local files.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Plugin name to uninstall',
+            },
+          },
+          required: ['name'],
+        },
+      },
+
+      // Plugin hooks tools
+      {
+        name: 'plugin_hooks_list',
+        description: 'List all registered plugin hooks with their trigger events, matchers, and enabled status. Hooks intercept tool calls for validation, logging, or custom actions.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            plugin: {
+              type: 'string',
+              description: 'Filter by plugin name (optional, shows all if omitted)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'plugin_hooks_enable',
+        description: 'Enable a previously disabled plugin hook by its ID.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            hookId: {
+              type: 'string',
+              description: 'Hook ID (format: pluginName::trigger::index). Use plugin_hooks_list to see IDs.',
+            },
+          },
+          required: ['hookId'],
+        },
+      },
+      {
+        name: 'plugin_hooks_disable',
+        description: 'Disable a plugin hook without uninstalling the plugin. Disabled hooks will not run.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            hookId: {
+              type: 'string',
+              description: 'Hook ID (format: pluginName::trigger::index). Use plugin_hooks_list to see IDs.',
+            },
+          },
+          required: ['hookId'],
+        },
+      },
+
       // A2A Agent-to-Agent tools
       {
         name: 'a2a_discover_agents',
@@ -829,36 +965,6 @@ export class LocalMcpServer {
       },
 
       // Outlook tools (delegated)
-      // Screenshot tool
-      {
-        name: 'take_screenshot',
-        description: 'Take a screenshot of all displays. Returns JPEG images. To reduce context bloat, use the crop parameter to capture only a specific region. Workflow: (1) first call without crop to see the full screen, (2) identify the region of interest, (3) call again with crop coordinates to get just that region.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            crop: {
-              type: 'object',
-              description: 'Crop to a specific region (in pixels, relative to the 1200px-wide resized image). Omit to capture full screen.',
-              properties: {
-                x: { type: 'number', description: 'Left offset in pixels' },
-                y: { type: 'number', description: 'Top offset in pixels' },
-                width: { type: 'number', description: 'Width in pixels' },
-                height: { type: 'number', description: 'Height in pixels' },
-              },
-              required: ['x', 'y', 'width', 'height'],
-            },
-            displayIndex: {
-              type: 'number',
-              description: 'Capture only this display (0-based). Omit to capture all displays.',
-            },
-          },
-          required: [],
-        },
-      },
-
-      // speak tool removed — TTS is now handled automatically in the agentic loop
-      // when voice mode is on, instead of relying on the LLM to call it
-
       ...this.outlookTools.getToolDefinitions(),
       // SharePoint tools (delegated, shares auth with Outlook)
       ...this.sharepointTools.getToolDefinitions(),
@@ -868,16 +974,129 @@ export class LocalMcpServer {
 
       // RAG pipeline tools (codebase indexing & semantic search)
       ...RAG_TOOL_DEFINITIONS,
+
+      // MCP server management tools (Phase 2)
+      {
+        name: 'plugin_mcp_start',
+        description: 'Start an MCP server from an installed plugin. Spawns the server process, discovers its tools, and makes them available for use. Required env vars can be passed as key-value pairs.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            plugin: {
+              type: 'string',
+              description: 'Plugin name that provides the MCP server',
+            },
+            server: {
+              type: 'string',
+              description: 'MCP server name within the plugin (optional if plugin has only one)',
+            },
+            env: {
+              type: 'object',
+              description: 'Environment variable overrides (key-value pairs) for required/optional env vars',
+            },
+          },
+          required: ['plugin'],
+        },
+      },
+      {
+        name: 'plugin_mcp_stop',
+        description: 'Stop a running MCP server from an installed plugin.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            plugin: {
+              type: 'string',
+              description: 'Plugin name',
+            },
+            server: {
+              type: 'string',
+              description: 'MCP server name to stop',
+            },
+          },
+          required: ['plugin', 'server'],
+        },
+      },
+      {
+        name: 'plugin_mcp_status',
+        description: 'Show status of all running MCP servers from installed plugins, including their discovered tools.',
+        inputSchema: {
+          type: 'object',
+          properties: {},
+          required: [],
+        },
+      },
     ];
 
+    // Merge dynamically discovered tools from running MCP servers
+    const dynamicTools = this.mcpClientManager.getDynamicToolDefinitions();
+    if (dynamicTools.length > 0) {
+      allTools.push(...dynamicTools);
+    }
+
     return allTools;
+  }
+  /**
+   * Shutdown all managed MCP server child processes and run Stop hooks.
+   * Call this on app quit to prevent orphaned processes.
+   */
+  async shutdown(): Promise<void> {
+    // Run Stop hooks (best effort, don't let failures block shutdown)
+    console.log('[LocalMCP] Running Stop hooks...');
+    await this.hooksManager.runStop().catch(e =>
+      console.warn('[Hooks] Stop hooks error (ignored):', e.message)
+    );
+
+    console.log('[LocalMCP] Shutting down MCP client manager...');
+    await this.mcpClientManager.stopAll();
   }
 
   /**
    * Call a tool (MCP protocol: tools/call)
+   * Wraps the actual dispatch with pre/post hook execution.
    */
   async callTool(toolName: string, args: Record<string, unknown>): Promise<any> {
     console.log(`[LocalMCP] Calling tool: ${toolName}`, args);
+
+    // ── PreToolUse hooks ──────────────────────────────────────────────
+    const hookContext: HookContext = { toolName, toolArgs: args };
+    const preResult = await this.hooksManager.runPreToolUse(hookContext);
+
+    if (preResult.blocked) {
+      console.log(`[LocalMCP] Tool "${toolName}" blocked by hook: ${preResult.blockReason}`);
+      throw new Error(
+        `Tool "${toolName}" was blocked by a plugin hook.\n` +
+        `Reason: ${preResult.blockReason}`
+      );
+    }
+
+    // ── Execute tool ──────────────────────────────────────────────────
+    let result: any;
+    let toolError: string | undefined;
+    try {
+      result = await this.dispatchTool(toolName, args);
+    } catch (err: any) {
+      toolError = err.message;
+      // Run PostToolUse hooks even on error (for logging/observability)
+      const postContext: HookContext = { toolName, toolArgs: args, toolError };
+      await this.hooksManager.runPostToolUse(postContext).catch(e =>
+        console.warn(`[Hooks] PostToolUse error (ignored):`, e.message)
+      );
+      throw err;
+    }
+
+    // ── PostToolUse hooks ─────────────────────────────────────────────
+    const postContext: HookContext = { toolName, toolArgs: args, toolResult: result };
+    await this.hooksManager.runPostToolUse(postContext).catch(e =>
+      console.warn(`[Hooks] PostToolUse error (ignored):`, e.message)
+    );
+
+    return result;
+  }
+
+  /**
+   * Internal tool dispatch — routes to the correct handler.
+   */
+  private async dispatchTool(toolName: string, args: Record<string, unknown>): Promise<any> {
 
     switch (toolName) {
       case 'read_file':
@@ -931,10 +1150,6 @@ export class LocalMcpServer {
         return this.xlsxRead(args.path as string, args.sheet as string | undefined);
       case 'xlsx_add_comments':
         return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
-      // Screenshot
-      case 'take_screenshot':
-        return this.takeScreenshot(args.crop as any, args.displayIndex as number | undefined);
-      // speak tool removed — TTS is now auto-triggered in the agentic loop
 
       // Skills operations
       case 'skill_list':
@@ -949,6 +1164,30 @@ export class LocalMcpServer {
         return this.skillUpdate(args as any);
       case 'skill_delete':
         return this.skillDelete(args.name as string);
+
+      // Plugin marketplace operations
+      case 'plugin_browse':
+        return this.pluginBrowse(args as any);
+      case 'plugin_search':
+        return this.pluginSearch(args.query as string, args.limit as number | undefined);
+      case 'plugin_install':
+        return this.pluginInstall(args.name as string);
+      case 'plugin_uninstall':
+        return this.pluginUninstall(args.name as string);
+      case 'plugin_mcp_start':
+        return this.pluginMcpStart(args.plugin as string, args.server as string | undefined, args.env as Record<string, string> | undefined);
+      case 'plugin_mcp_stop':
+        return this.pluginMcpStop(args.plugin as string, args.server as string);
+      case 'plugin_mcp_status':
+        return this.pluginMcpStatus();
+
+      // Plugin hooks operations
+      case 'plugin_hooks_list':
+        return this.pluginHooksList(args.plugin as string | undefined);
+      case 'plugin_hooks_enable':
+        return this.pluginHooksEnable(args.hookId as string);
+      case 'plugin_hooks_disable':
+        return this.pluginHooksDisable(args.hookId as string);
 
       // A2A Agent-to-Agent operations
       case 'a2a_discover_agents':
@@ -1001,6 +1240,10 @@ export class LocalMcpServer {
         return handleRagStatus();
 
       default:
+        // Check if it's a dynamic MCP server tool (namespaced as mcp_*)
+        if (this.mcpClientManager.isDynamicTool(toolName)) {
+          return this.mcpClientManager.callDynamicTool(toolName, args);
+        }
         throw new Error(`Unknown tool: ${toolName}`);
     }
   }
@@ -2278,15 +2521,6 @@ export class LocalMcpServer {
       throw new Error(`Failed to add comments to Excel spreadsheet: ${message}`);
     }
   }
-  /**
-   * Take a screenshot of each display using Python + macOS Core Graphics.
-   * Only captures visible (on-screen) windows — no hidden windows behind others.
-   * Each display is captured at full Retina resolution, then resized to 1200px wide.
-   * Saved as JPEG (quality 0.7) to keep base64 payload under ~500KB per display.
-   * Supports optional cropping to reduce context bloat — crop coordinates are in
-   * pixels relative to the 1200px-wide resized image.
-   * Safety cap: images >800KB base64 are dropped to prevent oversized API requests.
-   */
   // ─── Skills tool implementations ─────────────────────────────────────────
 
   private async skillList(): Promise<any> {
@@ -2391,6 +2625,211 @@ export class LocalMcpServer {
     };
   }
 
+  // ─── Plugin marketplace tool implementations ─────────────────────────────
+
+  private async pluginBrowse(args: { category?: string; group?: string; limit?: number }): Promise<any> {
+    const result = await this.pluginManager.browse({
+      category: args.category,
+      group: args.group,
+      limit: args.limit,
+    });
+
+    return {
+      stats: result.stats,
+      count: result.plugins.length,
+      plugins: result.plugins.map(p => ({
+        name: p.name,
+        displayName: p.displayName,
+        description: p.description,
+        version: p.version,
+        governanceGroup: p.governanceGroup,
+        category: p.category,
+        author: p.author.name,
+        stars: p.source.stars,
+        repo: p.source.repo,
+        installed: this.pluginManager.isInstalled(p.name),
+        components: {
+          skills: p.components.skills.length,
+          commands: p.components.commands.length,
+          mcpServers: p.components.mcpServers.length,
+          hooks: p.components.hooks.length,
+        },
+      })),
+    };
+  }
+
+  private async pluginSearch(query: string, limit?: number): Promise<any> {
+    const plugins = await this.pluginManager.search(query, limit || 10);
+    return {
+      query,
+      count: plugins.length,
+      plugins: plugins.map(p => ({
+        name: p.name,
+        displayName: p.displayName,
+        description: p.description,
+        version: p.version,
+        governanceGroup: p.governanceGroup,
+        category: p.category,
+        author: p.author.name,
+        stars: p.source.stars,
+        repo: p.source.repo,
+        installed: this.pluginManager.isInstalled(p.name),
+        components: {
+          skills: p.components.skills.map(s => s.name),
+          commands: p.components.commands.map(c => c.name),
+          mcpServers: p.components.mcpServers.map(m => m.name),
+          hooks: p.components.hooks.length,
+        },
+      })),
+    };
+  }
+
+  private async pluginInstall(name: string): Promise<any> {
+    const installed = await this.pluginManager.install(name);
+
+    // Register hooks from the installed plugin
+    if (installed.hooks && installed.hooks.length > 0) {
+      this.hooksManager.registerPluginHooks(name, installed.hooks);
+    }
+
+    const parts = [`Plugin "${name}" installed successfully.`];
+    if (installed.skills.length > 0) parts.push(`Skills: ${installed.skills.join(', ')}`);
+    if (installed.commands.length > 0) parts.push(`Commands: ${installed.commands.join(', ')}`);
+    if (installed.mcpServers.length > 0) parts.push(`MCP servers: ${installed.mcpServers.map(s => s.name).join(', ')} (use plugin_mcp_start to launch)`);
+    if (installed.hooks.length > 0) parts.push(`Hooks: ${installed.hooks.length} hook(s) registered and active`);
+
+    return {
+      message: parts.join('\n'),
+      plugin: installed,
+      hint: 'Installed skills are now available via skill_list and skill_activate.',
+    };
+  }
+
+  private async pluginUninstall(name: string): Promise<any> {
+    // Unregister hooks before removing the plugin
+    this.hooksManager.unregisterPluginHooks(name);
+
+    this.pluginManager.uninstall(name);
+    return {
+      message: `Plugin "${name}" uninstalled successfully. Hooks, skills, and commands removed.`,
+    };
+  }
+
+  // ─── Plugin MCP server tool implementations ───────────────────────────────
+
+  private async pluginMcpStart(
+    pluginName: string,
+    serverName?: string,
+    envOverrides?: Record<string, string>,
+  ): Promise<any> {
+    // Get MCP servers for this plugin
+    const servers = this.pluginManager.getPluginMcpServers(pluginName);
+    if (servers.length === 0) {
+      throw new Error(
+        `Plugin "${pluginName}" has no MCP servers. ` +
+        `Use plugin_browse or plugin_search to find plugins with MCP servers.`
+      );
+    }
+
+    // If no server name specified, use the first (or only) one
+    let targetServer;
+    if (serverName) {
+      targetServer = servers.find(s => s.name === serverName);
+      if (!targetServer) {
+        throw new Error(
+          `MCP server "${serverName}" not found in plugin "${pluginName}". ` +
+          `Available: ${servers.map(s => s.name).join(', ')}`
+        );
+      }
+    } else if (servers.length === 1) {
+      targetServer = servers[0];
+    } else {
+      throw new Error(
+        `Plugin "${pluginName}" has ${servers.length} MCP servers. ` +
+        `Please specify which one: ${servers.map(s => s.name).join(', ')}`
+      );
+    }
+
+    const status = await this.mcpClientManager.startServer(pluginName, targetServer, envOverrides);
+
+    return {
+      message: `MCP server "${targetServer.name}" started successfully.`,
+      server: status,
+      hint: status.tools.length > 0
+        ? `Discovered ${status.tools.length} tools. They are now available as mcp_* prefixed tools.`
+        : 'No tools discovered. The server may not expose any tools.',
+    };
+  }
+
+  private async pluginMcpStop(pluginName: string, serverName: string): Promise<any> {
+    await this.mcpClientManager.stopServer(pluginName, serverName);
+    return {
+      message: `MCP server "${serverName}" (plugin: ${pluginName}) stopped.`,
+    };
+  }
+
+  private pluginMcpStatus(): any {
+    const statuses = this.mcpClientManager.getStatuses();
+    if (statuses.length === 0) {
+      return {
+        message: 'No MCP servers are running.',
+        servers: [],
+        hint: 'Use plugin_mcp_start to start an MCP server from an installed plugin.',
+      };
+    }
+    return {
+      count: statuses.length,
+      servers: statuses,
+    };
+  }
+
+  // ─── Plugin hooks tool implementations ───────────────────────────────────
+
+  private pluginHooksList(pluginFilter?: string): any {
+    let hooks = this.hooksManager.listHooks();
+    if (pluginFilter) {
+      hooks = hooks.filter(h => h.pluginName === pluginFilter);
+    }
+
+    if (hooks.length === 0) {
+      return {
+        message: pluginFilter
+          ? `No hooks registered for plugin "${pluginFilter}".`
+          : 'No hooks registered. Install a plugin with hooks to get started.',
+        hooks: [],
+      };
+    }
+
+    return {
+      count: hooks.length,
+      hooks: hooks.map(h => ({
+        id: h.id,
+        plugin: h.pluginName,
+        trigger: h.trigger,
+        matcher: h.matcher,
+        type: h.type,
+        description: h.description,
+        enabled: h.enabled ? '✅' : '❌',
+      })),
+    };
+  }
+
+  private pluginHooksEnable(hookId: string): any {
+    const success = this.hooksManager.setHookEnabled(hookId, true);
+    if (!success) {
+      throw new Error(`Hook "${hookId}" not found. Use plugin_hooks_list to see available hooks.`);
+    }
+    return { message: `Hook "${hookId}" enabled.` };
+  }
+
+  private pluginHooksDisable(hookId: string): any {
+    const success = this.hooksManager.setHookEnabled(hookId, false);
+    if (!success) {
+      throw new Error(`Hook "${hookId}" not found. Use plugin_hooks_list to see available hooks.`);
+    }
+    return { message: `Hook "${hookId}" disabled. It will not run until re-enabled.` };
+  }
+
   // === A2A Agent-to-Agent Tool Implementations ===
 
   private async a2aDiscoverAgents(startPort?: number, count?: number): Promise<string> {
@@ -2475,96 +2914,6 @@ export class LocalMcpServer {
       throw new Error(`Failed to get task ${taskId} from ${url}: ${msg}`);
     }
   }
-
-  private async takeScreenshot(crop?: { x: number; y: number; width: number; height: number }, displayIndex?: number): Promise<any> {
-    try {
-      const images: string[] = [];
-      const tmpDir = '/tmp/az-avatar-screenshots';
-      // __dirname is dist/main/tools/ at runtime, so go up 3 levels to project root
-      const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
-
-      // Build crop arg for Python script: "x,y,w,h" or "none"
-      const cropArg = crop ? `${crop.x},${crop.y},${crop.width},${crop.height}` : 'none';
-
-      // Try Python Core Graphics script first (accurate visible-only capture)
-      // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
-      try {
-        const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7 ${cropArg}`, shellOptions());
-        const result = JSON.parse(stdout.trim());
-
-        if (result.displays && result.displays.length > 0) {
-          // Filter to specific display if requested
-          const displays = displayIndex !== undefined
-            ? result.displays.filter((_: any, i: number) => i === displayIndex)
-            : result.displays;
-
-          for (const display of displays) {
-            try {
-              const imageBuffer = await fs.readFile(display.path);
-              const base64 = imageBuffer.toString('base64');
-              const mimeType = display.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-              images.push(`data:${mimeType};base64,${base64}`);
-              await fs.unlink(display.path).catch(() => {});
-            } catch {
-              // Skip failed reads
-            }
-          }
-        }
-      } catch (pythonErr) {
-        console.warn('[Screenshot] Python script failed, will try screencapture fallback:', pythonErr);
-      }
-
-      // Fallback: if Python script failed or produced no images, use screencapture
-      if (images.length === 0) {
-        await fs.mkdir(tmpDir, { recursive: true });
-        const tmpPath = `${tmpDir}/fallback.jpg`;
-        // -x = no sound, -t jpg = JPEG format
-        await execAsync(`screencapture -x -t jpg "${tmpPath}"`, shellOptions());
-        const imageBuffer = await fs.readFile(tmpPath);
-        const base64 = imageBuffer.toString('base64');
-        images.push(`data:image/jpeg;base64,${base64}`);
-        await fs.unlink(tmpPath).catch(() => {});
-      }
-
-      // Safety: cap total base64 size to prevent oversized API requests
-      // Each image data URL should be under ~800KB; skip any that are too large
-      const MAX_IMAGE_SIZE = 800_000; // ~800KB per image
-      const safeImages = images.filter(img => {
-        if (img.length > MAX_IMAGE_SIZE) {
-          console.warn(`[Screenshot] Skipping oversized image (${(img.length / 1024).toFixed(0)}KB > ${(MAX_IMAGE_SIZE / 1024).toFixed(0)}KB limit)`);
-          return false;
-        }
-        return true;
-      });
-
-      if (safeImages.length === 0) {
-        return {
-          __image: false,
-          text: 'Screenshot captured but image was too large to include. The screenshot was taken at the current screen resolution.',
-        };
-      }
-
-      // Return multiple images
-      const cropHint = crop ? '' : ' To reduce context, call take_screenshot again with crop coordinates (x, y, width, height in pixels relative to this 1200px-wide image) to capture only the region of interest.';
-      if (safeImages.length === 1) {
-        return {
-          __image: true,
-          text: `Screenshot captured (1 display).${cropHint}`,
-          imageDataUrl: safeImages[0],
-        };
-      } else {
-        return {
-          __images: true,
-          text: `Screenshots captured (${safeImages.length} displays).${cropHint}`,
-          imageDataUrls: safeImages,
-        };
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Failed to take screenshot: ${message}`);
-    }
-  }
-
   /**
   /**
    * Speak text aloud using macOS say command (text-to-speech).

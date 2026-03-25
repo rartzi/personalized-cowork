@@ -14,7 +14,6 @@ tools:
   - set_editor_content
   - skill_list
   - outlook_read_inbox
-  - take_screenshot
   - execute_command
   - workspace_create_project
   - workspace_create_task
