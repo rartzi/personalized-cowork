@@ -74,6 +74,18 @@ let AZ_AVATAR_AI_MODEL = 'gpt-4o';
 let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
 
+/**
+ * Returns the correct max-tokens parameter for the current model.
+ * Claude/Anthropic models use `max_tokens`, GPT/OpenAI models use `max_completion_tokens`.
+ */
+function getMaxTokensParam(limit: number): { max_tokens?: number; max_completion_tokens?: number } {
+  const model = AZ_AVATAR_AI_MODEL.toLowerCase();
+  const isClaude = model.includes('claude') || model.includes('anthropic');
+  return isClaude ? { max_tokens: limit } : { max_completion_tokens: limit };
+}
+
+
+
 /** Default content for files created on first run */
 const DEFAULT_FILES: Record<string, string> = {
   'system-prompt.md': `# User System Prompt
@@ -1237,7 +1249,7 @@ Format as Markdown with clear section headers.`
           content: `Please summarize this conversation:\n\n${truncatedText}`
         }
       ],
-      max_tokens: 16384,
+      ...getMaxTokensParam(16384),
     });
 
     const summary = response.choices[0]?.message?.content;
@@ -1273,7 +1285,7 @@ async function chat(messages: ChatMessage[]): Promise<{ success: boolean; conten
     const response = await openai.chat.completions.create({
       model: AZ_AVATAR_AI_MODEL,
       messages: messages,
-      max_tokens: 16384,
+      ...getMaxTokensParam(16384),
     });
 
     const content = response.choices[0]?.message?.content;
@@ -1710,7 +1722,7 @@ async function chatStreamWithTools(
           model: AZ_AVATAR_AI_MODEL,
           messages: trimmedMessages,
           ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-          max_tokens: 16384,
+          ...getMaxTokensParam(16384),
           stream: true,
           stream_options: { include_usage: true },
         });
@@ -1793,7 +1805,7 @@ async function chatStreamWithTools(
               model: AZ_AVATAR_AI_MODEL,
               messages: trimmedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-              max_tokens: 16384,
+              ...getMaxTokensParam(16384),
               stream: true,
             });
             console.log('Retry succeeded after emergency trim');
@@ -1844,7 +1856,7 @@ async function chatStreamWithTools(
       while (!streamSuccess && streamRetry <= MAX_STREAM_RETRIES) {
         if (streamRetry > 0) {
           const retryTokenLimit = RETRY_MAX_TOKENS[streamRetry] || 4096;
-          console.log(`Stream retry ${streamRetry}/${MAX_STREAM_RETRIES} — max_tokens: ${retryTokenLimit} (progressive reduction)`);
+          console.log(`Stream retry ${streamRetry}/${MAX_STREAM_RETRIES} — token limit: ${retryTokenLimit} (progressive reduction)`);
           // Reset accumulators for the retry (LLM will regenerate from scratch)
           assistantMessage = '';
           toolCallsMap = new Map();
@@ -1855,7 +1867,7 @@ async function chatStreamWithTools(
               model: AZ_AVATAR_AI_MODEL,
               messages: trimmedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-              max_tokens: retryTokenLimit,
+              ...getMaxTokensParam(retryTokenLimit),
               stream: true,
             });
           } catch (retryCreateErr) {
@@ -2321,7 +2333,7 @@ async function chatStreamWithTools(
               model: AZ_AVATAR_AI_MODEL,
               messages: reducedMessages,
               ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
-              max_tokens: 8192, // Shorter max to reduce response time and disconnection risk
+              ...getMaxTokensParam(8192), // Shorter max to reduce response time and disconnection risk
               stream: true,
             });
 
@@ -2400,7 +2412,7 @@ async function chatStreamWithTools(
           model: AZ_AVATAR_AI_MODEL,
           messages: recoveryMessages,
           ...(recoveryToolDefs.length > 0 ? { tools: recoveryToolDefs, tool_choice: 'auto' as const } : {}),
-          max_tokens: 4096, // Short to minimize disconnection risk
+          ...getMaxTokensParam(4096), // Short to minimize disconnection risk
           stream: true,
         });
 
@@ -2631,7 +2643,7 @@ function setupIpcHandlers() {
       if (!openai) return { success: false, error: 'AI Gateway not configured' };
       const response = await openai.chat.completions.create({
         model: AZ_AVATAR_AI_MODEL,
-        max_tokens: 30,
+        ...getMaxTokensParam(30),
         messages: [
           {
             role: 'user',
