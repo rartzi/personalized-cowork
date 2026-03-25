@@ -892,7 +892,7 @@ function tabTitleToFileName(title: string, type: string, existingNames: Set<stri
  */
 export function saveTaskTabs(
   taskId: string,
-  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[],
+  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string; ownerTaskId?: string }[],
   activeTabId: string,
 ): boolean {
   const index = loadTasksIndex();
@@ -916,6 +916,7 @@ export function saveTaskTabs(
       viewMode: tab.viewMode,
       fileName: isBinary ? '' : fileName,
       filePath: isBinary ? tab.filePath : undefined,
+      ownerTaskId: tab.ownerTaskId || taskId,
     });
 
     // Write content file for non-binary tabs
@@ -933,7 +934,7 @@ export function saveTaskTabs(
  * Returns null if no tabs.json exists (task has no saved tabs).
  */
 export function loadTaskTabs(taskId: string): {
-  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[];
+  tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string; ownerTaskId?: string }[];
   activeTabId: string;
 } | null {
   const index = loadTasksIndex();
@@ -952,7 +953,7 @@ export function loadTaskTabs(taskId: string): {
     return null;
   }
 
-  const tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string }[] = [];
+  const tabs: { id: string; title: string; content: string; type: string; viewMode?: string; filePath?: string; ownerTaskId?: string }[] = [];
 
   for (const entry of manifest.tabs) {
     const isBinary = entry.type === 'pdf' || entry.type === 'image';
@@ -972,6 +973,7 @@ export function loadTaskTabs(taskId: string): {
       type: entry.type,
       viewMode: entry.viewMode,
       filePath: isBinary ? entry.filePath : undefined,
+      ownerTaskId: entry.ownerTaskId || taskId,
     });
   }
 
