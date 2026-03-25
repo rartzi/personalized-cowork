@@ -13,6 +13,7 @@ interface Props {
   onNavigateToProject?: (projectId: string) => void;
   onResetContext?: () => void;
   contextUsage?: { percent: number; tokens: number; maxTokens: number };
+  conversationId?: string;
 }
 
 const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
@@ -22,7 +23,7 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string; icon: string }[] = [
   { value: 'blocked', label: 'Blocked', icon: '⊘' },
 ];
 
-export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject, onResetContext, contextUsage }: Props) {
+export default function TaskView({ taskId, onStatusChange, onClose, onNavigateToProject, onResetContext, contextUsage, conversationId }: Props) {
   const [task, setTask] = useState<Task | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
   const [showStatusMenu, setShowStatusMenu] = useState(false);
@@ -105,7 +106,7 @@ export default function TaskView({ taskId, onStatusChange, onClose, onNavigateTo
       </div>
       <div className="task-view-right">
         {contextUsage && (
-          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
+          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} conversationId={conversationId} />
         )}
         {onResetContext && (
           <button

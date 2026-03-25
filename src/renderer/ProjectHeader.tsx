@@ -10,6 +10,7 @@ interface Props {
   onClose: () => void;
   onResetContext?: () => void;
   contextUsage?: { percent: number; tokens: number; maxTokens: number };
+  conversationId?: string;
 }
 
 const STATUS_EMOJI: Record<string, string> = {
@@ -19,7 +20,7 @@ const STATUS_EMOJI: Record<string, string> = {
   archived: '📦',
 };
 
-export default function ProjectHeader({ projectId, onClose, onResetContext, contextUsage }: Props) {
+export default function ProjectHeader({ projectId, onClose, onResetContext, contextUsage, conversationId }: Props) {
   const [project, setProject] = useState<{ title: string; status: string; tasks?: any[] } | null>(null);
 
   const loadProject = useCallback(async () => {
@@ -50,7 +51,7 @@ export default function ProjectHeader({ projectId, onClose, onResetContext, cont
       </div>
       <div className="task-view-right">
         {contextUsage && (
-          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} />
+          <ContextIndicator percent={contextUsage.percent} tokens={contextUsage.tokens} maxTokens={contextUsage.maxTokens} conversationId={conversationId} />
         )}
         {onResetContext && (
           <button
