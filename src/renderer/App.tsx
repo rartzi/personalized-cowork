@@ -77,6 +77,8 @@ interface EditorTab {
   type: EditorTabType;
   filePath?: string;
   fileDataUrl?: string;
+  /** The task that owns this tab — used to filter which tabs get persisted to which task folder */
+  ownerTaskId?: string;
 }
 
 function generateTabId(): string {
@@ -130,7 +132,7 @@ function detectLanguage(filePath?: string, title?: string): string {
   return CODE_LANG_MAP[ext] || 'plain';
 }
 
-function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string, fileDataUrl?: string): EditorTab {
+function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text', filePath?: string, fileDataUrl?: string, ownerTaskId?: string): EditorTab {
   const ext = filePath?.toLowerCase().split('.').pop() || '';
   // Default to preview for markdown/HTML files, or when content looks like markdown
   const isMarkdownExt = ext === 'md' || ext === 'markdown' || ext === 'html' || ext === 'htm';
@@ -141,7 +143,7 @@ function createTab(title = 'Untitled', content = '', type: EditorTabType = 'text
     /^\|.*\|$/m.test(content)         // Markdown tables
   );
   const defaultViewMode = (isMarkdownExt || looksLikeMarkdown) ? 'preview' : 'edit';
-  return { id: generateTabId(), title, content, viewMode: defaultViewMode, type, filePath, fileDataUrl };
+  return { id: generateTabId(), title, content, viewMode: defaultViewMode, type, filePath, fileDataUrl, ownerTaskId };
 }
 
 // ImageAttachment, Message, ToolExecution — imported from MessageList.tsx
@@ -966,6 +968,7 @@ function App() {
   }, []);
 
   // Helper: persist editor tabs to task folder on disk (debounced, separate timer)
+  // Only saves tabs that belong to the current task (ownerTaskId matches or is unset)
   const diskPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const persistTaskTabsToDisk = useCallback(() => {
     if (diskPersistTimerRef.current) clearTimeout(diskPersistTimerRef.current);
@@ -974,9 +977,13 @@ function App() {
       if (!taskId) return; // only persist for tasks
       const currentTabs = editorTabsRef.current;
       if (currentTabs.length === 0) return;
-      const serializable = currentTabs.map(t => ({
+      // Filter: only persist tabs owned by this task (or unowned legacy tabs)
+      const ownedTabs = currentTabs.filter(t => !t.ownerTaskId || t.ownerTaskId === taskId);
+      if (ownedTabs.length === 0) return;
+      const serializable = ownedTabs.map(t => ({
         id: t.id, title: t.title, content: t.content || '',
         type: t.type, viewMode: t.viewMode, filePath: t.filePath,
+        ownerTaskId: t.ownerTaskId,
       }));
       window.api.workspaceSaveTaskTabs(taskId, serializable, activeTabIdRef.current)
         .catch(e => console.warn('Failed to persist task tabs to disk:', e));
@@ -1527,12 +1534,14 @@ function App() {
     // If title is empty/Untitled, updates the currently active tab
     const unsubscribeSet = window.api.onEditorSetContent((data) => {
       const tabType = data.type || detectTabType(data.filePath, data.title, data.content);
+      // Stamp new tabs with the currently active task (LLM tool calls belong to the active task)
+      const currentOwnerTaskId = activeTaskIdRef.current || undefined;
       setEditorTabs(prev => {
         const currentActiveId = activeTabIdRef.current || prev[0]?.id;
         
         // If no tabs exist, always create a new one
         if (prev.length === 0) {
-          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl, currentOwnerTaskId);
           pendingActiveTabIdRef.current = newTab.id;
           return [newTab];
         }
@@ -1551,7 +1560,7 @@ function App() {
             pendingActiveTabIdRef.current = existing.id;
             return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath, fileDataUrl: data.fileDataUrl } : t);
           }
-          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
+          const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl, currentOwnerTaskId);
           pendingActiveTabIdRef.current = newTab.id;
           return [...prev, newTab];
         }
@@ -1579,7 +1588,7 @@ function App() {
         }
         
         // Create new tab
-        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
+        const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl, currentOwnerTaskId);
         pendingActiveTabIdRef.current = newTab.id;
         return [...prev, newTab];
       });
@@ -2056,9 +2065,9 @@ function App() {
       const existing = prev.find(t => t.title === taskTabTitle);
       if (existing) {
         setActiveTabId(existing.id);
-        return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+        return prev.map(t => t.id === existing.id ? { ...t, content: md, ownerTaskId: task.id } : t);
       }
-      const newTab = createTab(taskTabTitle, md, 'text');
+      const newTab = createTab(taskTabTitle, md, 'text', undefined, undefined, task.id);
       setActiveTabId(newTab.id);
       return [...prev, newTab];
     });
@@ -2095,9 +2104,9 @@ function App() {
       // 1. Try loading from disk (source of truth for tasks)
       const diskResult = await window.api.workspaceLoadTaskTabs(task.id);
       if (diskResult.success && diskResult.data && diskResult.data.tabs.length > 0) {
-        const diskTabs = diskResult.data.tabs.map(t => createTab(t.title, t.content, t.type as EditorTabType, t.filePath));
+        const diskTabs = diskResult.data.tabs.map(t => createTab(t.title, t.content, t.type as EditorTabType, t.filePath, undefined, t.ownerTaskId || task.id));
         // Preserve the tab IDs from the manifest for activeTabId matching
-        const restoredTabs = diskResult.data.tabs.map((t, i) => ({ ...diskTabs[i], id: t.id, viewMode: (t.viewMode as any) || diskTabs[i].viewMode }));
+        const restoredTabs = diskResult.data.tabs.map((t, i) => ({ ...diskTabs[i], id: t.id, viewMode: (t.viewMode as any) || diskTabs[i].viewMode, ownerTaskId: t.ownerTaskId || task.id }));
         setEditorTabs(restoredTabs);
         setActiveTabId(diskResult.data.activeTabId || restoredTabs[0]?.id || '');
         // Also update in-memory cache

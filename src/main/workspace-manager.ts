@@ -851,6 +851,7 @@ interface TabManifestEntry {
   viewMode?: string;
   fileName: string;    // relative filename within task folder (e.g. 'analysis.html')
   filePath?: string;   // original absolute filePath for binary refs (PDF, images)
+  ownerTaskId?: string; // the task that owns this tab
 }
 
 interface TabManifest {
