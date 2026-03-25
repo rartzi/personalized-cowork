@@ -457,6 +457,44 @@ async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown
   return data;
 }
 
+// ---------------------------------------------------------------------------
+// Worktree CWD Enforcement
+// ---------------------------------------------------------------------------
+
+/**
+ * Tools whose `cwd` parameter should default to the task worktree path.
+ * These tools operate on a git repo or execute commands in a working directory.
+ */
+const CWD_TOOLS = new Set([
+  'execute_command', 'git_status', 'git_diff', 'git_add', 'git_commit',
+  'git_log', 'git_branch', 'git_checkout', 'git_worktree',
+]);
+
+/**
+ * Auto-inject worktree defaults into tool arguments.
+ *
+ * When a task has a worktree, this ensures:
+ * 1. CWD_TOOLS get `cwd` defaulted to the worktree path (if not explicitly set)
+ * 2. Prevents accidental operations on the primary repo checkout
+ *
+ * This is a safety net — the LLM should also be told via <task_context>,
+ * but this catches cases where the agent forgets or the instruction falls
+ * out of its context window.
+ */
+function applyWorktreeDefaults(
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  worktreePath: string
+): Record<string, unknown> {
+  // Only inject cwd if the tool supports it and the agent didn't explicitly set it
+  if (CWD_TOOLS.has(toolName) && !toolArgs.cwd) {
+    console.log(`[worktree-enforce] Auto-injecting cwd="${worktreePath}" for ${toolName}`);
+    return { ...toolArgs, cwd: worktreePath };
+  }
+  return toolArgs;
+}
+
+
 // Image attachment type
 interface ImageAttachment {
   id: string;
@@ -1405,10 +1443,12 @@ async function chatStreamWithTools(
     // 4b. Task context — if this conversation is linked to a workspace task,
     // inject the task metadata + body so the LLM knows it's working on a task
     let taskContextBlock = '';
+    let taskWorktreePath: string | undefined;
     if (conversationId) {
       try {
         const linkedTask = workspace.getTaskByConversationId(conversationId);
         if (linkedTask) {
+          taskWorktreePath = linkedTask.worktreePath;
           const wtAttr = linkedTask.worktreePath ? ` workingDirectory="${linkedTask.worktreePath}"` : '';
           const wtBranch = linkedTask.worktreeBranch ? ` branch="${linkedTask.worktreeBranch}"` : '';
           taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}${wtAttr}${wtBranch}>\n# ${linkedTask.title}\n${linkedTask.body || '(empty task card)'}\n</task_context>\n`;
@@ -2119,6 +2159,11 @@ async function chatStreamWithTools(
                       continue; // Skip to next tool
                     }
                   }
+                }
+
+                // Auto-inject worktree cwd for task-linked conversations
+                if (taskWorktreePath) {
+                  toolArgs = applyWorktreeDefaults(toolData.name, toolArgs, taskWorktreePath);
                 }
 
                 // Execute the tool (local or MCP)
