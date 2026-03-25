@@ -811,6 +811,9 @@ function App() {
   // Tracks which conversations are actively streaming (for UI indicators)
   const [streamingConversationIds, setStreamingConversationIds] = useState<Set<string>>(new Set());
   const [stoppingConversationIds, setStoppingConversationIds] = useState<Set<string>>(new Set());
+  // Tracks conversations that finished streaming and need user attention (orange blink for 60s)
+  const [attentionConversationIds, setAttentionConversationIds] = useState<Set<string>>(new Set());
+  const attentionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Setup / first-run state
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null); // null = loading
@@ -1412,6 +1415,25 @@ function App() {
             }
           }
         }
+
+        // Flag this conversation for attention (orange blink in navigator for 60s)
+        // This helps the user notice when a background task finishes and needs input
+        if (chunkConvId) {
+          setAttentionConversationIds(prev => new Set(prev).add(chunkConvId));
+          // Clear any existing timer for this conversation
+          const existingTimer = attentionTimersRef.current.get(chunkConvId);
+          if (existingTimer) clearTimeout(existingTimer);
+          // Auto-clear after 60 seconds
+          const timer = setTimeout(() => {
+            setAttentionConversationIds(prev => {
+              const next = new Set(prev);
+              next.delete(chunkConvId);
+              return next;
+            });
+            attentionTimersRef.current.delete(chunkConvId);
+          }, 60_000);
+          attentionTimersRef.current.set(chunkConvId, timer);
+        }
       }
     });
 
@@ -1892,6 +1914,8 @@ function App() {
 
   const handleSwitchConversation = useCallback(async (id: string) => {
     try {
+      // Clear attention blink for the conversation being switched to
+      handleClearAttention(id);
       // Before switching away, cache current conversation's messages for background streaming
       const currentConvId = activeConversationIdRef.current;
       if (currentConvId && streamingConversationsRef.current.has(currentConvId)) {
@@ -1939,7 +1963,7 @@ function App() {
     } catch (err) {
       console.error('Failed to switch conversation:', err);
     }
-  }, [messages]);
+  }, [messages, handleClearAttention]);
 
   const handleDeleteConversation = useCallback(async (id: string) => {
     try {
@@ -2362,6 +2386,20 @@ function App() {
     }
   }, [bumpWorkspaceRefresh]);
 
+
+  /** Clear the orange attention blink for a conversation (e.g., when user clicks on it) */
+  const handleClearAttention = useCallback((conversationId: string) => {
+    setAttentionConversationIds(prev => {
+      const next = new Set(prev);
+      next.delete(conversationId);
+      return next;
+    });
+    const timer = attentionTimersRef.current.get(conversationId);
+    if (timer) {
+      clearTimeout(timer);
+      attentionTimersRef.current.delete(conversationId);
+    }
+  }, []);
 
   const handleDeleteTask = useCallback(async (taskId: string) => {
     try {
@@ -2904,6 +2942,8 @@ function App() {
             activeConversationId={activeConversationId}
             conversationList={conversationList}
             streamingConversationIds={streamingConversationIds}
+            attentionConversationIds={attentionConversationIds}
+            onClearAttention={handleClearAttention}
             refreshKey={workspaceRefreshKey}
             onClose={() => setShowWorkspaceNav(false)}
             onSelectChat={handleSwitchConversation}

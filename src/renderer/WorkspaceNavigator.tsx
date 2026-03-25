@@ -50,6 +50,9 @@ interface Props {
   onDeleteProject?: (projectId: string) => void;
   onRenameTask?: (taskId: string, newTitle: string) => void;
   onRenameProject?: (projectId: string, newTitle: string) => void;
+  /** Conversations that finished streaming and are waiting for user input (orange blink) */
+  attentionConversationIds: Set<string>;
+  onClearAttention?: (conversationId: string) => void;
   refreshKey?: number;
   style?: React.CSSProperties;
 }
@@ -254,6 +257,8 @@ export default function WorkspaceNavigator({
   onDeleteProject,
   onRenameTask,
   onRenameProject,
+  attentionConversationIds,
+  onClearAttention,
   refreshKey,
   style,
 }: Props) {
@@ -474,11 +479,16 @@ export default function WorkspaceNavigator({
   const isStreaming = (conversationId: string | undefined): boolean =>
     !!conversationId && streamingConversationIds.has(conversationId);
 
+  /** Check if a conversation is waiting for user input (attention blink) */
+  const needsAttention = (conversationId: string | undefined): boolean =>
+    !!conversationId && attentionConversationIds.has(conversationId);
+
   // ─── Render helpers ─────────────────────────────────────────────────
 
   const renderProject = (project: ProjectMeta) => {
     const isDropTarget = dragOverTarget === `project:${project.id}`;
     const projectStreaming = isStreaming(project.conversationId);
+    const projectAttention = needsAttention(project.conversationId);
     const projectTasks = tasksByProject.get(project.id) || [];
     const activeTasks = projectTasks.filter(t => t.status !== 'done');
     const archivedTasks = projectTasks.filter(t => t.status === 'done');
@@ -493,8 +503,8 @@ export default function WorkspaceNavigator({
         <div
           className={`workspace-item project${
             activeConversationId === project.conversationId ? ' active' : ''
-          }${projectStreaming ? ' streaming' : ''}`}
-          onClick={() => onSelectProject(project)}
+          }${projectStreaming ? ' streaming' : ''}${projectAttention ? ' attention' : ''}`}
+          onClick={() => { onClearAttention?.(project.conversationId); onSelectProject(project); }}
           onContextMenu={(e) => handleContextMenu(e, { type: 'project', meta: project })}
         >
           <span className={`workspace-item-icon${projectStreaming ? '' : ''}`}>
@@ -576,16 +586,17 @@ export default function WorkspaceNavigator({
 
   const renderTask = (task: TaskMeta, nested = false) => {
     const taskStreaming = isStreaming(task.conversationId);
+    const taskAttention = needsAttention(task.conversationId);
     return (
       <div
         key={task.id}
         className={`workspace-item task${nested ? ' nested' : ''}${
           activeConversationId === task.conversationId ? ' active' : ''
-        }${task.status === 'done' ? ' done' : ''}${taskStreaming ? ' streaming' : ''}`}
+        }${task.status === 'done' ? ' done' : ''}${taskStreaming ? ' streaming' : ''}${taskAttention ? ' attention' : ''}`}
         draggable
         onDragStart={(e) => handleDragStart(e, task)}
         onDragEnd={handleDragEnd}
-        onClick={() => onSelectTask(task)}
+        onClick={() => { onClearAttention?.(task.conversationId); onSelectTask(task); }}
         onContextMenu={(e) => handleContextMenu(e, { type: 'task', meta: task })}
       >
         <span
