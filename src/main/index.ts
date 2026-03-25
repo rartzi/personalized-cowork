@@ -3749,6 +3749,43 @@ function setupIpcHandlers() {
     }
   });
 
+  // ─── Plugin Marketplace IPC ──────────────────────────────────────────
+  ipcMain.handle('plugin-browse', async (_event, options?: { category?: string; group?: string; limit?: number }) => {
+    try {
+      const localMcpServer = getToolDiscovery().getLocalMcpServer();
+      const pluginManager = localMcpServer.getPluginManager();
+      const result = await pluginManager.browse(options || { limit: 100 });
+      return {
+        success: true,
+        stats: result.stats,
+        plugins: result.plugins.map(p => ({
+          name: p.name,
+          displayName: p.displayName,
+          description: p.description,
+          version: p.version,
+          governanceGroup: p.governanceGroup,
+          category: p.category,
+          author: p.author.name,
+          stars: p.source.stars,
+          repo: p.source.repo,
+          keywords: p.keywords,
+          installed: pluginManager.isInstalled(p.name),
+          components: {
+            skills: p.components.skills.map(s => ({ name: s.name, description: s.description })),
+            commands: p.components.commands.map(c => ({ name: c.name, description: c.description })),
+            mcpServers: p.components.mcpServers.map(m => ({ name: m.name, description: m.description })),
+            hooks: p.components.hooks.map(h => ({ trigger: h.trigger, description: h.description })),
+          },
+        })),
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: msg };
+    }
+  });
+
+
+
   ipcMain.handle('skills-get', async (_event, name: string) => {
     try {
       const localMcpServer = getToolDiscovery().getLocalMcpServer();

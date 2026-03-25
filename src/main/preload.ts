@@ -132,6 +132,11 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('skills-list');
   },
 
+  // Plugin marketplace
+  pluginBrowse: (options?: { category?: string; group?: string; limit?: number }): Promise<{ success: boolean; stats?: any; plugins?: any[]; error?: string }> => {
+    return ipcRenderer.invoke('plugin-browse', options);
+  },
+
   skillsGet: (name: string): Promise<{ success: boolean; skill?: any; error?: string }> => {
     return ipcRenderer.invoke('skills-get', name);
   },

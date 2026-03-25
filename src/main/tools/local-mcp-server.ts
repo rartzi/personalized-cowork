@@ -155,6 +155,10 @@ export class LocalMcpServer {
     return this.skillsManager;
   }
 
+  getPluginManager(): PluginManager {
+    return this.pluginManager;
+  }
+
   setMainWindow(window: BrowserWindow) {
     this.mainWindow = window;
 

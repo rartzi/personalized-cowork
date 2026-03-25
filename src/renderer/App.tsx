@@ -272,6 +272,11 @@ declare global {
       resetContext: (id?: string) => Promise<{ success: boolean; error?: string }>;
       onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => () => void;
 
+      // Skills
+      skillsList: () => Promise<{ success: boolean; skills?: any[]; error?: string }>;
+      // Plugin marketplace
+      pluginBrowse: (options?: { category?: string; group?: string; limit?: number }) => Promise<{ success: boolean; stats?: any; plugins?: any[]; error?: string }>;
+
     };
   }
 }
@@ -2580,6 +2585,125 @@ function App() {
     });
   };
 
+  const showMarketplaceInEditor = async () => {
+    try {
+      const result = await window.api.pluginBrowse({ limit: 100 });
+      const plugins = result.success ? (result.plugins || []) : [];
+      const stats = result.stats || {};
+
+      // Group by category
+      const byCategory: Record<string, any[]> = {};
+      for (const p of plugins) {
+        const cat = p.category || 'Uncategorized';
+        if (!byCategory[cat]) byCategory[cat] = [];
+        byCategory[cat].push(p);
+      }
+
+      const lines = [
+        '# 🔌 Plugin Marketplace\n',
+        `> **${stats.totalPlugins || plugins.length} plugins** available from [Pluginfish](https://pluginfish.odsai.astrazeneca.net) — AstraZeneca\'s internal plugin marketplace.\n`,
+        '## 📊 At a Glance\n',
+        '| Component | Count |',
+        '|-----------|-------|',
+        `| ⚡ Skills | ${stats.totalSkills || '—'} |`,
+        `| 🔧 Commands | ${stats.totalCommands || '—'} |`,
+        `| 🖥️ MCP Servers | ${stats.totalMcpServers || '—'} |`,
+        `| 🪝 Hooks | ${stats.totalHooks || '—'} |`,
+        '',
+        '---\n',
+        '## 💬 How to Use Plugins\n',
+        'Just ask me in the chat! Here are some example prompts:\n',
+        '| What you want | What to say |',
+        '|---------------|-------------|',
+        '| Browse all plugins | *"Browse the marketplace"* or *"Show me available plugins"* |',
+        '| Search by topic | *"Search for plugins about git"* or *"Find architecture plugins"* |',
+        '| Install a plugin | *"Install the git-boost plugin"* |',
+        '| Uninstall | *"Uninstall the brand-standards plugin"* |',
+        '| Start an MCP server | *"Start the MCP server from the figma plugin"* |',
+        '| List installed | *"What plugins do I have installed?"* |',
+        '| See hooks | *"List plugin hooks"* |',
+        '',
+        '---\n',
+      ];
+
+      // Render each category
+      const categoryIcons: Record<string, string> = {
+        'Development': '💻',
+        'Productivity': '🚀',
+        'Architecture': '🏗️',
+        'Documentation': '📝',
+        'Testing': '🧪',
+        'Security': '🔒',
+        'Data': '📊',
+        'Research': '🔬',
+        'Design': '🎨',
+        'Infrastructure': '☁️',
+      };
+
+      for (const [category, catPlugins] of Object.entries(byCategory).sort((a, b) => a[0].localeCompare(b[0]))) {
+        const icon = categoryIcons[category] || '📦';
+        lines.push(`## ${icon} ${category} (${catPlugins.length})\n`);
+
+        for (const p of catPlugins) {
+          const badge = p.installed ? ' ✅ Installed' : '';
+          const stars = p.stars ? ` ⭐ ${p.stars}` : '';
+          const components: string[] = [];
+          if (p.components.skills.length > 0) components.push(`${p.components.skills.length} skills`);
+          if (p.components.commands.length > 0) components.push(`${p.components.commands.length} commands`);
+          if (p.components.mcpServers.length > 0) components.push(`${p.components.mcpServers.length} MCP servers`);
+          if (p.components.hooks.length > 0) components.push(`${p.components.hooks.length} hooks`);
+
+          lines.push(`### ${p.displayName || p.name}${badge}${stars}`);
+          lines.push(`${p.description || '_No description_'}\n`);
+          lines.push(`**v${p.version}** · by ${p.author} · ${p.governanceGroup} · ${components.join(', ') || 'No components'}\n`);
+
+          // List component details
+          if (p.components.skills.length > 0) {
+            lines.push(`<details><summary>⚡ Skills (${p.components.skills.length})</summary>\n`);
+            for (const s of p.components.skills) {
+              lines.push(`- **${s.name}** — ${s.description || '_No description_'}`);
+            }
+            lines.push('</details>\n');
+          }
+          if (p.components.commands.length > 0) {
+            lines.push(`<details><summary>🔧 Commands (${p.components.commands.length})</summary>\n`);
+            for (const c of p.components.commands) {
+              lines.push(`- **${c.name}** — ${c.description || '_No description_'}`);
+            }
+            lines.push('</details>\n');
+          }
+          if (p.components.mcpServers.length > 0) {
+            lines.push(`<details><summary>🖥️ MCP Servers (${p.components.mcpServers.length})</summary>\n`);
+            for (const m of p.components.mcpServers) {
+              lines.push(`- **${m.name}** — ${m.description || '_No description_'}`);
+            }
+            lines.push('</details>\n');
+          }
+        }
+      }
+
+      if (plugins.length === 0) {
+        lines.push('_Could not load plugins from the marketplace. Check your network connection._\n');
+      }
+
+      const md = lines.join('\n');
+      const tabTitle = '🔌 Marketplace';
+      setEditorVisible(true);
+      setEditorTabs(prev => {
+        const existing = prev.find(t => t.title === tabTitle);
+        if (existing) {
+          setActiveTabId(existing.id);
+          return prev.map(t => t.id === existing.id ? { ...t, content: md } : t);
+        }
+        const newTab = createTab(tabTitle, md, 'text');
+        setActiveTabId(newTab.id);
+        return [...prev, newTab];
+      });
+    } catch {
+      // ignore
+    }
+  };
+
   // ─── Editor tab helpers ────────────────────────────────────────────
 
   // Ensure activeTabId is always valid
@@ -2955,6 +3079,13 @@ function App() {
             title="View Skills"
           >
             ⚡ Skills
+          </button>
+          <button
+            className="tools-button marketplace-button"
+            onClick={showMarketplaceInEditor}
+            title="Browse Plugin Marketplace"
+          >
+            🔌 Marketplace
           </button>
 
           {availableTools.length > 0 && (
