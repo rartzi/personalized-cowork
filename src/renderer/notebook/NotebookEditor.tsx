@@ -165,15 +165,37 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
-  // Silently set the kernel's working directory and sys.path to the notebook's folder
+  // Silently set the kernel's working directory and sys.path to the notebook's folder.
+  // This awaits actual kernel execution completion before returning.
   const setCwd = useCallback(async (kernelId: string) => {
-    if (!filePath) return;
+    if (!filePath) {
+      console.warn('[Notebook] setCwd skipped: no filePath');
+      return;
+    }
     const dir = filePath.substring(0, filePath.lastIndexOf('/'));
-    if (!dir) return;
+    if (!dir) {
+      console.warn('[Notebook] setCwd skipped: could not extract directory from filePath:', filePath);
+      return;
+    }
     const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const code = `import os, sys; os.chdir('${escaped}'); _d = '${escaped}'; (_d not in sys.path) and sys.path.insert(0, _d)`;
-    console.log(`[Notebook] Setting kernel cwd and sys.path to: ${dir}`);
-    await api.jupyterExecute(kernelId, code, '__cwd__');
+    const code = [
+      'import os, sys',
+      `os.chdir('${escaped}')`,
+      `if '${escaped}' not in sys.path:`,
+      `    sys.path.insert(0, '${escaped}')`,
+      `print(f"[cwd] {os.getcwd()}")`,
+    ].join('\n');
+    console.log(`[Notebook] Setting kernel cwd to: ${dir}`);
+    try {
+      const result = await api.jupyterExecute(kernelId, code, '__cwd__');
+      if (result.success) {
+        console.log('[Notebook] setCwd completed successfully');
+      } else {
+        console.error('[Notebook] setCwd failed:', result.error);
+      }
+    } catch (err: any) {
+      console.error('[Notebook] setCwd error:', err.message || err);
+    }
   }, [filePath]);
 
   // Start kernel by spec name (uses ref to avoid stale closure)

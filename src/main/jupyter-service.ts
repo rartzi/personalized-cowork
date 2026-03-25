@@ -498,7 +498,8 @@ export class JupyterService extends EventEmitter {
 
   /**
    * Execute code in a kernel and stream results via callbacks.
-   * Returns the message ID for correlation.
+   * Returns a Promise that resolves with the message ID when execution completes
+   * (i.e. when the kernel returns to 'idle' state).
    */
   async executeCode(kernelId: string, code: string, callbacks: ExecutionCallbacks): Promise<string> {
     const ws = this.getKernelWs(kernelId);
@@ -530,56 +531,64 @@ export class JupyterService extends EventEmitter {
       channel: 'shell',
     };
 
-    const handler = (data: WebSocket.Data) => {
-      try {
-        const reply = JSON.parse(data.toString());
-        const parentMsgId = reply.parent_header?.msg_id;
-        if (parentMsgId !== msgId) return;
+    return new Promise<string>((resolve, reject) => {
+      // Timeout: if kernel never responds, reject after 30 seconds
+      const timeout = setTimeout(() => {
+        ws.removeListener('message', handler);
+        reject(new Error('Execution timed out after 30s'));
+      }, 30_000);
 
-        const msgType = reply.header?.msg_type;
-        const content = reply.content || {};
+      const handler = (data: WebSocket.Data) => {
+        try {
+          const reply = JSON.parse(data.toString());
+          const parentMsgId = reply.parent_header?.msg_id;
+          if (parentMsgId !== msgId) return;
 
-        switch (msgType) {
-          case 'stream':
-            callbacks.onOutput({ type: 'stream', content: { name: content.name, text: content.text } });
-            break;
-          case 'execute_result':
-            callbacks.onOutput({ type: 'execute_result', content: { data: content.data, metadata: content.metadata } });
-            break;
-          case 'display_data':
-            callbacks.onOutput({ type: 'display_data', content: { data: content.data, metadata: content.metadata } });
-            break;
-          case 'error':
-            callbacks.onOutput({
-              type: 'error',
-              content: { ename: content.ename, evalue: content.evalue, traceback: content.traceback },
-            });
-            break;
-          case 'status':
-            callbacks.onStatus(content.execution_state);
-            if (content.execution_state === 'idle') {
-              ws.removeListener('message', handler);
-              callbacks.onDone();
-            }
-            break;
-          case 'execute_reply':
-            if (content.status === 'error') {
+          const msgType = reply.header?.msg_type;
+          const content = reply.content || {};
+
+          switch (msgType) {
+            case 'stream':
+              callbacks.onOutput({ type: 'stream', content: { name: content.name, text: content.text } });
+              break;
+            case 'execute_result':
+              callbacks.onOutput({ type: 'execute_result', content: { data: content.data, metadata: content.metadata } });
+              break;
+            case 'display_data':
+              callbacks.onOutput({ type: 'display_data', content: { data: content.data, metadata: content.metadata } });
+              break;
+            case 'error':
               callbacks.onOutput({
                 type: 'error',
                 content: { ename: content.ename, evalue: content.evalue, traceback: content.traceback },
               });
-            }
-            break;
+              break;
+            case 'status':
+              callbacks.onStatus(content.execution_state);
+              if (content.execution_state === 'idle') {
+                clearTimeout(timeout);
+                ws.removeListener('message', handler);
+                callbacks.onDone();
+                resolve(msgId);
+              }
+              break;
+            case 'execute_reply':
+              if (content.status === 'error') {
+                callbacks.onOutput({
+                  type: 'error',
+                  content: { ename: content.ename, evalue: content.evalue, traceback: content.traceback },
+                });
+              }
+              break;
+          }
+        } catch (err) {
+          console.error('[JupyterService] Failed to parse WS message:', err);
         }
-      } catch (err) {
-        console.error('[JupyterService] Failed to parse WS message:', err);
-      }
-    };
+      };
 
-    ws.on('message', handler);
-    ws.send(JSON.stringify(msg));
-
-    return msgId;
+      ws.on('message', handler);
+      ws.send(JSON.stringify(msg));
+    });
   }
 
   // -------------------------------------------------------------------------
