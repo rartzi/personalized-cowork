@@ -2,6 +2,7 @@ import { OutlookTools } from './outlook-tools';
 import { SharePointTools } from './sharepoint-tools';
 import { WorkspaceTools } from './workspace-tools';
 import { SkillsManager } from './skills-manager';
+import { PluginManager } from './plugin-manager';
 import { A2AClient, DiscoveredAgent } from './a2a-client';
 import { RAG_TOOL_DEFINITIONS, handleRagIndex, handleRagSearch, handleRagStatus } from './rag-tools';
 import { GIT_TOOL_DEFINITIONS, handleGitTool, isGitTool } from './git-tools';
@@ -103,6 +104,7 @@ export class LocalMcpServer {
   private sharepointTools: SharePointTools;
   private workspaceTools: WorkspaceTools | null = null;
   private skillsManager: SkillsManager;
+  private pluginManager: PluginManager;
   private _voiceMode: boolean = false;
   private a2aClient: A2AClient;
 
@@ -112,6 +114,7 @@ export class LocalMcpServer {
     // SharePoint shares the same auth instance as Outlook (same MSAL token, extended scopes)
     this.sharepointTools = new SharePointTools(this.outlookTools.getAuth());
     this.skillsManager = new SkillsManager();
+    this.pluginManager = new PluginManager();
     this.a2aClient = new A2AClient();
   }
 
@@ -758,6 +761,76 @@ export class LocalMcpServer {
         },
       },
 
+      // Plugin marketplace tools
+      {
+        name: 'plugin_browse',
+        description: 'Browse available plugins from the Pluginfish marketplace. Returns plugin names, descriptions, components (skills, commands, MCP servers), and governance tier. Use to explore what plugins are available.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            category: {
+              type: 'string',
+              description: 'Filter by category (e.g. "productivity", "code-quality")',
+            },
+            group: {
+              type: 'string',
+              description: 'Filter by governance group (e.g. "foundation", "community")',
+            },
+            limit: {
+              type: 'number',
+              description: 'Max plugins to return (default: 20)',
+            },
+          },
+          required: [],
+        },
+      },
+      {
+        name: 'plugin_search',
+        description: 'Search the Pluginfish marketplace for plugins by keyword. Searches name, description, keywords, category, and component names.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: {
+              type: 'string',
+              description: 'Search query (keyword, plugin name, or topic)',
+            },
+            limit: {
+              type: 'number',
+              description: 'Max results to return (default: 10)',
+            },
+          },
+          required: ['query'],
+        },
+      },
+      {
+        name: 'plugin_install',
+        description: 'Install a plugin from the Pluginfish marketplace. Downloads its skills and commands to ~/.az-avatar/plugins/<name>/ and makes them available via skill_list/skill_activate.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Plugin name to install (exact match from marketplace)',
+            },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'plugin_uninstall',
+        description: 'Uninstall a marketplace plugin. Removes its skills, commands, and local files.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: {
+              type: 'string',
+              description: 'Plugin name to uninstall',
+            },
+          },
+          required: ['name'],
+        },
+      },
+
       // A2A Agent-to-Agent tools
       {
         name: 'a2a_discover_agents',
@@ -949,6 +1022,16 @@ export class LocalMcpServer {
         return this.skillUpdate(args as any);
       case 'skill_delete':
         return this.skillDelete(args.name as string);
+
+      // Plugin marketplace operations
+      case 'plugin_browse':
+        return this.pluginBrowse(args as any);
+      case 'plugin_search':
+        return this.pluginSearch(args.query as string, args.limit as number | undefined);
+      case 'plugin_install':
+        return this.pluginInstall(args.name as string);
+      case 'plugin_uninstall':
+        return this.pluginUninstall(args.name as string);
 
       // A2A Agent-to-Agent operations
       case 'a2a_discover_agents':
@@ -2388,6 +2471,81 @@ export class LocalMcpServer {
     }
     return {
       message: `Skill "${name}" deleted successfully.`,
+    };
+  }
+
+  // ─── Plugin marketplace tool implementations ─────────────────────────────
+
+  private async pluginBrowse(args: { category?: string; group?: string; limit?: number }): Promise<any> {
+    const result = await this.pluginManager.browse({
+      category: args.category,
+      group: args.group,
+      limit: args.limit,
+    });
+
+    return {
+      stats: result.stats,
+      count: result.plugins.length,
+      plugins: result.plugins.map(p => ({
+        name: p.name,
+        displayName: p.displayName,
+        description: p.description,
+        version: p.version,
+        governanceGroup: p.governanceGroup,
+        category: p.category,
+        author: p.author.name,
+        stars: p.source.stars,
+        repo: p.source.repo,
+        installed: this.pluginManager.isInstalled(p.name),
+        components: {
+          skills: p.components.skills.length,
+          commands: p.components.commands.length,
+          mcpServers: p.components.mcpServers.length,
+          hooks: p.components.hooks.length,
+        },
+      })),
+    };
+  }
+
+  private async pluginSearch(query: string, limit?: number): Promise<any> {
+    const plugins = await this.pluginManager.search(query, limit || 10);
+    return {
+      query,
+      count: plugins.length,
+      plugins: plugins.map(p => ({
+        name: p.name,
+        displayName: p.displayName,
+        description: p.description,
+        version: p.version,
+        governanceGroup: p.governanceGroup,
+        category: p.category,
+        author: p.author.name,
+        stars: p.source.stars,
+        repo: p.source.repo,
+        installed: this.pluginManager.isInstalled(p.name),
+        components: {
+          skills: p.components.skills.map(s => s.name),
+          commands: p.components.commands.map(c => c.name),
+          mcpServers: p.components.mcpServers.map(m => m.name),
+          hooks: p.components.hooks.length,
+        },
+      })),
+    };
+  }
+
+  private async pluginInstall(name: string): Promise<any> {
+    const installed = await this.pluginManager.install(name);
+    return {
+      message: `Plugin "${name}" installed successfully.`,
+      plugin: installed,
+      hint: 'Installed skills are now available via skill_list and skill_activate.',
+    };
+  }
+
+  private async pluginUninstall(name: string): Promise<any> {
+    this.pluginManager.uninstall(name);
+    return {
+      message: `Plugin "${name}" uninstalled successfully.`,
     };
   }
 
