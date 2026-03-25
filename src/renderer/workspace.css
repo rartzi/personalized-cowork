@@ -1001,30 +1001,31 @@
    ═══════════════════════════════════════════════════════════════ */
 
 @keyframes workspace-attention-blink {
-  0%, 100% { background-color: transparent; }
-  50% { background-color: rgba(255, 165, 0, 0.18); }
+  0%, 100% { color: inherit; }
+  50% { color: #f59e0b; }
 }
 
 .workspace-item.attention {
-  animation: workspace-attention-blink 1.5s ease-in-out infinite;
+  /* No background — only text blinks orange */
 }
 
 .workspace-item.attention .workspace-item-title {
-  color: #f59e0b;
+  animation: workspace-attention-blink 1.5s ease-in-out infinite;
 }
 
 .workspace-item.attention .workspace-item-icon {
-  color: #f59e0b;
+  animation: workspace-attention-blink 1.5s ease-in-out infinite;
 }
 
 /* When both streaming and attention are set, streaming takes priority */
-.workspace-item.streaming.attention {
+.workspace-item.streaming.attention .workspace-item-title,
+.workspace-item.streaming.attention .workspace-item-icon {
   animation: none;
 }
 
-/* After 60s blinking stops — solid orange until user opens the task */
+/* After 60s blinking stops — solid orange text until user opens the task */
 .workspace-item.attention-steady {
-  background-color: rgba(255, 165, 0, 0.12);
+  /* No background — only text is orange */
 }
 
 .workspace-item.attention-steady .workspace-item-title {
@@ -1036,10 +1037,6 @@
 }
 
 /* Streaming takes priority over steady attention */
-.workspace-item.streaming.attention-steady {
-  background-color: rgba(131, 0, 81, 0.08);
-}
-
 .workspace-item.streaming.attention-steady .workspace-item-title {
   color: var(--az-magenta);
 }
