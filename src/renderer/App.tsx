@@ -1700,6 +1700,15 @@ function App() {
     return () => { unsubTask(); unsubProject(); };
   }, [refreshTaskTabContent, refreshProjectTabContent, bumpWorkspaceRefresh]);
 
+  // Listen for external workspace changes (file watcher on _index.json files)
+  // This fires when tasks/projects are created externally (e.g. by the AI agent via write_file)
+  useEffect(() => {
+    const unsub = window.api.onWorkspaceChanged(() => {
+      bumpWorkspaceRefresh();
+    });
+    return () => unsub();
+  }, [bumpWorkspaceRefresh]);
+
 
 
 

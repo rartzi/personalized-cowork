@@ -424,6 +424,13 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('workspace:project-updated', handler);
   },
 
+  // Listen for external workspace changes (file watcher detected index file changes)
+  onWorkspaceChanged: (callback: () => void) => {
+    const handler = () => callback();
+    ipcRenderer.on('workspace:changed', handler);
+    return () => ipcRenderer.removeListener('workspace:changed', handler);
+  },
+
 
 
   resetContext: (id?: string): Promise<{ success: boolean; error?: string }> => {

@@ -30,6 +30,9 @@ const TASKS_INDEX = path.join(TASKS_DIR, '_index.json');
 const PROJECTS_DIR = path.join(AZ_AVATAR_DIR, 'projects');
 const PROJECTS_INDEX = path.join(PROJECTS_DIR, '_index.json');
 
+// Exported for file watcher in main process
+export { TASKS_INDEX, PROJECTS_INDEX };
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------

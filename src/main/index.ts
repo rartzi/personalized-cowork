@@ -17,6 +17,7 @@ import { repairMojibake } from '../shared/text-repair';
 import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
 import * as workspace from './workspace-manager';
+import { TASKS_INDEX, PROJECTS_INDEX } from './workspace-manager';
 import { fileLockManager, extractFilePath, WRITE_TOOLS } from './file-lock-manager';
 import { OutlookAuth } from './tools/outlook-auth';
 import { TrueFoundryAuth } from './truefoundry-auth';
@@ -4078,6 +4079,30 @@ app.whenReady().then(async () => {
   setupIpcHandlers();
   workspace.migrateWorkspaceLayout();
   createWindow();
+
+  // Watch workspace index files for external changes (e.g. agent creates tasks via write_file)
+  // Debounced to avoid rapid-fire events from multiple writes
+  let workspaceWatchDebounce: ReturnType<typeof setTimeout> | null = null;
+  const notifyWorkspaceChanged = () => {
+    if (workspaceWatchDebounce) clearTimeout(workspaceWatchDebounce);
+    workspaceWatchDebounce = setTimeout(() => {
+      mainWindow?.webContents.send('workspace:changed');
+    }, 500);
+  };
+  for (const indexPath of [TASKS_INDEX, PROJECTS_INDEX]) {
+    if (fs.existsSync(indexPath)) {
+      fs.watch(indexPath, { persistent: false }, (eventType) => {
+        if (eventType === 'change') notifyWorkspaceChanged();
+      });
+    }
+    // Also watch the parent directory to catch file creation (index may not exist yet)
+    const dir = path.dirname(indexPath);
+    if (fs.existsSync(dir)) {
+      fs.watch(dir, { persistent: false }, (eventType, filename) => {
+        if (filename === '_index.json') notifyWorkspaceChanged();
+      });
+    }
+  }
 
   // Start A2A server for agent-to-agent communication
   const settingsJson = loadSettings();
