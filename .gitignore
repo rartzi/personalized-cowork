@@ -33,3 +33,4 @@ npm-debug.log*
 *.asar
 assets/icon.iconset/
 release/
+node_modules
