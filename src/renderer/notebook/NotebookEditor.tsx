@@ -165,14 +165,14 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
-  // Silently set the kernel's working directory to the notebook's folder
+  // Silently set the kernel's working directory and sys.path to the notebook's folder
   const setCwd = useCallback(async (kernelId: string) => {
     if (!filePath) return;
     const dir = filePath.substring(0, filePath.lastIndexOf('/'));
     if (!dir) return;
     const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const code = `import os; os.chdir('${escaped}')`;
-    console.log(`[Notebook] Setting kernel cwd to: ${dir}`);
+    const code = `import os, sys; os.chdir('${escaped}'); _d = '${escaped}'; (_d not in sys.path) and sys.path.insert(0, _d)`;
+    console.log(`[Notebook] Setting kernel cwd and sys.path to: ${dir}`);
     await api.jupyterExecute(kernelId, code, '__cwd__');
   }, [filePath]);
 
