@@ -6,6 +6,7 @@ import rehypeRaw from 'rehype-raw';
 import rehypeKatex from 'rehype-katex';
 import Prism from 'prismjs';
 import MermaidBlock from './MermaidBlock';
+import { repairMojibake } from '../shared/text-repair';
 
 // ─── Language auto-detection heuristics ──────────────────────────────
 
@@ -318,7 +319,7 @@ const MessageList = React.memo(function MessageList({
               </div>
             )}
             <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
-              {message.content}
+              {repairMojibake(message.content)}
             </ReactMarkdown>
             {/* A2A inline reply */}
             {message.a2aTaskId && !message.a2aReplied && (
@@ -347,7 +348,7 @@ const MessageList = React.memo(function MessageList({
           <span className="message-role">{avatarName}</span>
           <div className="message-content">
             <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeRaw, rehypeKatex]} components={markdownComponents}>
-              {streamingContent}
+              {repairMojibake(streamingContent)}
             </ReactMarkdown>
             <span className="streaming-indicator" />
           </div>

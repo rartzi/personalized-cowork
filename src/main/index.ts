@@ -13,6 +13,7 @@ import { autoUpdater } from 'electron-updater';
 import * as log from 'electron-log';
 import { WhisperService } from './whisper-service';
 import { A2AServer } from './tools/a2a-server';
+import { repairMojibake } from '../shared/text-repair';
 import { jupyterService } from './jupyter-service';
 import { A2AClient } from './tools/a2a-client';
 import * as workspace from './workspace-manager';
@@ -1451,7 +1452,7 @@ async function chatStreamWithTools(
           taskWorktreePath = linkedTask.worktreePath;
           const wtAttr = linkedTask.worktreePath ? ` workingDirectory="${linkedTask.worktreePath}"` : '';
           const wtBranch = linkedTask.worktreeBranch ? ` branch="${linkedTask.worktreeBranch}"` : '';
-          taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}${wtAttr}${wtBranch}>\n# ${linkedTask.title}\n${linkedTask.body || '(empty task card)'}\n</task_context>\n`;
+          taskContextBlock = `\n<task_context id="${linkedTask.id}" status="${linkedTask.status}"${linkedTask.projectId ? ` project="${linkedTask.projectId}"` : ''}${wtAttr}${wtBranch}>\n# ${repairMojibake(linkedTask.title)}\n${repairMojibake(linkedTask.body || '(empty task card)')}\n</task_context>\n`;
         }
       } catch { /* task lookup failed — proceed without context */ }
     }
