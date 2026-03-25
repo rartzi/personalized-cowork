@@ -4356,7 +4356,13 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('window-all-closed', () => {
+app.on('window-all-closed', async () => {
+  // Stop all managed MCP server child processes to prevent orphans
+  if (toolDiscovery) {
+    await toolDiscovery.shutdown().catch(err =>
+      console.error('Error shutting down MCP servers:', err)
+    );
+  }
   // Stop Jupyter server
   jupyterService.stopServer().catch(() => {});
   // Stop A2A server

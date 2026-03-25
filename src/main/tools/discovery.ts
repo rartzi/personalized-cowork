@@ -368,5 +368,11 @@ export class ToolDiscoveryService {
     return this.cachedTools || [];
   }
 
-
+  /**
+   * Shutdown: stop all managed MCP server child processes.
+   * Call on app quit to prevent orphaned processes.
+   */
+  async shutdown(): Promise<void> {
+    await this.localMcpServer.shutdown();
+  }
 }

@@ -17,7 +17,7 @@ export interface SkillFrontmatter {
   resources?: string[];
 }
 
-export type SkillSource = 'built-in' | 'personal' | 'enterprise';
+export type SkillSource = 'built-in' | 'personal' | 'enterprise' | 'marketplace';
 
 export interface SkillDefinition {
   frontmatter: SkillFrontmatter;
@@ -39,12 +39,16 @@ export interface SkillCatalogEntry {
 export class SkillsManager {
   private localSkillsDir: string;
   private builtinSkillsDir: string;
+  private pluginsDir: string;
   private skillCache: Map<string, SkillDefinition> = new Map();
   private activeSkills: Set<string> = new Set();
 
   constructor() {
     // Personal skills live in ~/.az-avatar/skills/
     this.localSkillsDir = path.join(AZ_AVATAR_DIR, 'skills');
+    
+    // Marketplace plugins live in ~/.az-avatar/plugins/
+    this.pluginsDir = path.join(AZ_AVATAR_DIR, 'plugins');
     
     // Built-in skills shipped with the app
     // In dev: <project>/skills/  |  In production: <app>/Contents/Resources/skills/
@@ -178,6 +182,34 @@ export class SkillsManager {
     }
 
     // TODO: Phase 3 — discover enterprise skills from AI Gateway
+
+    // 3. Scan marketplace plugins (~/.az-avatar/plugins/<name>/skills/ and /commands/)
+    //    Marketplace skills do NOT override built-in or personal skills
+    const pluginFiles = this.findSkillFiles(this.pluginsDir);
+    for (const { skillMdPath, dirPath } of pluginFiles) {
+      try {
+        const content = fs.readFileSync(skillMdPath, 'utf-8');
+        const parsed = this.parseSkillMd(content);
+        if (parsed) {
+          // Only add if no built-in/personal skill has the same name
+          if (!this.skillCache.has(parsed.frontmatter.name)) {
+            const skill: SkillDefinition = {
+              frontmatter: parsed.frontmatter,
+              body: parsed.body,
+              filePath: skillMdPath,
+              dirPath,
+              source: 'marketplace',
+            };
+            skills.push(skill);
+            this.skillCache.set(parsed.frontmatter.name, skill);
+          }
+        }
+      } catch {
+        // Skip unreadable files
+      }
+    }
+
+    // TODO: Phase 4 — discover enterprise skills from AI Gateway
 
     return skills;
   }
