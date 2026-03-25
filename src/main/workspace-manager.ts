@@ -23,6 +23,7 @@ import {
   CreateTaskParams, UpdateTaskParams,
   CreateProjectParams, UpdateProjectParams,
 } from '../shared/workspace-types';
+import { repairMojibake } from '../shared/text-repair';
 
 const TASKS_DIR = path.join(AZ_AVATAR_DIR, 'tasks');
 const TASKS_INDEX = path.join(TASKS_DIR, '_index.json');
@@ -105,13 +106,16 @@ function toMarkdown(frontmatter: Record<string, any>, body: string): string {
 
 /** Parse YAML frontmatter + body from a .md string (simple parser, no lib needed) */
 function parseMarkdown(content: string): { frontmatter: Record<string, any>; body: string } {
+  // Repair any mojibake (UTF-8 decoded as cp1252/Latin-1) before parsing
+  const safeContent = repairMojibake(content);
+
   const fm: Record<string, any> = {};
-  if (!content.startsWith('---')) return { frontmatter: fm, body: content };
+  if (!safeContent.startsWith('---')) return { frontmatter: fm, body: safeContent };
 
-  const endIdx = content.indexOf('\n---', 3);
-  if (endIdx === -1) return { frontmatter: fm, body: content };
+  const endIdx = safeContent.indexOf('\n---', 3);
+  if (endIdx === -1) return { frontmatter: fm, body: safeContent };
 
-  const fmBlock = content.slice(4, endIdx).trim();
+  const fmBlock = safeContent.slice(4, endIdx).trim();
   let currentKey = '';
 
   for (const line of fmBlock.split('\n')) {
@@ -132,7 +136,7 @@ function parseMarkdown(content: string): { frontmatter: Record<string, any>; bod
     }
   }
 
-  const body = content.slice(endIdx + 4).replace(/^\n/, '');
+  const body = safeContent.slice(endIdx + 4).replace(/^\n/, '');
   return { frontmatter: fm, body };
 }
 

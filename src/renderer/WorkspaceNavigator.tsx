@@ -5,6 +5,7 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { TaskMeta, ProjectMeta, TaskStatus, ProjectStatus } from '../shared/workspace-types';
+import { repairMojibake } from '../shared/text-repair';
 
 // --- Types ---
 
@@ -530,7 +531,7 @@ export default function WorkspaceNavigator({
             <span
               className="workspace-item-title"
               onDoubleClick={(e) => { e.stopPropagation(); setRenamingId(project.id); }}
-            >{project.title}</span>
+            >{repairMojibake(project.title)}</span>
           )}
           <button
             className="workspace-expand-btn"
@@ -627,7 +628,7 @@ export default function WorkspaceNavigator({
           <span
             className="workspace-item-title"
             onDoubleClick={(e) => { e.stopPropagation(); setRenamingId(task.id); }}
-          >{task.title}</span>
+          >{repairMojibake(task.title)}</span>
         )}
         <span className="workspace-drag-handle" title="Drag to move">⠿</span>
       </div>
