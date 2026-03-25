@@ -1022,6 +1022,32 @@
   animation: none;
 }
 
+/* After 60s blinking stops — solid orange until user opens the task */
+.workspace-item.attention-steady {
+  background-color: rgba(255, 165, 0, 0.12);
+}
+
+.workspace-item.attention-steady .workspace-item-title {
+  color: #f59e0b;
+}
+
+.workspace-item.attention-steady .workspace-item-icon {
+  color: #f59e0b;
+}
+
+/* Streaming takes priority over steady attention */
+.workspace-item.streaming.attention-steady {
+  background-color: rgba(131, 0, 81, 0.08);
+}
+
+.workspace-item.streaming.attention-steady .workspace-item-title {
+  color: var(--az-magenta);
+}
+
+.workspace-item.streaming.attention-steady .workspace-item-icon {
+  color: var(--az-magenta);
+}
+
 /* ═══════════════════════════════════════════════════════════════
    DRAG & DROP (move tasks between projects/standalone)
    ═══════════════════════════════════════════════════════════════ */

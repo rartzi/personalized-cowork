@@ -813,6 +813,7 @@ function App() {
   const [stoppingConversationIds, setStoppingConversationIds] = useState<Set<string>>(new Set());
   // Tracks conversations that finished streaming and need user attention (orange blink for 60s)
   const [attentionConversationIds, setAttentionConversationIds] = useState<Set<string>>(new Set());
+  const [attentionSteadyConversationIds, setAttentionSteadyConversationIds] = useState<Set<string>>(new Set());
   const attentionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   // Setup / first-run state
@@ -1423,13 +1424,14 @@ function App() {
           // Clear any existing timer for this conversation
           const existingTimer = attentionTimersRef.current.get(chunkConvId);
           if (existingTimer) clearTimeout(existingTimer);
-          // Auto-clear after 60 seconds
+          // After 60s, stop blinking but keep solid orange until user opens it
           const timer = setTimeout(() => {
             setAttentionConversationIds(prev => {
               const next = new Set(prev);
               next.delete(chunkConvId);
               return next;
             });
+            setAttentionSteadyConversationIds(prev => new Set(prev).add(chunkConvId));
             attentionTimersRef.current.delete(chunkConvId);
           }, 60_000);
           attentionTimersRef.current.set(chunkConvId, timer);
@@ -1912,9 +1914,14 @@ function App() {
   }, []);
 
 
-  /** Clear the orange attention blink for a conversation (e.g., when user clicks on it) */
+  /** Clear the orange attention indicator for a conversation (e.g., when user clicks on it) */
   const handleClearAttention = useCallback((conversationId: string) => {
     setAttentionConversationIds(prev => {
+      const next = new Set(prev);
+      next.delete(conversationId);
+      return next;
+    });
+    setAttentionSteadyConversationIds(prev => {
       const next = new Set(prev);
       next.delete(conversationId);
       return next;
@@ -2944,6 +2951,7 @@ function App() {
             conversationList={conversationList}
             streamingConversationIds={streamingConversationIds}
             attentionConversationIds={attentionConversationIds}
+            attentionSteadyConversationIds={attentionSteadyConversationIds}
             onClearAttention={handleClearAttention}
             refreshKey={workspaceRefreshKey}
             onClose={() => setShowWorkspaceNav(false)}
