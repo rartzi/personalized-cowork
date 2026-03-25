@@ -9,8 +9,8 @@
   "role": "Your Role",
   "organisation": "Your Organisation",
   "AI Gateway": {
-    "AI Gateway URL": "https://your-ai-gateway-url",
+    "AI Gateway URL": "https://v1.ai-gw.astrazeneca.net/api/llm",
     "AI Gateway Key": "your-api-key-here",
-    "AI Model": "anthropic/claude-sonnet-4-20250514"
+    "AI Model": "aws-bedrock/us.anthropic.claude-opus-4-6-v1"
   }
 }

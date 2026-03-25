@@ -1417,14 +1417,14 @@ function App() {
           }
         }
 
-        // Flag this conversation for attention (orange blink in navigator for 60s)
+        // Flag this conversation for attention (orange blink in navigator for 10s)
         // This helps the user notice when a background task finishes and needs input
         if (chunkConvId) {
           setAttentionConversationIds(prev => new Set(prev).add(chunkConvId));
           // Clear any existing timer for this conversation
           const existingTimer = attentionTimersRef.current.get(chunkConvId);
           if (existingTimer) clearTimeout(existingTimer);
-          // After 60s, stop blinking but keep solid orange until user opens it
+          // After 10s, stop blinking but keep solid orange until user opens it
           const timer = setTimeout(() => {
             setAttentionConversationIds(prev => {
               const next = new Set(prev);
@@ -1433,7 +1433,7 @@ function App() {
             });
             setAttentionSteadyConversationIds(prev => new Set(prev).add(chunkConvId));
             attentionTimersRef.current.delete(chunkConvId);
-          }, 60_000);
+          }, 10_000);
           attentionTimersRef.current.set(chunkConvId, timer);
         }
       }
