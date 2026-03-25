@@ -2169,7 +2169,7 @@ async function chatStreamWithTools(
                 // Execute the tool (local or MCP)
                 const result = await executeTool(toolData.name, toolArgs);
 
-                // Check if result contains image(s) (e.g., screenshot)
+                // Check if result contains image(s) (tools returning __image/__images)
                 const hasSingleImage = result && typeof result === 'object' && result.__image && result.imageDataUrl;
                 const hasMultipleImages = result && typeof result === 'object' && result.__images && result.imageDataUrls;
                 const hasImage = hasSingleImage || hasMultipleImages;

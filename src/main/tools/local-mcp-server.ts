@@ -829,36 +829,6 @@ export class LocalMcpServer {
       },
 
       // Outlook tools (delegated)
-      // Screenshot tool
-      {
-        name: 'take_screenshot',
-        description: 'Take a screenshot of all displays. Returns JPEG images. To reduce context bloat, use the crop parameter to capture only a specific region. Workflow: (1) first call without crop to see the full screen, (2) identify the region of interest, (3) call again with crop coordinates to get just that region.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            crop: {
-              type: 'object',
-              description: 'Crop to a specific region (in pixels, relative to the 1200px-wide resized image). Omit to capture full screen.',
-              properties: {
-                x: { type: 'number', description: 'Left offset in pixels' },
-                y: { type: 'number', description: 'Top offset in pixels' },
-                width: { type: 'number', description: 'Width in pixels' },
-                height: { type: 'number', description: 'Height in pixels' },
-              },
-              required: ['x', 'y', 'width', 'height'],
-            },
-            displayIndex: {
-              type: 'number',
-              description: 'Capture only this display (0-based). Omit to capture all displays.',
-            },
-          },
-          required: [],
-        },
-      },
-
-      // speak tool removed — TTS is now handled automatically in the agentic loop
-      // when voice mode is on, instead of relying on the LLM to call it
-
       ...this.outlookTools.getToolDefinitions(),
       // SharePoint tools (delegated, shares auth with Outlook)
       ...this.sharepointTools.getToolDefinitions(),
@@ -931,10 +901,6 @@ export class LocalMcpServer {
         return this.xlsxRead(args.path as string, args.sheet as string | undefined);
       case 'xlsx_add_comments':
         return this.xlsxAddComments(args.path as string, args.comments as any[], args.author as string | undefined);
-      // Screenshot
-      case 'take_screenshot':
-        return this.takeScreenshot(args.crop as any, args.displayIndex as number | undefined);
-      // speak tool removed — TTS is now auto-triggered in the agentic loop
 
       // Skills operations
       case 'skill_list':
@@ -2278,15 +2244,6 @@ export class LocalMcpServer {
       throw new Error(`Failed to add comments to Excel spreadsheet: ${message}`);
     }
   }
-  /**
-   * Take a screenshot of each display using Python + macOS Core Graphics.
-   * Only captures visible (on-screen) windows — no hidden windows behind others.
-   * Each display is captured at full Retina resolution, then resized to 1200px wide.
-   * Saved as JPEG (quality 0.7) to keep base64 payload under ~500KB per display.
-   * Supports optional cropping to reduce context bloat — crop coordinates are in
-   * pixels relative to the 1200px-wide resized image.
-   * Safety cap: images >800KB base64 are dropped to prevent oversized API requests.
-   */
   // ─── Skills tool implementations ─────────────────────────────────────────
 
   private async skillList(): Promise<any> {
@@ -2475,96 +2432,6 @@ export class LocalMcpServer {
       throw new Error(`Failed to get task ${taskId} from ${url}: ${msg}`);
     }
   }
-
-  private async takeScreenshot(crop?: { x: number; y: number; width: number; height: number }, displayIndex?: number): Promise<any> {
-    try {
-      const images: string[] = [];
-      const tmpDir = '/tmp/az-avatar-screenshots';
-      // __dirname is dist/main/tools/ at runtime, so go up 3 levels to project root
-      const scriptPath = path.join(__dirname, '../../../scripts/screenshot.py');
-
-      // Build crop arg for Python script: "x,y,w,h" or "none"
-      const cropArg = crop ? `${crop.x},${crop.y},${crop.width},${crop.height}` : 'none';
-
-      // Try Python Core Graphics script first (accurate visible-only capture)
-      // Width=1200, JPEG quality=0.7 to keep base64 payload under ~500KB per display
-      try {
-        const { stdout } = await execAsync(`python3 "${scriptPath}" "${tmpDir}" 1200 0.7 ${cropArg}`, shellOptions());
-        const result = JSON.parse(stdout.trim());
-
-        if (result.displays && result.displays.length > 0) {
-          // Filter to specific display if requested
-          const displays = displayIndex !== undefined
-            ? result.displays.filter((_: any, i: number) => i === displayIndex)
-            : result.displays;
-
-          for (const display of displays) {
-            try {
-              const imageBuffer = await fs.readFile(display.path);
-              const base64 = imageBuffer.toString('base64');
-              const mimeType = display.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png';
-              images.push(`data:${mimeType};base64,${base64}`);
-              await fs.unlink(display.path).catch(() => {});
-            } catch {
-              // Skip failed reads
-            }
-          }
-        }
-      } catch (pythonErr) {
-        console.warn('[Screenshot] Python script failed, will try screencapture fallback:', pythonErr);
-      }
-
-      // Fallback: if Python script failed or produced no images, use screencapture
-      if (images.length === 0) {
-        await fs.mkdir(tmpDir, { recursive: true });
-        const tmpPath = `${tmpDir}/fallback.jpg`;
-        // -x = no sound, -t jpg = JPEG format
-        await execAsync(`screencapture -x -t jpg "${tmpPath}"`, shellOptions());
-        const imageBuffer = await fs.readFile(tmpPath);
-        const base64 = imageBuffer.toString('base64');
-        images.push(`data:image/jpeg;base64,${base64}`);
-        await fs.unlink(tmpPath).catch(() => {});
-      }
-
-      // Safety: cap total base64 size to prevent oversized API requests
-      // Each image data URL should be under ~800KB; skip any that are too large
-      const MAX_IMAGE_SIZE = 800_000; // ~800KB per image
-      const safeImages = images.filter(img => {
-        if (img.length > MAX_IMAGE_SIZE) {
-          console.warn(`[Screenshot] Skipping oversized image (${(img.length / 1024).toFixed(0)}KB > ${(MAX_IMAGE_SIZE / 1024).toFixed(0)}KB limit)`);
-          return false;
-        }
-        return true;
-      });
-
-      if (safeImages.length === 0) {
-        return {
-          __image: false,
-          text: 'Screenshot captured but image was too large to include. The screenshot was taken at the current screen resolution.',
-        };
-      }
-
-      // Return multiple images
-      const cropHint = crop ? '' : ' To reduce context, call take_screenshot again with crop coordinates (x, y, width, height in pixels relative to this 1200px-wide image) to capture only the region of interest.';
-      if (safeImages.length === 1) {
-        return {
-          __image: true,
-          text: `Screenshot captured (1 display).${cropHint}`,
-          imageDataUrl: safeImages[0],
-        };
-      } else {
-        return {
-          __images: true,
-          text: `Screenshots captured (${safeImages.length} displays).${cropHint}`,
-          imageDataUrls: safeImages,
-        };
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      throw new Error(`Failed to take screenshot: ${message}`);
-    }
-  }
-
   /**
   /**
    * Speak text aloud using macOS say command (text-to-speech).
