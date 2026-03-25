@@ -1665,10 +1665,14 @@ function App() {
     });
     return () => unsubscribe();
   }, []);
-  // Listen for context usage updates from main process
+  // Listen for context usage updates from main process (only apply to the active conversation)
   useEffect(() => {
-    const unsubscribe = window.api.onContextUsage((data) => {
-      setContextUsage(data);
+    const unsubscribe = window.api.onContextUsage((data: { percent: number; tokens: number; maxTokens: number; conversationId?: string }) => {
+      // Only update indicator if the event belongs to the currently visible conversation
+      // (or if no conversationId is provided, for backwards compatibility)
+      if (!data.conversationId || data.conversationId === activeConversationIdRef.current) {
+        setContextUsage(data);
+      }
     });
     return () => unsubscribe();
   }, []);

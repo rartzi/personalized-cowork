@@ -963,13 +963,33 @@ function validateMessagesJSON(messages: any[]): string | null {
 let lastKnownInputTokens = 0;
 let lastKnownCharsPerToken = CHARS_PER_TOKEN;
 
-/** Cached context breakdown — populated at each context-usage emit so the breakdown popup
- *  shows the EXACT same data as the indicator circle, not a stale recalculation from disk. */
-let lastContextBreakdown: {
+/** Cached context breakdowns — keyed by conversationId so each conversation has its own
+ *  breakdown that matches its indicator circle. Populated at each context-usage emit and
+ *  by computeContextUsage (conversation switch). */
+const contextBreakdownCache = new Map<string, {
   breakdown: Record<string, { chars: number; tokens: number; label: string }>;
   total: { chars: number; tokens: number; maxTokens: number };
   messageCount: number;
-} | null = null;
+}>();
+
+/** Helper to get/set the cached breakdown for a conversation */
+function getCachedBreakdown(convId?: string) {
+  return convId ? contextBreakdownCache.get(convId) : undefined;
+}
+function setCachedBreakdown(convId: string | undefined, data: {
+  breakdown: Record<string, { chars: number; tokens: number; label: string }>;
+  total: { chars: number; tokens: number; maxTokens: number };
+  messageCount: number;
+}) {
+  if (convId) {
+    contextBreakdownCache.set(convId, data);
+    // Limit cache size — keep last 20 conversations
+    if (contextBreakdownCache.size > 20) {
+      const oldest = contextBreakdownCache.keys().next().value;
+      if (oldest) contextBreakdownCache.delete(oldest);
+    }
+  }
+}
 
 /** Hardcoded system prompt — shared between handleChat and computeContextUsage for accurate measurement */
 const HARDCODED_SYSTEM_PROMPT = `You are AZ Avatar, an AI assistant running as a local Electron app.
@@ -1204,7 +1224,7 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
       const componentSum = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + toolsPromptChars + toolDefsSize + skillsCatChars + recentMsgsChars;
       const overheadChars = Math.max(0, totalChars - componentSum);
 
-      lastContextBreakdown = {
+      setCachedBreakdown(conversationId, {
         messageCount: recentMessages.length,
         total: { chars: totalChars, tokens, maxTokens: MODEL_CONTEXT_WINDOW },
         breakdown: {
@@ -1219,7 +1239,7 @@ function computeContextUsage(messages: any[], conversationId?: string): { percen
           messages: { chars: recentMsgsChars, tokens: toTokens(recentMsgsChars), label: `Conversation Messages (${recentMessages.length} msgs)` },
           misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'JSON/structural overhead' },
         },
-      };
+      });
     }
 
     return { percent, tokens, maxTokens: MODEL_CONTEXT_WINDOW };
@@ -1683,7 +1703,7 @@ async function chatStreamWithTools(
       const contextTokens = Math.floor(totalPayloadWithTools / cpt);
       const contextPercent = Math.min(100, Math.round((contextTokens / MODEL_CONTEXT_WINDOW) * 100));
       console.log(`API request payload: ~${(payloadSize / 1024).toFixed(0)}KB + tools ${(toolDefsChars / 1024).toFixed(0)}KB = ${(totalPayloadWithTools / 1024).toFixed(0)}KB, ${trimmedMessages.length} messages, ~${contextTokens} tokens (${contextPercent}%)`);
-      mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW });
+      mainWindow?.webContents.send('context-usage', { percent: contextPercent, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW, conversationId });
 
       // Cache breakdown so get-context-breakdown returns the EXACT same data as the indicator
       {
@@ -1702,7 +1722,7 @@ async function chatStreamWithTools(
         const componentSum = settingsChars + hardcodedChars + userPromptChars + ltmChars + stmChars + taskChars + toolsInPromptChars + toolDefsChars + skillsCatalogChars + voiceChars + messagesChars;
         const overheadChars = Math.max(0, totalPayloadWithTools - componentSum);
 
-        lastContextBreakdown = {
+        setCachedBreakdown(conversationId, {
           messageCount: nonSysMsgs.length,
           total: { chars: totalPayloadWithTools, tokens: contextTokens, maxTokens: MODEL_CONTEXT_WINDOW },
           breakdown: {
@@ -1719,7 +1739,7 @@ async function chatStreamWithTools(
             messages: { chars: messagesChars, tokens: toTokens(messagesChars), label: `Conversation Messages (${nonSysMsgs.length} msgs)` },
             misc: { chars: overheadChars, tokens: toTokens(overheadChars), label: 'JSON/structural overhead' },
           },
-        };
+        });
       }
 
       // Proactive size guard: if payload is still too large, reduce progressively
@@ -2015,16 +2035,17 @@ async function chatStreamWithTools(
               console.log(`Calibrated chars/token: ${lastKnownCharsPerToken.toFixed(2)} (${(estimatedChars/1024).toFixed(1)}KB / ${inputTokens} tokens)`);
             }
             const realPercent = Math.min(100, Math.round((inputTokens / MODEL_CONTEXT_WINDOW) * 100));
-            mainWindow?.webContents.send('context-usage', { percent: realPercent, tokens: inputTokens, maxTokens: MODEL_CONTEXT_WINDOW });
+            mainWindow?.webContents.send('context-usage', { percent: realPercent, tokens: inputTokens, maxTokens: MODEL_CONTEXT_WINDOW, conversationId });
 
             // Update cached breakdown with REAL token counts (recalculate component tokens with calibrated cpt)
-            if (lastContextBreakdown) {
+            const cachedBd = getCachedBreakdown(conversationId);
+            if (cachedBd) {
               const realCpt = lastKnownCharsPerToken;
               const toRealTokens = (chars: number) => Math.floor(chars / realCpt);
-              for (const comp of Object.values(lastContextBreakdown.breakdown)) {
+              for (const comp of Object.values(cachedBd.breakdown)) {
                 comp.tokens = toRealTokens(comp.chars);
               }
-              lastContextBreakdown.total.tokens = inputTokens;
+              cachedBd.total.tokens = inputTokens;
             }
           }
         }
@@ -3365,14 +3386,16 @@ function setupIpcHandlers() {
   // Get detailed context window breakdown — per-component token counts (real measurements, no estimates)
   ipcMain.handle('get-context-breakdown', async (_event, conversationId?: string) => {
     try {
-      // Return the cached breakdown if available — this is the EXACT data that matches the indicator circle.
-      // The cache is populated at every context-usage emit (handleChat, computeContextUsage).
+      // Return the cached breakdown for this specific conversation — matches the indicator circle exactly.
+      // The cache is keyed by conversationId, populated at every context-usage emit and conversation switch.
       // Only fall back to recalculation if no cache exists (e.g., app just started, no messages sent yet).
-      if (lastContextBreakdown) {
+      const targetConvId = conversationId || loadConversationsIndex().activeId;
+      const cached = getCachedBreakdown(targetConvId);
+      if (cached) {
         return {
           success: true,
-          breakdown: lastContextBreakdown.breakdown,
-          total: lastContextBreakdown.total,
+          breakdown: cached.breakdown,
+          total: cached.total,
         };
       }
 
