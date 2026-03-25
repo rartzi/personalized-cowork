@@ -147,6 +147,16 @@
   border-right: 3px solid var(--az-magenta);
 }
 
+/* Selected task highlighted in blue for clear visual distinction */
+.workspace-item.task.active {
+  background-color: rgba(59, 130, 246, 0.18);
+  border-right: 3px solid #3b82f6;
+}
+
+.workspace-item.task.active .workspace-item-title {
+  color: #93c5fd;
+}
+
 .workspace-item.nested {
   padding-left: 48px;
 }
