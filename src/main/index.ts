@@ -75,13 +75,33 @@ let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
 
 /**
+ * Model family detection helpers.
+ * Used to branch API parameters that differ between Claude, GPT, and Gemini.
+ */
+function isClaudeModel(): boolean {
+  const m = AZ_AVATAR_AI_MODEL.toLowerCase();
+  return m.includes('claude') || m.includes('anthropic');
+}
+function isGeminiModel(): boolean {
+  const m = AZ_AVATAR_AI_MODEL.toLowerCase();
+  return m.includes('gemini');
+}
+
+/**
  * Returns the correct max-tokens parameter for the current model.
- * Claude/Anthropic models use `max_tokens`, GPT/OpenAI models use `max_completion_tokens`.
+ * Claude/Anthropic models use `max_tokens`, GPT/OpenAI and Gemini use `max_completion_tokens`.
  */
 function getMaxTokensParam(limit: number): { max_tokens?: number; max_completion_tokens?: number } {
-  const model = AZ_AVATAR_AI_MODEL.toLowerCase();
-  const isClaude = model.includes('claude') || model.includes('anthropic');
-  return isClaude ? { max_tokens: limit } : { max_completion_tokens: limit };
+  return isClaudeModel() ? { max_tokens: limit } : { max_completion_tokens: limit };
+}
+
+/**
+ * Returns stream_options if supported by the current model.
+ * Gemini's OpenAI-compat layer may not support stream_options.include_usage.
+ * Claude and GPT both support it.
+ */
+function getStreamOptions(): { stream_options?: { include_usage: boolean } } {
+  return isGeminiModel() ? {} : { stream_options: { include_usage: true } };
 }
 
 
@@ -1724,7 +1744,7 @@ async function chatStreamWithTools(
           ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
           ...getMaxTokensParam(16384),
           stream: true,
-          stream_options: { include_usage: true },
+          ...getStreamOptions(),
         });
       } catch (apiError) {
         const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
@@ -1936,7 +1956,7 @@ async function chatStreamWithTools(
           }
         }
 
-        // Capture real token usage from the API (last chunk when stream_options.include_usage is set)
+        // Capture real token usage from the API (last chunk when stream_options.include_usage is set — Claude and GPT only)
         if ((chunk as any).usage) {
           const usage = (chunk as any).usage;
           const inputTokens = usage.prompt_tokens || usage.input_tokens || 0;
@@ -1973,8 +1993,11 @@ async function chatStreamWithTools(
         if (finishReason) {
           console.log(`Finished with reason: ${finishReason}`);
 
-          // If we got tool calls, execute them and continue
-          if (finishReason === 'tool_calls' && toolCallsMap.size > 0) {
+          // If we got tool calls, execute them and continue.
+          // Claude returns finish_reason='tool_calls', but GPT and Gemini return
+          // 'stop' even when tool_calls are present — so we check toolCallsMap
+          // regardless of the finish_reason value.
+          if (toolCallsMap.size > 0) {
             console.log(`Executing ${toolCallsMap.size} tool(s)...`);
 
             // Add assistant message with tool calls to history
