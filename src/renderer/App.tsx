@@ -3006,6 +3006,7 @@ function App() {
             onClose={() => setActiveProjectId(null)}
             onResetContext={handleResetContext}
             contextUsage={contextUsage}
+            conversationId={activeConversationId}
           />
         )}
         {/* Task header bar when working on a task */}
@@ -3024,6 +3025,7 @@ function App() {
             }}
             onResetContext={handleResetContext}
             contextUsage={contextUsage}
+            conversationId={activeConversationId}
           />
         )}
         {/* Minimal header bar when no task/project is active — just shows reset context */}
