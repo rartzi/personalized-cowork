@@ -3400,6 +3400,7 @@ body {
   border-radius: 6px;
   transition: all 0.15s;
   margin-left: -4px;
+  -webkit-app-region: no-drag;
 }
 
 .voice-settings-btn:hover {
