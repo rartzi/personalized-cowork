@@ -71,7 +71,7 @@ Use `workspace_create_project` to create the project:
 
 ### Phase 3: Create Chapter Tasks
 
-Create **9 tasks** under the Tutorial project using `workspace_create_task`. Each task body uses this template structure:
+Create **10 tasks** under the Tutorial project using `workspace_create_task`. Each task body uses this template structure:
 
 ```markdown
 # {Chapter Title}
@@ -98,9 +98,37 @@ Copy and paste any of these into the chat to see it in action:
 
 **IMPORTANT**: Make all 9 `workspace_create_task` calls in parallel (no dependencies between them). Pass the `projectId` from the project creation result.
 
-Here are the 9 chapters. Personalize examples to the user's role (from settings.json `role`):
+Here are the 10 chapters (Chapter 0 is about vision/architecture, Chapters 1-9 are hands-on capabilities). Personalize examples to the user's role (from settings.json `role`):
 
 ---
+
+#### Chapter 0: 🌟 The Vision — Why AZ-Avatar Exists
+**Title**: `🌟 Chapter 0: The Vision — Why AZ-Avatar Exists`
+**Body content**:
+- **The Problem**: Corporate AI tools (Copilot, ChatGPT Enterprise) are owned by the company. If you encode your expertise into them, you become *more replaceable*, not more valuable. Your know-how feeds the corporate system — you get nothing back if you leave.
+- **The Solution**: AZ-Avatar flips this. It's a **personal AI agent that belongs to YOU** — your memory, your skills, your conversations all run locally on your machine. The more you teach your avatar, the more valuable **you** become. It's your representation in the agentic world.
+- **Architecture Overview**:
+  - **Electron desktop app** — runs locally, not in a browser. Full machine access (files, terminal, git).
+  - **AI Gateway** — connects to enterprise LLMs (Claude, GPT) through AstraZeneca's secure gateway. No data leaves the corporate network.
+  - **Memory system** — Two-tier: *long-term memory* (persists across all conversations, stored as markdown topic files) and *short-term memory* (per-conversation context that survives the sliding context window).
+  - **Skills** — Reusable instruction sets that encode expertise. Like recipes that guide the avatar through complex tasks consistently. You can create, share, and install skills.
+  - **MCP protocol** — "USB-C for AI" — a universal standard to plug into any service (Jira, Confluence, ServiceNow, Databricks, internal APIs).
+  - **A2A protocol** — Google's Agent-to-Agent protocol. Your avatar can discover and collaborate with other avatars on the network. Each publishes an Agent Card describing its capabilities.
+  - **Workspace** — Projects and tasks with full lifecycle management. Each task gets its own git worktree for safe parallel development.
+- **Key Principles**:
+  - *Chat is work* — every conversation produces real artifacts (documents, code, emails, decisions)
+  - *The agent is yours* — you own your data, your memory, your skills
+  - *Agents collaborate* — avatars talk to each other via A2A, specializing in different domains
+  - *Tools, not toys* — real file system access, real git, real terminal, real Outlook — not sandboxed demos
+- Prompts to try:
+  1. "What do you know about me so far?"
+  2. "Explain your memory architecture — how do you remember things across conversations?"
+  3. "What's the difference between skills, MCPs, and A2A agents?"
+  4. "Show me a diagram of your architecture"
+
+---
+
+
 
 #### Chapter 1: 📋 The Editor
 **Title**: `📋 Chapter 1: The Editor — Your Visual Canvas`
@@ -230,7 +258,7 @@ Here are the 9 chapters. Personalize examples to the user's role (from settings.
 
 After all tasks are created, send a chat message:
 
-1. Confirm: "✅ Your Tutorial project is ready! I've created 9 chapters in the sidebar."
+1. Confirm: "✅ Your Tutorial project is ready! I've created 10 chapters in the sidebar."
 2. Explain how to navigate: "Click any chapter in the **Navigator** (left sidebar) to open it. Each task card has suggested prompts you can copy-paste into the chat."
 3. Mention that the tutorial tasks are **real tasks** — they can be archived or deleted when done, or kept as reference.
 4. Highlight key capabilities personalized to their role.
@@ -239,7 +267,7 @@ After all tasks are created, send a chat message:
 
 ## Guidelines
 - Do ALL phases in a SINGLE response — don't ask "shall I continue?" between phases
-- **Create all 9 tasks in parallel** after the project is created (they only depend on projectId)
+- **Create all 10 tasks in parallel** after the project is created (they only depend on projectId)
 - The editor welcome card must be visually stunning (Phase 1)
 - **Personalize everything dynamically** — read the user's name from `settings.json user.name`, their role from `settings.json role`, and the avatar's name from `settings.json avatar.name`. NEVER hardcode specific names or roles.
 - Use examples relevant to the user's role throughout the task cards
