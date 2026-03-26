@@ -209,11 +209,14 @@ contextBridge.exposeInMainWorld('api', {
   },
 
   // Setup / first-run
-  getSetupStatus: (): Promise<{ needsSetup: boolean; settingsPath: string; disclaimerAccepted: boolean }> => {
+  getSetupStatus: (): Promise<{ needsSetup: boolean; settingsPath: string; disclaimerAccepted: boolean; tutorialShown: boolean }> => {
     return ipcRenderer.invoke('get-setup-status');
   },
   acceptDisclaimer: (): Promise<{ success: boolean }> => {
     return ipcRenderer.invoke('accept-disclaimer');
+  },
+  markTutorialShown: (): Promise<{ success: boolean }> => {
+    return ipcRenderer.invoke('mark-tutorial-shown');
   },
 
 
