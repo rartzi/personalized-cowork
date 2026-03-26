@@ -127,6 +127,9 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout (for RELEASE_NOTES.md)
+        uses: actions/checkout@v4
+
       - name: Download artifacts
         uses: actions/download-artifact@v4
         with:
@@ -140,7 +143,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: ${{ github.event_name == 'workflow_dispatch' && inputs.draft || true }}
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
           files: artifacts/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
