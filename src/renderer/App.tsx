@@ -50,6 +50,7 @@ import MessageList, { markdownComponents as messageMarkdownComponents } from './
 import type { Message, ToolExecution, ImageAttachment } from './MessageList';
 import azLogo from './assets/az-icon.png';
 import VoiceInput from './VoiceInput';
+import VoiceSelector from './VoiceSelector';
 import WorkspaceNavigator from './WorkspaceNavigator';
 import TaskView from './TaskView';
 import ProjectHeader from './ProjectHeader';
@@ -855,6 +856,7 @@ function App() {
   const [availableTools, setAvailableTools] = useState<McpTool[]>([]);
 
   const [voiceMode, setVoiceMode] = useState(false);
+  const [showVoiceSelector, setShowVoiceSelector] = useState(false);
   const [showToolExecutions, setShowToolExecutions] = useState(() => {
     // Load preference from localStorage, default to false
     const saved = localStorage.getItem('showToolExecutions');
@@ -2999,6 +3001,13 @@ function App() {
           >
             {voiceMode ? '🔊 Voice ON' : '🔇 Voice'}
           </button>
+          <button
+            className="voice-settings-btn"
+            onClick={() => setShowVoiceSelector(true)}
+            title="Select TTS voice"
+          >
+            ⚙️
+          </button>
         </div>
         <div className="header-info">
           {config && (
@@ -3411,6 +3420,9 @@ function App() {
           </div>
         )}
       </div>
+      {showVoiceSelector && (
+        <VoiceSelector onClose={() => setShowVoiceSelector(false)} />
+      )}
     </div>
   );
 }

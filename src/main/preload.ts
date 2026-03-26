@@ -262,6 +262,23 @@ contextBridge.exposeInMainWorld('api', {
     return () => ipcRenderer.removeListener('tts-stop', handler);
   },
 
+  // TTS Voice Selection
+  ttsListVoices: (): Promise<{ voices: any[]; currentVoice: string; previewText: string }> => {
+    return ipcRenderer.invoke('tts:list-voices');
+  },
+
+  ttsPreviewVoice: (voiceId: string, text?: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('tts:preview-voice', voiceId, text);
+  },
+
+  ttsStop: (): Promise<{ success: boolean }> => {
+    return ipcRenderer.invoke('tts:stop');
+  },
+
+  ttsSetVoice: (voiceId: string): Promise<{ success: boolean; voice?: string; error?: string }> => {
+    return ipcRenderer.invoke('tts:set-voice', voiceId);
+  },
+
   // Context window usage indicator
   onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => {
     const handler = (_event: any, data: { percent: number; tokens: number; maxTokens: number }) => callback(data);

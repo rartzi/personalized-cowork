@@ -3157,3 +3157,252 @@ body {
   text-align: center;
 }
 
+
+/* ===================================================================
+ * Voice Selector Modal
+ * =================================================================== */
+
+.voice-selector-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  backdrop-filter: blur(4px);
+}
+
+.voice-selector-modal {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  width: 480px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
+}
+
+.voice-selector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 24px 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.voice-selector-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.voice-selector-close {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: all 0.15s;
+}
+
+.voice-selector-close:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.voice-selector-filters {
+  display: flex;
+  gap: 8px;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.voice-filter-btn {
+  padding: 6px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.voice-filter-btn:hover {
+  border-color: var(--az-purple);
+  color: var(--text-primary);
+}
+
+.voice-filter-btn.active {
+  background: var(--az-purple);
+  border-color: var(--az-purple);
+  color: white;
+}
+
+.voice-selector-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 12px;
+}
+
+.voice-selector-loading {
+  padding: 40px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.voice-selector-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+  transition: background 0.15s;
+  gap: 12px;
+}
+
+.voice-selector-item:hover {
+  background: var(--bg-secondary);
+}
+
+.voice-selector-item.selected {
+  background: rgba(128, 0, 255, 0.08);
+  border: 1px solid rgba(128, 0, 255, 0.2);
+}
+
+.voice-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.voice-item-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.voice-item-badge {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--az-purple);
+  background: rgba(128, 0, 255, 0.1);
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.voice-item-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.voice-item-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.voice-preview-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s;
+}
+
+.voice-preview-btn:hover {
+  border-color: var(--az-purple);
+  background: rgba(128, 0, 255, 0.1);
+}
+
+.voice-preview-btn.playing {
+  background: var(--az-purple);
+  border-color: var(--az-purple);
+  color: white;
+  animation: voice-pulse-ring 1.5s ease-in-out infinite;
+}
+
+@keyframes voice-pulse-ring {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(128, 0, 255, 0.3); }
+  50% { box-shadow: 0 0 0 6px rgba(128, 0, 255, 0); }
+}
+
+.voice-select-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.voice-select-btn:hover:not(:disabled) {
+  background: var(--az-purple);
+  border-color: var(--az-purple);
+  color: white;
+}
+
+.voice-select-btn.active {
+  background: rgba(128, 0, 255, 0.1);
+  border-color: var(--az-purple);
+  color: var(--az-purple);
+  cursor: default;
+}
+
+.voice-select-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.voice-selector-footer {
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-color);
+  text-align: center;
+}
+
+.voice-selector-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Voice settings button next to Voice ON/OFF */
+.voice-settings-btn {
+  background: none !important;
+  border: none !important;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: all 0.15s;
+  margin-left: -4px;
+}
+
+.voice-settings-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-secondary) !important;
+}

@@ -23,6 +23,7 @@ import { OutlookAuth } from './tools/outlook-auth';
 import { TrueFoundryAuth } from './truefoundry-auth';
 import { TokenManager } from './token-manager';
 import { ttsService } from './tts-service';
+import { CHIRP_VOICES, PREVIEW_TEXT } from './tts-voices';
 
 
 
@@ -4240,6 +4241,58 @@ function setupIpcHandlers() {
     }
     log.info(`[voice:transcribe] Received ${buffer.length} bytes, format: ${format}`);
     return whisperService.transcribe(buffer, format);
+  });
+
+  // -----------------------------------------------------------------------
+  // TTS Voice Selection — list, preview, and select Chirp voices
+  // -----------------------------------------------------------------------
+
+  /** List all available TTS voices + the currently selected voice */
+  ipcMain.handle('tts:list-voices', async () => {
+    return {
+      voices: CHIRP_VOICES,
+      currentVoice: ttsService.getVoice(),
+      previewText: PREVIEW_TEXT,
+    };
+  });
+
+  /** Preview a specific voice — plays sample audio */
+  ipcMain.handle('tts:preview-voice', async (_event, voiceId: string, text?: string) => {
+    try {
+      await ttsService.previewVoice(voiceId, text || PREVIEW_TEXT);
+      return { success: true };
+    } catch (err: any) {
+      log.error(`[TTS] Preview failed for ${voiceId}: ${err.message}`);
+      return { success: false, error: err.message };
+    }
+  });
+
+  /** Stop any currently playing TTS audio */
+  ipcMain.handle('tts:stop', async () => {
+    await ttsService.stop();
+    return { success: true };
+  });
+
+  /** Set the active TTS voice and persist to settings.json */
+  ipcMain.handle('tts:set-voice', async (_event, voiceId: string) => {
+    try {
+      // Update in-memory
+      ttsService.setVoice(voiceId);
+
+      // Persist to settings.json
+      const settingsPath = path.join(AZ_AVATAR_DIR, 'settings.json');
+      const raw = fs.readFileSync(settingsPath, 'utf-8');
+      const settings = JSON.parse(raw);
+      if (!settings['AI Gateway']) settings['AI Gateway'] = {};
+      settings['AI Gateway']['TTS Voice'] = voiceId;
+      fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
+
+      log.info(`[TTS] Voice set to ${voiceId} and saved to settings.json`);
+      return { success: true, voice: voiceId };
+    } catch (err: any) {
+      log.error(`[TTS] Failed to set voice: ${err.message}`);
+      return { success: false, error: err.message };
+    }
   });
 
 

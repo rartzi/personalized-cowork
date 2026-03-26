@@ -18,8 +18,8 @@ const execPromise = promisify(exec);
 /** Default Chirp model on the AI Gateway */
 const DEFAULT_TTS_MODEL = 'google-vertex-4682/chirp_3';
 
-/** Default voice for Chirp (OpenAI-compatible voices: alloy, nova, echo, onyx, fable, shimmer) */
-const DEFAULT_TTS_VOICE = 'alloy';
+/** Default voice for Chirp */
+const DEFAULT_TTS_VOICE = 'en-US-Chirp3-HD-Charon';
 
 /** Fallback macOS voice and rate */
 const FALLBACK_VOICE = 'Daniel';
@@ -60,15 +60,26 @@ export class TtsService {
     log.info(`[TTS] Configured: model=${config.model || DEFAULT_TTS_MODEL}, voice=${config.voice || DEFAULT_TTS_VOICE}`);
   }
 
+  /** Get the currently configured voice ID */
+  getVoice(): string {
+    return this.config?.voice || DEFAULT_TTS_VOICE;
+  }
+
+  /** Update the voice (persists only in memory; caller saves to settings.json) */
+  setVoice(voiceId: string): void {
+    if (this.config) {
+      this.config.voice = voiceId;
+      log.info(`[TTS] Voice changed to: ${voiceId}`);
+    }
+  }
+
   /**
    * Speak text aloud using Chirp API, with fallback to macOS `say`.
    * Kills any currently playing audio first to prevent overlap.
    */
   async speak(text: string): Promise<{ text: string }> {
-    // Kill any currently playing audio first
     await this.stop();
 
-    // Try Chirp API first
     if (this.config?.gatewayUrl && this.config?.apiKey) {
       try {
         const audioBuffer = await this.callChirpApi(text);
@@ -79,9 +90,25 @@ export class TtsService {
       }
     }
 
-    // Fallback: macOS say command
     await this.speakWithSay(text);
     return { text: `Spoke (say): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
+  }
+
+  /**
+   * Preview a specific voice by playing sample text.
+   * Stops any currently playing audio first.
+   * @param voiceId - The voice ID to preview (e.g. "en-US-Chirp3-HD-Charon")
+   * @param text - The sample text to speak
+   */
+  async previewVoice(voiceId: string, text: string): Promise<void> {
+    await this.stop();
+
+    if (!this.config?.gatewayUrl || !this.config?.apiKey) {
+      throw new Error('TTS service not configured');
+    }
+
+    const audioBuffer = await this.callChirpApi(text, voiceId);
+    await this.playAudioBuffer(audioBuffer);
   }
 
   /**
@@ -89,12 +116,10 @@ export class TtsService {
    */
   async stop(): Promise<void> {
     try {
-      // Kill the tracked child process if any
       if (this.currentProcess && !this.currentProcess.killed) {
         this.currentProcess.kill('SIGTERM');
         this.currentProcess = null;
       }
-      // Also kill any stray afplay/say processes
       await execPromise('killall afplay 2>/dev/null || true', { env: { ...process.env, PATH: FULL_PATH } });
       await execPromise('killall say 2>/dev/null || true', { env: { ...process.env, PATH: FULL_PATH } });
     } catch {
@@ -103,12 +128,11 @@ export class TtsService {
   }
 
   /**
-   * Call the Chirp API via the AI Gateway's OpenAI-compatible /audio/speech endpoint.
-   * Returns the raw audio buffer (MP3).
+   * Call the Chirp API. Accepts optional voice override for previews.
    */
-  private async callChirpApi(text: string): Promise<Buffer> {
+  private async callChirpApi(text: string, voiceOverride?: string): Promise<Buffer> {
     const model = this.config!.model || DEFAULT_TTS_MODEL;
-    const voice = this.config!.voice || DEFAULT_TTS_VOICE;
+    const voice = voiceOverride || this.config!.voice || DEFAULT_TTS_VOICE;
     const url = `${this.config!.gatewayUrl}/audio/speech`;
 
     log.info(`[TTS] Calling Chirp API: model=${model}, voice=${voice}, text="${text.substring(0, 60)}..."`);
@@ -119,11 +143,7 @@ export class TtsService {
         'Authorization': `JWT ${this.config!.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        model,
-        input: text,
-        voice,
-      }),
+      body: JSON.stringify({ model, input: text, voice }),
     });
 
     if (!response.ok) {
@@ -138,28 +158,22 @@ export class TtsService {
   }
 
   /**
-   * Play an audio buffer by writing it to a temp file and using afplay.
-   * Returns a promise that resolves when playback completes.
+   * Play an audio buffer by writing to temp file and using afplay.
    */
   private async playAudioBuffer(buffer: Buffer): Promise<void> {
-    // Ensure temp directory exists
     await fs.mkdir(TTS_TEMP_DIR, { recursive: true });
-
-    // Write to temp file
     const tempFile = path.join(TTS_TEMP_DIR, `tts-${Date.now()}.mp3`);
     await fs.writeFile(tempFile, buffer);
 
     try {
       await this.playFile(tempFile);
     } finally {
-      // Clean up temp file (fire and forget)
       fs.unlink(tempFile).catch(() => {});
     }
   }
 
   /**
    * Play an audio file using afplay (macOS).
-   * Tracks the child process so it can be killed on stop().
    */
   private playFile(filePath: string): Promise<void> {
     return new Promise((resolve, reject) => {
@@ -169,7 +183,6 @@ export class TtsService {
         (error) => {
           this.currentProcess = null;
           if (error && !error.killed && error.code !== null) {
-            // afplay returns error when killed, that's OK
             if (error.signal === 'SIGTERM' || error.code === 137) {
               resolve();
             } else {
@@ -189,7 +202,6 @@ export class TtsService {
    */
   private speakWithSay(text: string): Promise<void> {
     return new Promise((resolve, reject) => {
-      // Sanitize text for shell: escape single quotes
       const sanitizedText = text.replace(/'/g, "'\\''");
       const cmd = `say -v "${FALLBACK_VOICE}" -r ${FALLBACK_RATE} '${sanitizedText}'`;
 
