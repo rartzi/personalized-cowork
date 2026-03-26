@@ -320,6 +320,41 @@ pre.nb-code-highlight {
   border-top: 1px solid rgba(74, 56, 88, 0.5);
   margin-top: 4px;
 }
+
+/* Output wrapper — positions the copy button in the top-right */
+.cell-output-wrapper {
+  position: relative;
+}
+.cell-output-wrapper:hover .cell-output-copy-btn {
+  opacity: 0.7;
+}
+.cell-output-copy-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 5;
+  background: var(--bg-tertiary, #2e2438);
+  border: 1px solid var(--border, #4a3858);
+  border-radius: 4px;
+  color: var(--text-secondary, #b0a0b8);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 6px;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+  line-height: 1;
+}
+.cell-output-copy-btn:hover {
+  opacity: 1 !important;
+  background: var(--accent, #830051);
+  border-color: var(--accent, #830051);
+  color: #fff;
+}
+.cell-output-copy-btn.copied {
+  opacity: 1 !important;
+  color: #22c55e;
+  border-color: #22c55e;
+}
 .cell-output-stream, .cell-output-text {
   font-family: 'SF Mono', 'Fira Code', monospace;
   font-size: 11px;
