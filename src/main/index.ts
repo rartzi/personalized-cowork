@@ -22,6 +22,7 @@ import { fileLockManager, extractFilePath, WRITE_TOOLS } from './file-lock-manag
 import { OutlookAuth } from './tools/outlook-auth';
 import { TrueFoundryAuth } from './truefoundry-auth';
 import { TokenManager } from './token-manager';
+import { ttsService } from './tts-service';
 
 
 
@@ -235,6 +236,15 @@ function initializeSettings(): boolean {
     });
 
     toolDiscovery = new ToolDiscoveryService(TRUEFOUNDRY_GATEWAY, TRUEFOUNDRY_API_KEY);
+
+    // Configure TTS service with gateway credentials for Chirp voice
+    ttsService.configure({
+      gatewayUrl: TRUEFOUNDRY_GATEWAY,
+      apiKey: TRUEFOUNDRY_API_KEY,
+      model: aiGateway['TTS Model'] || undefined,
+      voice: aiGateway['TTS Voice'] || undefined,
+    });
+
     needsSetup = false;
     console.log('Settings loaded successfully from', SETTINGS_PATH);
     return true;
