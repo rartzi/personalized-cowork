@@ -203,6 +203,116 @@ pre.nb-code-highlight {
 .nb-cell-source:focus { box-shadow: 0 0 0 1px var(--az-magenta, #d40f7d) inset; }
 .nb-cell-markdown .nb-cell-source { background: rgba(240, 171, 0, 0.04); }
 
+/* ── Highlighted code editor (overlay technique) ─────────────── */
+/* Container positions the backdrop and textarea on top of each other */
+.nb-code-editor-container {
+  position: relative;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--az-magenta, #d40f7d) inset;
+}
+
+/* Highlighted backdrop — Prism-rendered code, visible but not interactive */
+.nb-code-backdrop,
+.nb-code-backdrop[class*="language-"],
+pre.nb-code-backdrop {
+  margin: 0;
+  padding: 10px 14px;
+  background: #140f18 !important;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 11px !important;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow: hidden;
+  border-radius: 4px;
+  color: var(--text-primary, #f5f5f5);
+  pointer-events: none;
+}
+.nb-code-backdrop code,
+.nb-code-backdrop code[class*="language-"] {
+  font-family: inherit;
+  font-size: inherit !important;
+  line-height: inherit;
+  background: none !important;
+  padding: 0 !important;
+}
+
+/* Transparent textarea — sits on top, captures all input */
+.nb-code-textarea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: transparent;
+  caret-color: #f5f5f5;
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  z-index: 2;
+}
+/* Selection highlight — semi-transparent so highlighting shows through */
+.nb-code-textarea::selection {
+  background: rgba(131, 0, 81, 0.4);
+  color: transparent;
+}
+.nb-code-textarea::-moz-selection {
+  background: rgba(131, 0, 81, 0.4);
+  color: transparent;
+}
+
+/* Reuse the same Prism token styles for the backdrop */
+.nb-code-backdrop .token.comment,
+.nb-code-backdrop .token.prolog,
+.nb-code-backdrop .token.doctype,
+.nb-code-backdrop .token.cdata { color: #6a5f7a !important; font-style: italic; }
+
+.nb-code-backdrop .token.punctuation { color: #b0a0b8 !important; }
+
+.nb-code-backdrop .token.property,
+.nb-code-backdrop .token.tag,
+.nb-code-backdrop .token.boolean,
+.nb-code-backdrop .token.number,
+.nb-code-backdrop .token.constant,
+.nb-code-backdrop .token.symbol { color: #f0ab00 !important; }
+
+.nb-code-backdrop .token.selector,
+.nb-code-backdrop .token.attr-name,
+.nb-code-backdrop .token.string,
+.nb-code-backdrop .token.char { color: #e8c98a !important; }
+
+.nb-code-backdrop .token.operator,
+.nb-code-backdrop .token.entity,
+.nb-code-backdrop .token.url,
+.nb-code-backdrop .token.variable { color: #e0b0ff !important; }
+
+.nb-code-backdrop .token.atrule,
+.nb-code-backdrop .token.attr-value,
+.nb-code-backdrop .token.function,
+.nb-code-backdrop .token.class-name { color: #d40f7d !important; }
+
+.nb-code-backdrop .token.keyword { color: #c792ea !important; font-weight: 600; }
+.nb-code-backdrop .token.regex { color: #f0ab00 !important; }
+.nb-code-backdrop .token.important { color: #e85d75 !important; font-weight: 600; }
+
+.nb-code-backdrop .token.decorator { color: #d40f7d !important; }
+.nb-code-backdrop .token.builtin { color: #7ec8c8 !important; }
+.nb-code-backdrop .token.triple-quoted-string { color: #e8c98a !important; }
+.nb-code-backdrop .token.inserted { color: #e8c98a !important; }
+.nb-code-backdrop .token.deleted { color: #e85d75 !important; }
+
 /* ── Markdown preview ────────────────────────────────────────── */
 .nb-markdown-preview {
   padding: 10px 14px;

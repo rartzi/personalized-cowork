@@ -1,8 +1,8 @@
 /**
  * CellEditor.tsx — A single notebook cell with editable source and outputs.
- * Code cells show syntax-highlighted preview (PrismJS) when not focused,
- * and a plain textarea when focused for editing.
- * Markdown cells show rendered preview unless in edit mode (double-click).
+ * Code cells use a "highlighted overlay" technique: a Prism-highlighted <pre>
+ * is shown underneath a transparent <textarea>, giving syntax highlighting
+ * during editing. Markdown cells show rendered preview unless in edit mode.
  */
 import React, { useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -56,15 +56,6 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/**
- * Compute the number of lines in the source to set a proper initial height.
- * Uses a minimum of 3 lines so the textarea is never tiny.
- */
-function computeLineCount(source: string): number {
-  const lines = source.split('\n').length;
-  return Math.max(lines, 3);
-}
-
 const CellEditor: React.FC<CellEditorProps> = ({
   cell, index, isSelected, isEditing, onSelect, onDoubleClick, onSourceChange,
   onRun, onDelete, onMoveUp, onMoveDown, onTypeChange,
@@ -74,6 +65,15 @@ const CellEditor: React.FC<CellEditorProps> = ({
 
   // Code cells: track whether the user is actively editing (textarea focused)
   const [codeEditing, setCodeEditing] = useState(false);
+
+  // Sync textarea scroll with the highlighted backdrop
+  const backdropRef = useRef<HTMLPreElement>(null);
+  const handleScroll = useCallback(() => {
+    if (textareaRef.current && backdropRef.current) {
+      backdropRef.current.scrollTop = textareaRef.current.scrollTop;
+      backdropRef.current.scrollLeft = textareaRef.current.scrollLeft;
+    }
+  }, []);
 
   const adjustHeight = useCallback(() => {
     const ta = textareaRef.current;
@@ -88,7 +88,6 @@ const CellEditor: React.FC<CellEditorProps> = ({
   // When entering edit mode, wait for the textarea to mount then adjust height and focus
   useEffect(() => {
     if ((isEditing || codeEditing) && textareaRef.current) {
-      // Use rAF to ensure the textarea has rendered with its rows attribute
       requestAnimationFrame(() => {
         adjustHeight();
         textareaRef.current?.focus();
@@ -146,18 +145,16 @@ const CellEditor: React.FC<CellEditorProps> = ({
   // Markdown cells: show rendered preview unless in edit mode (double-click)
   const showMarkdownPreview = cell.cell_type === 'markdown' && !isEditing;
 
-  // Syntax-highlighted HTML for code cells (only computed when showing preview)
+  // Syntax-highlighted HTML for code cells
   const prismLang = useMemo(() => getPrismLang(cell), [cell]);
   const highlightedHtml = useMemo(() => {
     if (cell.cell_type !== 'code') return '';
-    return highlightCode(source, prismLang);
+    // Add a trailing newline so the highlighted pre matches textarea height
+    return highlightCode(source, prismLang) + '\n';
   }, [source, prismLang, cell.cell_type]);
 
-  // Code cell: show highlighted preview when not editing, textarea when editing
+  // Code cell: show highlighted preview when not editing, overlay editor when editing
   const showCodePreview = cell.cell_type === 'code' && !codeEditing;
-
-  // Compute rows for textarea so it starts at the right size
-  const textareaRows = useMemo(() => computeLineCount(source), [source]);
 
   return (
     <div
@@ -195,16 +192,40 @@ const CellEditor: React.FC<CellEditorProps> = ({
           <div className="nb-markdown-preview">
             <ReactMarkdown>{source || '*empty markdown cell*'}</ReactMarkdown>
           </div>
-        ) : showCodePreview ? (
-          /* Syntax-highlighted read-only preview — click to edit */
-          <pre
-            className={`nb-code-highlight language-${prismLang}`}
-            onClick={() => setCodeEditing(true)}
-          >
-            <code dangerouslySetInnerHTML={{ __html: highlightedHtml || '\n' }} />
-          </pre>
+        ) : cell.cell_type === 'code' ? (
+          /* Code cell: always show highlighted overlay; textarea appears on edit */
+          showCodePreview ? (
+            /* Read-only highlighted preview — click to edit */
+            <pre
+              className={`nb-code-highlight language-${prismLang}`}
+              onClick={() => setCodeEditing(true)}
+            >
+              <code dangerouslySetInnerHTML={{ __html: highlightedHtml || '\n' }} />
+            </pre>
+          ) : (
+            /* Editing mode: transparent textarea over highlighted backdrop */
+            <div className="nb-code-editor-container">
+              <pre
+                ref={backdropRef}
+                className={`nb-code-backdrop language-${prismLang}`}
+                aria-hidden="true"
+              >
+                <code dangerouslySetInnerHTML={{ __html: highlightedHtml || '\n' }} />
+              </pre>
+              <textarea
+                ref={textareaRef}
+                className="nb-code-textarea"
+                value={source}
+                onChange={handleChange}
+                onKeyDown={handleKeyDown}
+                onScroll={handleScroll}
+                onBlur={() => setCodeEditing(false)}
+                spellCheck={false}
+              />
+            </div>
+          )
         ) : (
-          /* Editable textarea — for code editing, markdown editing, or raw cells */
+          /* Markdown edit mode or raw cells — plain textarea */
           <textarea
             ref={textareaRef}
             className={`nb-cell-source ${cell.cell_type === 'code' ? 'nb-cell-source-code' : ''}`}
@@ -213,7 +234,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
             onKeyDown={handleKeyDown}
             onBlur={() => { if (cell.cell_type === 'code') setCodeEditing(false); }}
             spellCheck={false}
-            rows={textareaRows}
+            rows={Math.max(source.split('\n').length, 3)}
           />
         )}
         {cell.cell_type === 'code' && <CellOutput outputs={cell.outputs} />}
