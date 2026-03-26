@@ -76,6 +76,9 @@ let needsSetup = false;
 let TRUEFOUNDRY_GATEWAY = '';
 let TRUEFOUNDRY_API_KEY = '';
 let AZ_AVATAR_AI_MODEL = 'gpt-4o';
+
+/** Fast, cheap model used for TTS voice summaries (speak button on messages) */
+const TTS_SUMMARY_MODEL = 'cc-claude-haiku-3-5';
 let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
 let tokenManager: TokenManager | null = null;
@@ -4343,12 +4346,12 @@ function setupIpcHandlers() {
 
       // Use the LLM to create a concise, natural spoken summary
       let ttsText: string;
-      if (openai && rawText.length > 200) {
+      if (openai && rawText.length > 500) {
         try {
           log.info(`[TTS] Summarising ${rawText.length} chars for speech...`);
           const summary = await openai.chat.completions.create({
-            model: AZ_AVATAR_AI_MODEL,
-            ...getMaxTokensParam(300),
+            model: TTS_SUMMARY_MODEL,
+            max_tokens: 300,
             messages: [
               {
                 role: 'system',
