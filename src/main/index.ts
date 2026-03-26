@@ -4337,10 +4337,11 @@ function setupIpcHandlers() {
 
 
   /**
-   * Split text into blocks at paragraph/sentence boundaries for pipelined TTS.
-   * Targets ~400 chars per block so each block summarises + generates quickly.
+   * Split raw message text into content blocks for per-block summarization.
+   * Targets ~800 chars per block (larger than audio blocks since each gets summarized).
+   * Splits at paragraph boundaries first, then sentence boundaries for oversized paragraphs.
    */
-  function splitIntoTtsBlocks(text: string, maxBlockChars = 400): string[] {
+  function splitIntoContentBlocks(text: string, maxBlockChars = 800): string[] {
     const paragraphs = text.split(/\n\n+/);
     const blocks: string[] = [];
     let current = '';
@@ -4376,55 +4377,52 @@ function setupIpcHandlers() {
   }
 
   /**
-   * Summarise an entire message using the LLM (main model).
-   * Returns a concise, natural spoken summary of the full message.
+   * Summarise a single content block into 1-2 natural spoken sentences.
+   * Used for per-block summarization in the pipelined TTS approach.
    * Falls back to stripped markdown if the LLM call fails.
    */
-  async function summariseForVoice(fullText: string): Promise<string> {
-    log.info(`[TTS] summariseForVoice: ${fullText.length} chars`);
+  async function summariseBlockForVoice(blockText: string): Promise<string> {
+    log.info(`[TTS] summariseBlock: ${blockText.length} chars`);
     if (!openai) {
-      const stripped = stripMarkdownForTTS(fullText);
-      log.info(`[TTS] summariseForVoice: no LLM, stripped to ${stripped.length} chars`);
+      const stripped = stripMarkdownForTTS(blockText);
+      log.info(`[TTS] summariseBlock: no LLM, stripped to ${stripped.length} chars`);
       return stripped;
     }
     try {
-      log.info(`[TTS] summariseForVoice: calling LLM...`);
       const summary = await openai.chat.completions.create({
         model: AZ_AVATAR_AI_MODEL,
-        ...getMaxTokensParam(300),
+        ...getMaxTokensParam(150),
         messages: [
           {
             role: 'system',
             content:
-              'You are a voice assistant. Summarise the following AI assistant message into a SHORT, ' +
-              'natural spoken response (2-4 sentences max). Do NOT read out code, file paths, tool names, ' +
-              'JSON, lists, or technical details — just explain what was done or said in plain English. ' +
-              'Be conversational and concise, as if telling a colleague what happened. ' +
-              'If the message describes multiple actions, mention only the key outcome.',
+              'You are a voice assistant. Summarise this text block into 1-2 natural spoken sentences. ' +
+              'Do NOT read out code, file paths, tool names, JSON, or technical details — just explain ' +
+              'what it says in plain conversational English. Be concise and natural.',
           },
-          { role: 'user', content: fullText.substring(0, 8000) },
+          { role: 'user', content: blockText.substring(0, 3000) },
         ],
       });
       const result = summary.choices?.[0]?.message?.content?.trim();
-      const finalText = (result && result.length > 5) ? result : stripMarkdownForTTS(fullText).substring(0, 500);
-      log.info(`[TTS] summariseForVoice: LLM returned ${finalText.length} chars`);
+      const finalText = (result && result.length > 5) ? result : stripMarkdownForTTS(blockText).substring(0, 300);
+      log.info(`[TTS] summariseBlock: LLM returned ${finalText.length} chars`);
       return finalText;
     } catch (err: any) {
-      log.warn(`[TTS] summariseForVoice failed: ${err.message}`);
-      return stripMarkdownForTTS(fullText).substring(0, 500);
+      log.warn(`[TTS] summariseBlock failed: ${err.message}`);
+      return stripMarkdownForTTS(blockText).substring(0, 300);
     }
   }
 
   /**
    * Speak arbitrary text via TTS (used by per-message speak buttons).
    *
-   * Strategy: summarise-first, then pipeline audio.
-   * 1. Summarise the ENTIRE message into a short spoken summary (2-4 sentences)
-   * 2. Split the summary into audio blocks at sentence boundaries
-   * 3. Generate + play block 1, while generating block 2 in parallel
-   * 4. Continue pipeline until all blocks are spoken
+   * Strategy: per-block summarize + pipelined playback.
+   * 1. Split the raw message into ~800-char content blocks
+   * 2. Summarize block 1 into 1-2 sentences → generate audio → start playing
+   * 3. While block 1 plays, summarize block 2 → generate audio (ready when needed)
+   * 4. Continue pipeline: each block gets a concise summary, covering the whole message
    *
-   * This ensures concise output AND fast perceived latency.
+   * This gives comprehensive coverage AND fast perceived latency.
    */
   ipcMain.handle('tts:speak-text', async (_event, text: string) => {
     try {
@@ -4450,64 +4448,64 @@ function setupIpcHandlers() {
         return { success: true };
       }
 
-      // Long messages: summarise first, then pipeline audio blocks
-      log.info(`[TTS] Long message (${rawText.length} chars), summarising...`);
-      const summary = await summariseForVoice(rawText);
+      // Long messages: split into content blocks, summarize each, pipeline playback
+      const contentBlocks = splitIntoContentBlocks(rawText);
+      log.info(`[TTS] Long message (${rawText.length} chars), split into ${contentBlocks.length} content blocks`);
+
+      if (contentBlocks.length === 0) {
+        mainWindow?.webContents.send('tts-stop');
+        return { success: false, error: 'No speakable content' };
+      }
+
+      // Summarize + generate audio for first block
+      log.info(`[TTS] Summarizing block 1/${contentBlocks.length}...`);
+      const firstSummary = await summariseBlockForVoice(contentBlocks[0]);
       if (gen !== ttsService.getGeneration()) {
         mainWindow?.webContents.send('tts-stop');
         return { success: true, cancelled: true };
       }
 
-      if (!summary.trim()) {
+      if (!firstSummary.trim()) {
         mainWindow?.webContents.send('tts-stop');
         return { success: false, error: 'No speakable text after summarisation' };
       }
 
-      // Split the summary into audio-sized blocks for pipelined playback
-      const blocks = splitIntoTtsBlocks(summary);
-      log.info(`[TTS] Summary split into ${blocks.length} audio blocks (${summary.length} chars)`);
-
-      if (blocks.length <= 1) {
-        // Single block — just speak it directly
-        await ttsService.speak(summary);
-        mainWindow?.webContents.send('tts-stop');
-        return { success: true };
-      }
-
-      // Generate audio for first block
-      const firstAudio = await ttsService.generateAudio(blocks[0], gen);
+      const firstAudio = await ttsService.generateAudio(firstSummary, gen);
       if (!firstAudio || gen !== ttsService.getGeneration()) {
         mainWindow?.webContents.send('tts-stop');
         return { success: true, cancelled: true };
       }
 
-      // Pipeline: play block N while generating block N+1
+      // Pipeline: play block N while summarizing + generating audio for block N+1
       let currentAudio: Buffer = firstAudio;
-      for (let i = 0; i < blocks.length; i++) {
+      for (let i = 0; i < contentBlocks.length; i++) {
         if (gen !== ttsService.getGeneration()) {
           log.info(`[TTS] Pipeline cancelled at block ${i + 1}`);
           break;
         }
 
-        // Start generating next block's audio in parallel with playback
+        // Start preparing next block in parallel with playback
         let nextAudioPromise: Promise<Buffer | null> | null = null;
-        if (i + 1 < blocks.length) {
+        if (i + 1 < contentBlocks.length) {
           const nextIdx = i + 1;
           nextAudioPromise = (async () => {
             try {
               if (gen !== ttsService.getGeneration()) return null;
-              const audio = await ttsService.generateAudio(blocks[nextIdx], gen);
-              log.info(`[TTS] Block ${nextIdx + 1} audio ready: ${audio ? audio.length + ' bytes' : 'null'}`);
+              log.info(`[TTS] Summarizing block ${nextIdx + 1}/${contentBlocks.length}...`);
+              const summary = await summariseBlockForVoice(contentBlocks[nextIdx]);
+              if (!summary.trim() || gen !== ttsService.getGeneration()) return null;
+              const audio = await ttsService.generateAudio(summary, gen);
+              log.info(`[TTS] Block ${nextIdx + 1} ready: ${audio ? audio.length + ' bytes' : 'null'}`);
               return audio;
             } catch (err: any) {
-              log.error(`[TTS] Block ${nextIdx + 1} audio failed: ${err.message}`);
+              log.error(`[TTS] Block ${nextIdx + 1} failed: ${err.message}`);
               return null;
             }
           })();
         }
 
         // Play current block
-        log.info(`[TTS] Playing block ${i + 1}/${blocks.length}`);
+        log.info(`[TTS] Playing block ${i + 1}/${contentBlocks.length}`);
         await ttsService.playBuffer(currentAudio, gen);
 
         // Get the next block's audio
