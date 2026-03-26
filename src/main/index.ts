@@ -4313,17 +4313,44 @@ function setupIpcHandlers() {
     try {
       // Strip markdown for cleaner speech
       let ttsText = text.trim();
+      // Remove code blocks (fenced and inline)
       ttsText = ttsText.replace(/```[\s\S]*?```/g, '');
       ttsText = ttsText.replace(/`[^`]+`/g, '');
+      // Remove image links
       ttsText = ttsText.replace(/!\[.*?\]\(.*?\)/g, '');
+      // Convert links to just their text
       ttsText = ttsText.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+      // Remove emphasis markers
       ttsText = ttsText.replace(/[*_]{1,3}/g, '');
+      // Remove heading markers
       ttsText = ttsText.replace(/^#{1,6}\s+/gm, '');
+      // Remove HTML tags
       ttsText = ttsText.replace(/<[^>]+>/g, '');
+      // Remove horizontal rules
+      ttsText = ttsText.replace(/^[-*_]{3,}\s*$/gm, '');
+      // Remove table formatting (pipes and dashes)
+      ttsText = ttsText.replace(/^\|.*\|$/gm, '');
+      // Remove bullet/list markers
+      ttsText = ttsText.replace(/^[\s]*[-*+]\s+/gm, '');
+      ttsText = ttsText.replace(/^[\s]*\d+\.\s+/gm, '');
+      // Collapse excessive whitespace
       ttsText = ttsText.replace(/\n{3,}/g, '\n\n');
       ttsText = ttsText.trim();
 
       if (!ttsText) return { success: false, error: 'No speakable text' };
+
+      // Truncate to reasonable length for TTS (max ~2000 chars ≈ 30 seconds of speech)
+      const TTS_MAX_CHARS = 2000;
+      if (ttsText.length > TTS_MAX_CHARS) {
+        // Try to cut at a sentence boundary
+        const truncated = ttsText.substring(0, TTS_MAX_CHARS);
+        const lastSentence = truncated.lastIndexOf('. ');
+        ttsText = lastSentence > TTS_MAX_CHARS / 2
+          ? truncated.substring(0, lastSentence + 1)
+          : truncated + '...';
+      }
+
+      log.info(`[TTS] speak-text: ${ttsText.length} chars`);
 
       // Notify renderer that TTS is starting (mutes mic)
       mainWindow?.webContents.send('tts-start');

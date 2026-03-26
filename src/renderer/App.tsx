@@ -1808,9 +1808,6 @@ function App() {
   }, []);
 
   const handleSpeakMessage = useCallback(async (content: string, index: number) => {
-    console.log('[SpeakBtn] clicked, index:', index, 'speakingMessageIndex:', speakingMessageIndex);
-    console.log('[SpeakBtn] api.ttsSpeakText exists:', typeof window.api?.ttsSpeakText);
-    console.log('[SpeakBtn] content length:', content?.length);
     if (speakingMessageIndex === index) {
       // Stop current speech
       await window.api.ttsStop();
@@ -1823,11 +1820,9 @@ function App() {
     }
     setSpeakingMessageIndex(index);
     try {
-      console.log('[SpeakBtn] calling ttsSpeakText...');
-      const result = await window.api.ttsSpeakText(content);
-      console.log('[SpeakBtn] ttsSpeakText result:', result);
+      await window.api.ttsSpeakText(content);
     } catch (err) {
-      console.error('[SpeakBtn] TTS speak error:', err);
+      console.error('[TTS] speak error:', err);
     }
     setSpeakingMessageIndex(null);
   }, [speakingMessageIndex]);
