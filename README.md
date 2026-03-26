@@ -87,7 +87,11 @@ graph TD
 
 ### 🗣️ Voice Mode
 - Speech-to-text input (local Whisper model)
-- Text-to-speech output for responses
+- **Google Chirp 3 HD TTS** — high-quality neural text-to-speech via AI Gateway
+- **30-voice catalog** — choose from 30 verified voices in the voice selector UI
+- **Per-message speak button** — click any message to hear it read aloud
+- **LLM-powered summarization** — messages summarized for natural, concise speech
+- **Per-block pipelined playback** — long responses streamed block-by-block
 - Conversational mode for hands-free operation
 
 ### 📝 Artifact Editor
@@ -166,6 +170,19 @@ graph TD
 - Incoming messages displayed as styled chat bubbles with reply capability
 - JSON-RPC 2.0 over HTTP with task lifecycle (submitted → working → completed)
 
+### 🔌 Plugin Marketplace
+- Browse, search, install, and uninstall plugins from [Pluginfish](https://pluginfish.com)
+- Installed plugins can spawn **MCP servers** with dynamic tool discovery
+- **Plugin hooks** — intercept tool calls for validation, logging, or custom actions
+- Marketplace button in the header bar for quick access
+
+### 🌿 Git Worktree Integration
+- **Auto-create worktrees** — tasks in git-linked projects get isolated worktrees automatically
+- **Auto-cleanup** — worktrees removed when tasks complete
+- **Auto-symlink `node_modules`** — worktrees share the main repo's dependencies
+- **Worktree CWD enforcement** — task-linked tool calls execute in the correct worktree
+- **Branch badge** — task headers show the active worktree branch
+
 ### 🛠️ Skills System
 - Reusable instruction sets that guide AI behavior for specific tasks
 - **Built-in skills**: docx, xlsx, pdf, pptx, git-graph, mcp-builder, skill-creator, task-resolution, tutorial
@@ -186,6 +203,7 @@ graph TD
 
 ### 🔐 Authentication
 - **Automated SSO** — Azure AD ID token for AI Gateway authentication
+- **JWT auto-renewal** — proactive timer + reactive 401 fallback for seamless sessions
 - **MSAL device code flow** — for Microsoft Graph (Outlook, SharePoint)
 - **First-run disclaimer** — consent dialog on initial launch
 │   │   ├── workspace-manager.ts  # Project & task CRUD, file migration
@@ -217,6 +235,10 @@ az-avatar/
 │   │       ├── sharepoint-tools.ts  # SharePoint integration via Graph API
 │   │       ├── rag-tools.ts         # RAG indexing & search (BM25, PDF, Word)
 │   │       ├── sso-auth.ts          # Automated SSO with Azure AD ID token
+│   │       ├── plugin-manager.ts    # Marketplace: browse, install, uninstall plugins
+│   │       ├── plugin-mcp.ts        # MCP server spawning for installed plugins
+│   │       ├── plugin-hooks.ts      # Plugin hooks system
+│   │       ├── git-tools.ts         # Git operations (status, diff, commit, worktree)
 │   │       └── a2a-types.ts         # A2A type definitions
 │   ├── renderer/                # React frontend
 │   │   ├── App.tsx              # Main chat UI + artifact editor
@@ -239,7 +261,8 @@ az-avatar/
 │   ├── pdf/                     # PDF manipulation skill
 │   ├── pptx/                    # PowerPoint skill
 │   ├── mcp-builder/             # MCP server creation guide
-│   └── skill-creator/           # Skill authoring guide
+│   ├── skill-creator/           # Skill authoring guide
+│   └── task-resolution/         # Structured task methodology
 └── ~/.az-avatar/                # User data directory
     ├── settings.json            # User identity & AI Gateway config
     ├── system-prompt.md         # User-editable instructions & personality
@@ -337,6 +360,22 @@ Copy `settings.example.json` to `~/.az-avatar/settings.json` and fill in your va
 ```bash
 npm run build
 npx electron-builder --mac --publish never
+```
+
+### CI/CD
+
+Releases are automated via **GitHub Actions** (`.github/workflows/release.yml`):
+
+- **Trigger:** push a version tag (`v*`) or manual dispatch
+- **Builds:** macOS arm64 + x64, Windows x64
+- **Artifacts:** `.dmg`, `.zip`, Windows Setup `.exe`
+- **Auto-publish:** creates a GitHub Release with all assets
+
+```bash
+# To release a new version:
+git tag v0.6.0
+git push origin v0.6.0
+# GitHub Actions will build and publish automatically
 ```
 
 ---
