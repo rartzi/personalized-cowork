@@ -4308,47 +4308,77 @@ function setupIpcHandlers() {
     }
   });
 
-  /** Speak arbitrary text via TTS (used by per-message speak buttons) */
+  /** Strip markdown formatting from text for TTS fallback (when LLM summary is unavailable). */
+  function stripMarkdownForTTS(text: string): string {
+    let t = text;
+    t = t.replace(/```[\s\S]*?```/g, '');
+    t = t.replace(/`[^`]+`/g, '');
+    t = t.replace(/!\[.*?\]\(.*?\)/g, '');
+    t = t.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+    t = t.replace(/[*_]{1,3}/g, '');
+    t = t.replace(/^#{1,6}\s+/gm, '');
+    t = t.replace(/<[^>]+>/g, '');
+    t = t.replace(/^[-*_]{3,}\s*$/gm, '');
+    t = t.replace(/^\|.*\|$/gm, '');
+    t = t.replace(/^[\s]*[-*+]\s+/gm, '');
+    t = t.replace(/^[\s]*\d+\.\s+/gm, '');
+    t = t.replace(/\n{3,}/g, '\n\n');
+    t = t.trim();
+    // Truncate to 2000 chars
+    if (t.length > 2000) {
+      const truncated = t.substring(0, 2000);
+      const lastSentence = truncated.lastIndexOf('. ');
+      t = lastSentence > 1000 ? truncated.substring(0, lastSentence + 1) : truncated + '...';
+    }
+    return t;
+  }
+
+
+  /** Speak arbitrary text via TTS (used by per-message speak buttons).
+   *  Uses the LLM to generate a concise spoken summary — same quality as auto-TTS. */
   ipcMain.handle('tts:speak-text', async (_event, text: string) => {
     try {
-      // Strip markdown for cleaner speech
-      let ttsText = text.trim();
-      // Remove code blocks (fenced and inline)
-      ttsText = ttsText.replace(/```[\s\S]*?```/g, '');
-      ttsText = ttsText.replace(/`[^`]+`/g, '');
-      // Remove image links
-      ttsText = ttsText.replace(/!\[.*?\]\(.*?\)/g, '');
-      // Convert links to just their text
-      ttsText = ttsText.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
-      // Remove emphasis markers
-      ttsText = ttsText.replace(/[*_]{1,3}/g, '');
-      // Remove heading markers
-      ttsText = ttsText.replace(/^#{1,6}\s+/gm, '');
-      // Remove HTML tags
-      ttsText = ttsText.replace(/<[^>]+>/g, '');
-      // Remove horizontal rules
-      ttsText = ttsText.replace(/^[-*_]{3,}\s*$/gm, '');
-      // Remove table formatting (pipes and dashes)
-      ttsText = ttsText.replace(/^\|.*\|$/gm, '');
-      // Remove bullet/list markers
-      ttsText = ttsText.replace(/^[\s]*[-*+]\s+/gm, '');
-      ttsText = ttsText.replace(/^[\s]*\d+\.\s+/gm, '');
-      // Collapse excessive whitespace
-      ttsText = ttsText.replace(/\n{3,}/g, '\n\n');
-      ttsText = ttsText.trim();
+      const rawText = text.trim();
+      if (!rawText) return { success: false, error: 'No text to speak' };
 
-      if (!ttsText) return { success: false, error: 'No speakable text' };
-
-      // Truncate to reasonable length for TTS (max ~2000 chars ≈ 30 seconds of speech)
-      const TTS_MAX_CHARS = 2000;
-      if (ttsText.length > TTS_MAX_CHARS) {
-        // Try to cut at a sentence boundary
-        const truncated = ttsText.substring(0, TTS_MAX_CHARS);
-        const lastSentence = truncated.lastIndexOf('. ');
-        ttsText = lastSentence > TTS_MAX_CHARS / 2
-          ? truncated.substring(0, lastSentence + 1)
-          : truncated + '...';
+      // Use the LLM to create a concise, natural spoken summary
+      let ttsText: string;
+      if (openai && rawText.length > 200) {
+        try {
+          log.info(`[TTS] Summarising ${rawText.length} chars for speech...`);
+          const summary = await openai.chat.completions.create({
+            model: AZ_AVATAR_AI_MODEL,
+            ...getMaxTokensParam(300),
+            messages: [
+              {
+                role: 'system',
+                content:
+                  'You are a voice assistant. Summarise the following assistant message into a short, ' +
+                  'natural spoken response (1-3 sentences). Do NOT read out code, file paths, tool names, ' +
+                  'JSON, or technical details — just explain what was done or said in plain English. ' +
+                  'Be conversational and concise, as if telling a colleague what happened.',
+              },
+              { role: 'user', content: rawText.substring(0, 8000) },
+            ],
+          });
+          const summaryText = summary.choices?.[0]?.message?.content?.trim();
+          if (summaryText && summaryText.length > 10) {
+            ttsText = summaryText;
+            log.info(`[TTS] LLM summary: ${ttsText.length} chars`);
+          } else {
+            // Fallback: strip markdown manually
+            ttsText = stripMarkdownForTTS(rawText);
+          }
+        } catch (llmErr: any) {
+          log.warn(`[TTS] LLM summary failed, falling back to markdown strip: ${llmErr.message}`);
+          ttsText = stripMarkdownForTTS(rawText);
+        }
+      } else {
+        // Short messages don't need summarisation — just clean them up
+        ttsText = stripMarkdownForTTS(rawText);
       }
+
+      if (!ttsText) return { success: false, error: 'No speakable text after processing' };
 
       log.info(`[TTS] speak-text: ${ttsText.length} chars`);
 
