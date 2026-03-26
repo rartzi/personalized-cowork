@@ -2,7 +2,7 @@
  * VoiceSelector — Modal for previewing and selecting TTS voices.
  *
  * Shows all available Chirp 3 HD voices with play/stop buttons.
- * The user can filter by gender and preview each voice before selecting.
+ * The user can preview each voice before selecting.
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -22,7 +22,6 @@ declare global {
 interface VoiceEntry {
   id: string;
   name: string;
-  gender: 'male' | 'female';
   description: string;
 }
 
@@ -34,7 +33,6 @@ export default function VoiceSelector({ onClose }: VoiceSelectorProps) {
   const [voices, setVoices] = useState<VoiceEntry[]>([]);
   const [currentVoice, setCurrentVoice] = useState('');
   const [previewText, setPreviewText] = useState('');
-  const [filter, setFilter] = useState<'all' | 'male' | 'female'>('all');
   const [playingVoice, setPlayingVoice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -97,7 +95,7 @@ export default function VoiceSelector({ onClose }: VoiceSelectorProps) {
     setSaving(false);
   }, []);
 
-  const filteredVoices = voices.filter(v => filter === 'all' || v.gender === filter);
+  const filteredVoices = voices;
 
   return (
     <div className="voice-selector-backdrop" ref={modalRef} onClick={handleBackdropClick}>
@@ -105,19 +103,6 @@ export default function VoiceSelector({ onClose }: VoiceSelectorProps) {
         <div className="voice-selector-header">
           <h2>🎙️ Select Voice</h2>
           <button className="voice-selector-close" onClick={() => { window.api.ttsStop(); onClose(); }}>✕</button>
-        </div>
-
-        {/* Gender filter tabs */}
-        <div className="voice-selector-filters">
-          {(['all', 'male', 'female'] as const).map(f => (
-            <button
-              key={f}
-              className={`voice-filter-btn ${filter === f ? 'active' : ''}`}
-              onClick={() => setFilter(f)}
-            >
-              {f === 'all' ? '👥 All' : f === 'male' ? '👨 Male' : '👩 Female'}
-            </button>
-          ))}
         </div>
 
         {/* Voice list */}
