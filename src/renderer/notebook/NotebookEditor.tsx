@@ -104,6 +104,9 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   docRef.current = doc;
   activeKernelRef.current = activeKernel;
 
+  // Track whether setCwd has been confirmed working for this kernel session
+  const cwdSetRef = useRef(false);
+
   // Listen for cell output, status, done, and error events from backend
   useEffect(() => {
     const cleanups: (() => void)[] = [];
@@ -111,6 +114,17 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     if (api?.onJupyterCellOutput) {
       cleanups.push(api.onJupyterCellOutput((data: CellOutputEvent) => {
         const { cellId, output } = data;
+
+        // Capture setCwd diagnostic output for logging
+        if (cellId === '__cwd__') {
+          if (output.type === 'stream') {
+            console.log('[Notebook] setCwd output:', output.content.text);
+          } else if (output.type === 'error') {
+            console.error('[Notebook] setCwd error:', output.content.ename, output.content.evalue);
+          }
+          return; // Don't add to any cell
+        }
+
         const newOutput = convertOutput(output, execCountRef.current);
         if (!newOutput) return;
         setDoc(prev => ({
@@ -124,6 +138,8 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
 
     if (api?.onJupyterCellStatus) {
       cleanups.push(api.onJupyterCellStatus((data: { cellId: string; status: string }) => {
+        // Don't update kernelBusy for internal __cwd__ execution
+        if (data.cellId === '__cwd__') return;
         setKernelBusy(data.status === 'busy');
         if (data.status === 'idle') {
           setDoc(prev => ({
@@ -138,6 +154,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
 
     if (api?.onJupyterCellDone) {
       cleanups.push(api.onJupyterCellDone((data: { cellId: string }) => {
+        if (data.cellId === '__cwd__') return;
         setDoc(prev => ({
           ...prev,
           cells: prev.cells.map((c: NotebookCell) =>
@@ -150,6 +167,10 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
 
     if (api?.onJupyterCellError) {
       cleanups.push(api.onJupyterCellError((data: { cellId: string; error: string }) => {
+        if (data.cellId === '__cwd__') {
+          console.error('[Notebook] setCwd IPC error:', data.error);
+          return;
+        }
         console.error(`Cell ${data.cellId} error:`, data.error);
         setStatusMsg(`Error: ${data.error}`);
         setDoc(prev => ({
@@ -165,55 +186,88 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
-  // Silently set the kernel's working directory and sys.path to the notebook's folder.
-  // Runs the chdir command and then verifies it actually took effect.
-  // Uses a ref to always have the latest filePath (avoids stale closure issues).
+  // Keep ref to latest filePath
   const filePathRef = useRef(filePath);
   filePathRef.current = filePath;
 
-  const setCwd = useCallback(async (kernelId: string) => {
+  /**
+   * Derive the notebook directory from the filePath.
+   * Returns null if filePath is not set or has no directory component.
+   */
+  const getNotebookDir = useCallback((): string | null => {
     const fp = filePathRef.current;
-    if (!fp) {
-      console.warn('[Notebook] setCwd skipped: no filePath');
-      return;
-    }
-    const dir = fp.substring(0, fp.lastIndexOf('/'));
+    if (!fp) return null;
+    const lastSlash = fp.lastIndexOf('/');
+    if (lastSlash <= 0) return null;
+    return fp.substring(0, lastSlash);
+  }, []);
+
+  /**
+   * Build a Python preamble that ensures os.chdir + sys.path are set
+   * to the notebook's directory. This is prepended to every cell execution
+   * so it works even if setCwd failed or the kernel was restarted.
+   * Returns empty string if no filePath is available.
+   */
+  const buildCwdPreamble = useCallback((): string => {
+    const dir = getNotebookDir();
+    if (!dir) return '';
+    const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    return [
+      `import os as _os, sys as _sys`,
+      `if _os.getcwd() != '${escaped}':`,
+      `    _os.chdir('${escaped}')`,
+      `if '${escaped}' not in _sys.path:`,
+      `    _sys.path.insert(0, '${escaped}')`,
+      `del _os, _sys`,
+      ``,  // blank line to separate from user code
+    ].join('\n');
+  }, [getNotebookDir]);
+
+  /**
+   * Set the kernel's cwd and sys.path to the notebook's directory.
+   * Called once after kernel start/restart. Also sets cwdSetRef so we
+   * know the initial setup completed.
+   */
+  const setCwd = useCallback(async (kernelId: string) => {
+    const dir = getNotebookDir();
     if (!dir) {
-      console.warn('[Notebook] setCwd skipped: could not extract directory from filePath:', fp);
+      console.warn('[Notebook] setCwd skipped: no filePath or directory');
       return;
     }
     const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    // Two-phase: set cwd + sys.path, then verify
     const code = [
       'import os, sys',
       `_target = '${escaped}'`,
       `os.chdir(_target)`,
       `if _target not in sys.path:`,
       `    sys.path.insert(0, _target)`,
-      `# Verify`,
       `_cwd = os.getcwd()`,
-      `_files = os.listdir(_cwd)`,
-      `_py_files = [f for f in _files if f.endswith(".py")]`,
-      `print(f"[cwd] {_cwd}")`,
-      `print(f"[sys.path[0]] {sys.path[0]}")`,
-      `print(f"[.py files] {_py_files}")`,
+      `_py = [f for f in os.listdir(_cwd) if f.endswith(".py")]`,
+      `print(f"[setCwd] cwd={_cwd}")`,
+      `print(f"[setCwd] sys.path[0]={sys.path[0]}")`,
+      `print(f"[setCwd] .py files={_py}")`,
+      `del _target, _cwd, _py`,
     ].join('\n');
-    console.log(`[Notebook] Setting kernel cwd to: ${dir} (filePath: ${fp})`);
+    console.log(`[Notebook] setCwd: setting kernel cwd to ${dir}`);
     try {
       const result = await api.jupyterExecute(kernelId, code, '__cwd__');
       if (result.success) {
-        console.log('[Notebook] setCwd completed successfully');
+        cwdSetRef.current = true;
+        console.log('[Notebook] setCwd completed (check output above for verification)');
       } else {
-        console.error('[Notebook] setCwd failed:', result.error);
+        console.error('[Notebook] setCwd IPC failed:', result.error);
+        cwdSetRef.current = false;
       }
     } catch (err: any) {
-      console.error('[Notebook] setCwd error:', err.message || err);
+      console.error('[Notebook] setCwd exception:', err.message || err);
+      cwdSetRef.current = false;
     }
-  }, []);
+  }, [getNotebookDir]);
 
-  // Start kernel by spec name (uses ref to avoid stale closure)
+  // Start kernel by spec name
   const startKernel = useCallback(async (specName: string) => {
     setStatusMsg(`Starting kernel: ${specName}...`);
+    cwdSetRef.current = false;
     const current = activeKernelRef.current;
     if (current) {
       await api.jupyterStopKernel(current.id);
@@ -222,8 +276,8 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     if (result.success) {
       setActiveKernel(result.kernel);
       setKernelBusy(false);
-      // Brief pause to ensure the kernel WebSocket channel is fully ready
-      await new Promise(r => setTimeout(r, 300));
+      // Wait for kernel to be fully ready (WebSocket handshake, etc.)
+      await new Promise(r => setTimeout(r, 500));
       await setCwd(result.kernel.id);
       setStatusMsg(`Kernel ready: ${specName}`);
     } else {
@@ -242,7 +296,6 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       if (result.success) {
         setServerRunning(true);
         setStatusMsg('Server started. Fetching kernels...');
-        // Brief pause to let the HTTP API become fully ready
         await new Promise(r => setTimeout(r, 500));
         console.log('[Notebook] Calling jupyterListKernelSpecs...');
         const specsResult = await api.jupyterListKernelSpecs();
@@ -280,10 +333,10 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   const restartKernel = useCallback(async () => {
     if (!activeKernelRef.current) return;
     setStatusMsg('Restarting kernel...');
+    cwdSetRef.current = false;
     await api.jupyterRestartKernel(activeKernelRef.current.id);
     execCountRef.current = 0;
     setKernelBusy(false);
-    // Brief pause so kernel is ready to accept execute requests
     await new Promise(r => setTimeout(r, 500));
     await setCwd(activeKernelRef.current.id);
     setStatusMsg('Kernel restarted.');
@@ -295,16 +348,13 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   }, []);
 
   // Cell Operations
-  // Select a cell (single click) — exits edit mode for markdown cells
   const handleSelectCell = useCallback((cellId: string) => {
     setSelectedCell(cellId);
-    // Don't exit edit mode if clicking the same cell that's already being edited
     if (cellId !== editingCell) {
       setEditingCell('');
     }
   }, [editingCell]);
 
-  // Double-click enters edit mode for markdown cells
   const handleDoubleClick = useCallback((cellId: string) => {
     const cell = docRef.current.cells.find(c => c.id === cellId);
     if (cell?.cell_type === 'markdown') {
@@ -317,7 +367,6 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     setDirty(true);
   }, []);
 
-  // Advance selection to the next cell
   const advanceToNextCell = useCallback((cellId: string) => {
     const cells = docRef.current.cells;
     const idx = cells.findIndex(c => c.id === cellId);
@@ -333,7 +382,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       return;
     }
 
-    // Markdown/raw cells: exit edit mode, render, and advance to next cell
+    // Markdown/raw cells: exit edit mode, render, and advance
     if (cell.cell_type !== 'code') {
       setEditingCell('');
       advanceToNextCell(cellId);
@@ -353,8 +402,14 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       cells: prev.cells.map(c => c.id === cellId ? { ...c, outputs: [], executing: true, execution_count: count } : c),
     }));
     setStatusMsg(`Executing cell [${count}]...`);
+
+    // Build the code to execute: prepend cwd preamble to ensure imports work
+    const userCode = cell.source.join('');
+    const preamble = buildCwdPreamble();
+    const fullCode = preamble ? preamble + userCode : userCode;
+
     try {
-      const result = await api.jupyterExecute(activeKernelRef.current.id, cell.source.join(''), cellId);
+      const result = await api.jupyterExecute(activeKernelRef.current.id, fullCode, cellId);
       if (!result.success) {
         setStatusMsg(`Execute failed: ${result.error || 'unknown'}`);
       }
@@ -363,7 +418,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       setStatusMsg(`Execute error: ${err.message || err}`);
     }
     advanceToNextCell(cellId);
-  }, [advanceToNextCell]);
+  }, [advanceToNextCell, buildCwdPreamble]);
 
   const runAllCells = useCallback(async () => {
     for (const cell of docRef.current.cells) {
