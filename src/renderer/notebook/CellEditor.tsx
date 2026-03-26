@@ -56,6 +56,15 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+/**
+ * Compute the number of lines in the source to set a proper initial height.
+ * Uses a minimum of 3 lines so the textarea is never tiny.
+ */
+function computeLineCount(source: string): number {
+  const lines = source.split('\n').length;
+  return Math.max(lines, 3);
+}
+
 const CellEditor: React.FC<CellEditorProps> = ({
   cell, index, isSelected, isEditing, onSelect, onDoubleClick, onSourceChange,
   onRun, onDelete, onMoveUp, onMoveDown, onTypeChange,
@@ -68,17 +77,30 @@ const CellEditor: React.FC<CellEditorProps> = ({
 
   const adjustHeight = useCallback(() => {
     const ta = textareaRef.current;
-    if (ta) { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight}px`; }
+    if (ta) {
+      ta.style.height = 'auto';
+      ta.style.height = `${ta.scrollHeight}px`;
+    }
   }, []);
 
   useEffect(() => { adjustHeight(); }, [source, adjustHeight]);
 
-  // Auto-focus textarea when entering edit mode (markdown) or code editing
+  // When entering edit mode, wait for the textarea to mount then adjust height and focus
   useEffect(() => {
     if ((isEditing || codeEditing) && textareaRef.current) {
-      textareaRef.current.focus();
+      // Use rAF to ensure the textarea has rendered with its rows attribute
+      requestAnimationFrame(() => {
+        adjustHeight();
+        textareaRef.current?.focus();
+        // Place cursor at end of content
+        if (textareaRef.current) {
+          const len = textareaRef.current.value.length;
+          textareaRef.current.selectionStart = len;
+          textareaRef.current.selectionEnd = len;
+        }
+      });
     }
-  }, [isEditing, codeEditing]);
+  }, [isEditing, codeEditing, adjustHeight]);
 
   // Exit code editing when cell is deselected
   useEffect(() => {
@@ -134,6 +156,9 @@ const CellEditor: React.FC<CellEditorProps> = ({
   // Code cell: show highlighted preview when not editing, textarea when editing
   const showCodePreview = cell.cell_type === 'code' && !codeEditing;
 
+  // Compute rows for textarea so it starts at the right size
+  const textareaRows = useMemo(() => computeLineCount(source), [source]);
+
   return (
     <div
       className={`nb-cell ${isSelected ? 'nb-cell-selected' : ''} nb-cell-${cell.cell_type}`}
@@ -188,7 +213,7 @@ const CellEditor: React.FC<CellEditorProps> = ({
             onKeyDown={handleKeyDown}
             onBlur={() => { if (cell.cell_type === 'code') setCodeEditing(false); }}
             spellCheck={false}
-            rows={1}
+            rows={textareaRows}
           />
         )}
         {cell.cell_type === 'code' && <CellOutput outputs={cell.outputs} />}
