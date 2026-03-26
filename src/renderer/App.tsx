@@ -248,6 +248,7 @@ declare global {
       // TTS events (mic muting during speech)
       onTtsStart: (callback: () => void) => () => void;
       onTtsStop: (callback: () => void) => () => void;
+      ttsStop: () => Promise<{ success: boolean }>;
       // A2A events (incoming agent messages)
       onA2AMessage: (callback: (data: { senderName: string; text: string; type: 'incoming' | 'response'; taskId?: string; senderUrl?: string }) => void) => () => void;
       sendA2AReply: (taskId: string, replyText: string) => Promise<{ success: boolean }>;
@@ -2996,7 +2997,13 @@ function App() {
           </button>
           <button
             className={`tools-button voice-mode-button${voiceMode ? ' active' : ''}`}
-            onClick={() => setVoiceMode(v => !v)}
+            onClick={() => setVoiceMode(v => {
+              if (v) {
+                // Turning voice OFF — immediately stop any playing TTS audio
+                window.api.ttsStop?.();
+              }
+              return !v;
+            })}
             title={voiceMode ? 'Voice mode ON — responses will be spoken aloud' : 'Voice mode OFF — click to enable'}
           >
             {voiceMode ? '🔊 Voice ON' : '🔇 Voice'}
