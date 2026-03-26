@@ -4380,11 +4380,16 @@ function setupIpcHandlers() {
    * Returns a concise, natural spoken summary.
    * Falls back to stripped markdown if the LLM call fails.
    */
-  async function summariseBlock(block: string): Promise<string> {
+  async function summariseBlock(block: string, blockIndex?: number): Promise<string> {
+    const label = blockIndex !== undefined ? `block ${blockIndex}` : 'block';
+    log.info(`[TTS] summariseBlock(${label}): ${block.length} chars`);
     if (!openai || block.length < 200) {
-      return stripMarkdownForTTS(block);
+      const stripped = stripMarkdownForTTS(block);
+      log.info(`[TTS] summariseBlock(${label}): short/no-LLM, stripped to ${stripped.length} chars`);
+      return stripped;
     }
     try {
+      log.info(`[TTS] summariseBlock(${label}): calling LLM...`);
       const summary = await openai.chat.completions.create({
         model: AZ_AVATAR_AI_MODEL,
         ...getMaxTokensParam(200),
@@ -4401,9 +4406,11 @@ function setupIpcHandlers() {
         ],
       });
       const result = summary.choices?.[0]?.message?.content?.trim();
-      return (result && result.length > 5) ? result : stripMarkdownForTTS(block);
+      const finalText = (result && result.length > 5) ? result : stripMarkdownForTTS(block);
+      log.info(`[TTS] summariseBlock(${label}): LLM returned ${finalText.length} chars`);
+      return finalText;
     } catch (err: any) {
-      log.warn(`[TTS] Block summary failed: ${err.message}`);
+      log.warn(`[TTS] summariseBlock(${label}) failed: ${err.message}`);
       return stripMarkdownForTTS(block);
     }
   }
@@ -4454,7 +4461,7 @@ function setupIpcHandlers() {
       }
 
       // Summarise + generate audio for first block
-      const firstSummary = await summariseBlock(blocks[0]);
+      const firstSummary = await summariseBlock(blocks[0], 0);
       if (gen !== ttsService.getGeneration()) {
         mainWindow?.webContents.send('tts-stop');
         return { success: true, cancelled: true };
@@ -4469,30 +4476,50 @@ function setupIpcHandlers() {
       // Pipeline: play block N while generating block N+1
       let currentAudio: Buffer = firstAudio;
       for (let i = 0; i < blocks.length; i++) {
-        if (gen !== ttsService.getGeneration()) break;
+        if (gen !== ttsService.getGeneration()) {
+          log.info(`[TTS] Pipeline cancelled at block ${i + 1} (gen ${gen} vs ${ttsService.getGeneration()})`);
+          break;
+        }
 
         // Start generating next block's audio in parallel with playback
         let nextAudioPromise: Promise<Buffer | null> | null = null;
         if (i + 1 < blocks.length) {
-          // Fire-and-forget the summarise+generate for the next block
+          const nextIdx = i + 1;
+          log.info(`[TTS] Starting parallel prep for block ${nextIdx + 1}/${blocks.length}`);
           nextAudioPromise = (async () => {
-            const nextSummary = await summariseBlock(blocks[i + 1]);
-            if (gen !== ttsService.getGeneration()) return null;
-            return ttsService.generateAudio(nextSummary, gen);
+            try {
+              const nextSummary = await summariseBlock(blocks[nextIdx], nextIdx);
+              if (gen !== ttsService.getGeneration()) {
+                log.info(`[TTS] Block ${nextIdx + 1} prep cancelled after summarise`);
+                return null;
+              }
+              const audio = await ttsService.generateAudio(nextSummary, gen);
+              log.info(`[TTS] Block ${nextIdx + 1} audio ready: ${audio ? audio.length + ' bytes' : 'null'}`);
+              return audio;
+            } catch (err: any) {
+              log.error(`[TTS] Block ${nextIdx + 1} prep failed: ${err.message}`);
+              return null;
+            }
           })();
         }
 
         // Play current block
         log.info(`[TTS] Playing block ${i + 1}/${blocks.length}`);
         await ttsService.playBuffer(currentAudio, gen);
+        log.info(`[TTS] Block ${i + 1}/${blocks.length} playback finished`);
 
         // Get the next block's audio (should already be ready or nearly ready)
         if (nextAudioPromise) {
+          log.info(`[TTS] Awaiting block ${i + 2}/${blocks.length} audio...`);
           const nextAudio = await nextAudioPromise;
-          if (!nextAudio || gen !== ttsService.getGeneration()) break;
+          if (!nextAudio || gen !== ttsService.getGeneration()) {
+            log.info(`[TTS] Pipeline stopping: nextAudio=${!!nextAudio}, gen=${gen} vs ${ttsService.getGeneration()}`);
+            break;
+          }
           currentAudio = nextAudio;
         }
       }
+      log.info(`[TTS] Pipeline complete`);
 
       mainWindow?.webContents.send('tts-stop');
       return { success: true };
