@@ -166,26 +166,39 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
   }, []);
 
   // Silently set the kernel's working directory and sys.path to the notebook's folder.
-  // This awaits actual kernel execution completion before returning.
+  // Runs the chdir command and then verifies it actually took effect.
+  // Uses a ref to always have the latest filePath (avoids stale closure issues).
+  const filePathRef = useRef(filePath);
+  filePathRef.current = filePath;
+
   const setCwd = useCallback(async (kernelId: string) => {
-    if (!filePath) {
+    const fp = filePathRef.current;
+    if (!fp) {
       console.warn('[Notebook] setCwd skipped: no filePath');
       return;
     }
-    const dir = filePath.substring(0, filePath.lastIndexOf('/'));
+    const dir = fp.substring(0, fp.lastIndexOf('/'));
     if (!dir) {
-      console.warn('[Notebook] setCwd skipped: could not extract directory from filePath:', filePath);
+      console.warn('[Notebook] setCwd skipped: could not extract directory from filePath:', fp);
       return;
     }
     const escaped = dir.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    // Two-phase: set cwd + sys.path, then verify
     const code = [
       'import os, sys',
-      `os.chdir('${escaped}')`,
-      `if '${escaped}' not in sys.path:`,
-      `    sys.path.insert(0, '${escaped}')`,
-      `print(f"[cwd] {os.getcwd()}")`,
+      `_target = '${escaped}'`,
+      `os.chdir(_target)`,
+      `if _target not in sys.path:`,
+      `    sys.path.insert(0, _target)`,
+      `# Verify`,
+      `_cwd = os.getcwd()`,
+      `_files = os.listdir(_cwd)`,
+      `_py_files = [f for f in _files if f.endswith(".py")]`,
+      `print(f"[cwd] {_cwd}")`,
+      `print(f"[sys.path[0]] {sys.path[0]}")`,
+      `print(f"[.py files] {_py_files}")`,
     ].join('\n');
-    console.log(`[Notebook] Setting kernel cwd to: ${dir}`);
+    console.log(`[Notebook] Setting kernel cwd to: ${dir} (filePath: ${fp})`);
     try {
       const result = await api.jupyterExecute(kernelId, code, '__cwd__');
       if (result.success) {
@@ -196,7 +209,7 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     } catch (err: any) {
       console.error('[Notebook] setCwd error:', err.message || err);
     }
-  }, [filePath]);
+  }, []);
 
   // Start kernel by spec name (uses ref to avoid stale closure)
   const startKernel = useCallback(async (specName: string) => {
@@ -209,6 +222,8 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     if (result.success) {
       setActiveKernel(result.kernel);
       setKernelBusy(false);
+      // Brief pause to ensure the kernel WebSocket channel is fully ready
+      await new Promise(r => setTimeout(r, 300));
       await setCwd(result.kernel.id);
       setStatusMsg(`Kernel ready: ${specName}`);
     } else {
