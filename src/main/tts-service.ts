@@ -11,14 +11,15 @@ import * as path from 'path';
 import * as os from 'os';
 import { exec, ChildProcess } from 'child_process';
 import { promisify } from 'util';
+import * as log from 'electron-log';
 
 const execPromise = promisify(exec);
 
 /** Default Chirp model on the AI Gateway */
 const DEFAULT_TTS_MODEL = 'google-vertex-4682/chirp_3';
 
-/** Default voice for Chirp (OpenAI-compatible voices) */
-const DEFAULT_TTS_VOICE = 'Kore';
+/** Default voice for Chirp (OpenAI-compatible voices: alloy, nova, echo, onyx, fable, shimmer) */
+const DEFAULT_TTS_VOICE = 'alloy';
 
 /** Fallback macOS voice and rate */
 const FALLBACK_VOICE = 'Daniel';
@@ -56,7 +57,7 @@ export class TtsService {
    */
   configure(config: TtsConfig): void {
     this.config = config;
-    console.log(`[TTS] Configured: model=${config.model || DEFAULT_TTS_MODEL}, voice=${config.voice || DEFAULT_TTS_VOICE}`);
+    log.info(`[TTS] Configured: model=${config.model || DEFAULT_TTS_MODEL}, voice=${config.voice || DEFAULT_TTS_VOICE}`);
   }
 
   /**
@@ -74,7 +75,7 @@ export class TtsService {
         await this.playAudioBuffer(audioBuffer);
         return { text: `Spoke (Chirp): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
       } catch (err: any) {
-        console.warn(`[TTS] Chirp API failed, falling back to macOS say: ${err.message}`);
+        log.warn(`[TTS] Chirp API failed, falling back to macOS say: ${err.message}`);
       }
     }
 
@@ -110,7 +111,7 @@ export class TtsService {
     const voice = this.config!.voice || DEFAULT_TTS_VOICE;
     const url = `${this.config!.gatewayUrl}/audio/speech`;
 
-    console.log(`[TTS] Calling Chirp API: model=${model}, voice=${voice}, text="${text.substring(0, 60)}..."`);
+    log.info(`[TTS] Calling Chirp API: model=${model}, voice=${voice}, text="${text.substring(0, 60)}..."`);
 
     const response = await fetch(url, {
       method: 'POST',
@@ -132,7 +133,7 @@ export class TtsService {
 
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    console.log(`[TTS] Received ${buffer.length} bytes of audio`);
+    log.info(`[TTS] Received ${buffer.length} bytes of audio`);
     return buffer;
   }
 
@@ -201,7 +202,7 @@ export class TtsService {
             if (error.signal === 'SIGTERM') {
               resolve();
             } else {
-              console.error(`[TTS] say error: ${error.message}`);
+              log.error(`[TTS] say error: ${error.message}`);
               reject(error);
             }
           } else {
