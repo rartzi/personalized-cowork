@@ -2910,10 +2910,11 @@ function setupIpcHandlers() {
   // --- Setup / first-run IPC ---
   const DISCLAIMER_FLAG_PATH = path.join(AZ_AVATAR_DIR, '.disclaimer-accepted');
   const TUTORIAL_SHOWN_FLAG_PATH = path.join(AZ_AVATAR_DIR, '.tutorial-shown');
-  const disclaimerAccepted = fs.existsSync(DISCLAIMER_FLAG_PATH);
-  const tutorialShown = fs.existsSync(TUTORIAL_SHOWN_FLAG_PATH);
 
   ipcMain.handle('get-setup-status', () => {
+    // Check flags live each time — they can change during the session
+    const disclaimerAccepted = fs.existsSync(DISCLAIMER_FLAG_PATH);
+    const tutorialShown = fs.existsSync(TUTORIAL_SHOWN_FLAG_PATH);
     return { needsSetup, settingsPath: SETTINGS_PATH, disclaimerAccepted, tutorialShown };
   });
 
