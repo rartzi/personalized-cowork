@@ -687,18 +687,18 @@ function EditorWindow() {
         const isUntitled = !data.title || data.title === 'Untitled';
         
         if (isUntitled && currentActiveId) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         const existing = prev.find(t => t.title === data.title);
         if (existing) {
           setActiveTabId(existing.id);
-          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         const activeTab = prev.find(t => t.id === currentActiveId);
         if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         const newTab = createTab(data.title || 'Untitled', data.content, tabType, data.filePath, data.fileDataUrl);
@@ -1588,7 +1588,7 @@ function App() {
         
         // If title is "Untitled" or empty, update the active tab in-place
         if (isUntitled && currentActiveId) {
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // Look for existing tab with the same title
@@ -1596,14 +1596,14 @@ function App() {
         if (existing) {
           // Update existing tab and activate it
           pendingActiveTabIdRef.current = existing.id;
-          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === existing.id ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // No match — check if the active tab is untitled AND empty, reuse it
         const activeTab = prev.find(t => t.id === currentActiveId);
         if (activeTab && (!activeTab.title || activeTab.title === 'Untitled') && !activeTab.content) {
           // Reuse the empty untitled active tab
-          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, fileDataUrl: data.fileDataUrl } : t);
+          return prev.map(t => t.id === currentActiveId ? { ...t, content: data.content, title: data.title, type: tabType, filePath: data.filePath || t.filePath, fileDataUrl: data.fileDataUrl } : t);
         }
         
         // Create new tab
