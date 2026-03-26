@@ -316,9 +316,53 @@ pre.nb-code-highlight {
 
 /* ── Cell outputs ────────────────────────────────────────────── */
 .cell-outputs {
-  padding: 6px 14px 10px;
   border-top: 1px solid rgba(74, 56, 88, 0.5);
   margin-top: 4px;
+}
+
+/* Output toggle header — clickable bar to collapse/expand outputs */
+.cell-outputs-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px 2px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s;
+  border-radius: 4px;
+}
+.cell-outputs-header:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.cell-outputs-toggle {
+  font-size: 9px;
+  color: var(--text-secondary, #b0a0b8);
+  opacity: 0.6;
+  transition: opacity 0.15s, color 0.15s;
+  width: 12px;
+  text-align: center;
+}
+.cell-outputs-header:hover .cell-outputs-toggle {
+  opacity: 1;
+  color: var(--az-magenta, #d40f7d);
+}
+
+.cell-outputs-summary {
+  font-size: 11px;
+  color: var(--text-secondary, #b0a0b8);
+  opacity: 0.7;
+  font-style: italic;
+}
+
+/* Output body — the actual outputs, hidden when collapsed */
+.cell-outputs-body {
+  padding: 2px 14px 10px;
+}
+
+/* Collapsed state — minimal height */
+.cell-outputs-collapsed {
+  padding-bottom: 2px;
 }
 
 /* Output wrapper — positions the copy button in the top-right */
