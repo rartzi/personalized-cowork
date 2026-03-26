@@ -45,6 +45,14 @@ export class ToolDiscoveryService {
   }
 
   /**
+   * Update the API key used for gateway requests (called by TokenManager on refresh).
+   */
+  updateApiKey(newKey: string): void {
+    this.apiKey = newKey;
+    console.log('[ToolDiscovery] API key updated');
+  }
+
+  /**
    * Get the local MCP server instance
    */
   getLocalMcpServer(): LocalMcpServer {
