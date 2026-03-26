@@ -922,7 +922,7 @@ export function saveTaskTabs(
       type: tab.type,
       viewMode: tab.viewMode,
       fileName: isBinary ? '' : fileName,
-      filePath: isBinary ? tab.filePath : undefined,
+      filePath: tab.filePath,  // Always preserve original filePath (needed for notebooks, etc.)
       ownerTaskId: tab.ownerTaskId || taskId,
     });
 
@@ -979,7 +979,7 @@ export function loadTaskTabs(taskId: string): {
       content,
       type: entry.type,
       viewMode: entry.viewMode,
-      filePath: isBinary ? entry.filePath : undefined,
+      filePath: entry.filePath,  // Always restore original filePath (needed for notebooks, etc.)
       ownerTaskId: entry.ownerTaskId || taskId,
     });
   }
