@@ -2919,38 +2919,13 @@ export class LocalMcpServer {
     }
   }
   /**
-  /**
-   * Speak text aloud using macOS say command (text-to-speech).
-   * Kills any currently speaking process first to prevent overlapping speech.
+   * Speak text aloud using Google Chirp TTS via AI Gateway.
+   * Falls back to macOS `say` command if Chirp API is unavailable.
+   * Kills any currently playing audio first to prevent overlap.
    */
-  async speak(text: string, voice?: string, rate?: number): Promise<any> {
-    const selectedVoice = voice || 'Daniel';
-    const selectedRate = rate || 175;
-
-    // Kill any currently speaking process first to prevent overlapping speech
-    try {
-      await execAsync('killall say 2>/dev/null || true', shellOptions());
-    } catch {
-      // Ignore if no say process running
-    }
-
-    // Sanitize text for shell: escape single quotes
-    const sanitizedText = text.replace(/'/g, "'\\''" );
-
-    // Wait for speech to complete before returning (prevents overlapping speech)
-    const cmd = `say -v "${selectedVoice}" -r ${selectedRate} '${sanitizedText}'`;
-    try {
-      await execAsync(cmd, shellOptions());
-    } catch (err: any) {
-      // say returns error when killed (by next speak call), that's OK
-      if (!err.killed && err.code !== null) {
-        console.error(`[Speak] Error: ${err.message}`);
-      }
-    }
-
-    return {
-      text: `Spoke: "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"`,
-    };
+  async speak(text: string): Promise<any> {
+    const { ttsService } = await import('../tts-service');
+    return ttsService.speak(text);
   }
 
 }
