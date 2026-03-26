@@ -282,6 +282,12 @@ body {
   margin-bottom: 4px;
 }
 
+.message-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .copy-message-btn {
   background: none;
   border: none;

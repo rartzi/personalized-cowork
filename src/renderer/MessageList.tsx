@@ -300,22 +300,24 @@ const MessageList = React.memo(function MessageList({
                 ? `🔗 ${message.a2aSenderName}`
                 : message.role === 'user' ? 'You' : avatarName}
             </span>
-            <button
-              className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}
-              onClick={() => onCopyMessage(message.content, index)}
-              title={copiedMessageIndex === index ? 'Copied!' : 'Copy message'}
-            >
-              {copiedMessageIndex === index ? '✓' : '📋'}
-            </button>
-            {message.role === 'assistant' && (
+            <span className="message-action-buttons">
               <button
-                className={`speak-message-btn ${speakingMessageIndex === index ? 'speaking' : ''}`}
-                onClick={() => onSpeakMessage(message.content, index)}
-                title={speakingMessageIndex === index ? 'Speaking…' : 'Read aloud'}
+                className={`copy-message-btn ${copiedMessageIndex === index ? 'copied' : ''}`}
+                onClick={() => onCopyMessage(message.content, index)}
+                title={copiedMessageIndex === index ? 'Copied!' : 'Copy message'}
               >
-                {speakingMessageIndex === index ? '⏹' : '🔊'}
+                {copiedMessageIndex === index ? '✓' : '📋'}
               </button>
-            )}
+              {message.role === 'assistant' && (
+                <button
+                  className={`speak-message-btn ${speakingMessageIndex === index ? 'speaking' : ''}`}
+                  onClick={() => onSpeakMessage(message.content, index)}
+                  title={speakingMessageIndex === index ? 'Speaking…' : 'Read aloud'}
+                >
+                  {speakingMessageIndex === index ? '⏹' : '🔊'}
+                </button>
+              )}
+            </span>
           </div>
           <div className="message-content">
             {message.images && message.images.length > 0 && (
