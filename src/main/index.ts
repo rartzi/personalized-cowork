@@ -21,6 +21,7 @@ import { TASKS_INDEX, PROJECTS_INDEX } from './workspace-manager';
 import { fileLockManager, extractFilePath, WRITE_TOOLS } from './file-lock-manager';
 import { OutlookAuth } from './tools/outlook-auth';
 import { TrueFoundryAuth } from './truefoundry-auth';
+import { TokenManager } from './token-manager';
 
 
 
@@ -75,6 +76,7 @@ let TRUEFOUNDRY_API_KEY = '';
 let AZ_AVATAR_AI_MODEL = 'gpt-4o';
 let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
+let tokenManager: TokenManager | null = null;
 
 /**
  * Model family detection helpers.
@@ -242,6 +244,33 @@ function initializeSettings(): boolean {
     needsSetup = true;
     return false;
   }
+}
+
+/**
+ * Callback for TokenManager: rebuild the OpenAI client and update ToolDiscovery
+ * when the JWT token is refreshed. This avoids a full initializeSettings() call
+ * which would re-read settings.json and recreate everything.
+ */
+function onTokenRefreshed(newToken: string): void {
+  TRUEFOUNDRY_API_KEY = newToken;
+
+  // Rebuild the OpenAI client with the fresh token
+  openai = new OpenAI({
+    apiKey: newToken,
+    baseURL: TRUEFOUNDRY_GATEWAY,
+    timeout: 5 * 60 * 1000,
+    defaultHeaders: {
+      'X-TFY-METADATA': '{}',
+      'X-TFY-LOGGING-CONFIG': '{"enabled": true}',
+    },
+  });
+
+  // Update the existing ToolDiscovery's API key (preserves MCP session)
+  if (toolDiscovery) {
+    toolDiscovery.updateApiKey(newToken);
+  }
+
+  console.log('[onTokenRefreshed] OpenAI client rebuilt, ToolDiscovery key updated');
 }
 
 // Initialization is deferred to app.whenReady() — app.getAppPath() is not available before that.
@@ -426,6 +455,43 @@ async function executeMcpTool(toolName: string, toolArgs: Record<string, unknown
   });
 
   if (!response.ok) {
+    // 401: attempt token refresh and retry the MCP call
+    if (response.status === 401 && tokenManager) {
+      console.log('[executeMcpTool] 401 — attempting token refresh...');
+      const refreshed = await tokenManager.refreshAfterAuthError();
+      if (refreshed) {
+        const retryResponse = await fetch(mcpEndpoint, {
+          method: 'POST',
+          headers: {
+            'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+            'Content-Type': 'application/json',
+            'X-TFY-METADATA': '{}',
+            'Mcp-Session-Id': sessionId,
+          },
+          body: JSON.stringify(requestBody),
+        });
+        if (retryResponse.ok) {
+          console.log('[executeMcpTool] Retry after token refresh succeeded');
+          // Continue processing with the retry response
+          const retryContentType = retryResponse.headers.get('content-type');
+          const retryText = await retryResponse.text();
+          let retryData;
+          if (retryContentType?.includes('text/event-stream')) {
+            const dataMatch = retryText.match(/^data: (.+)$/m);
+            if (dataMatch && dataMatch[1]) {
+              retryData = JSON.parse(dataMatch[1]);
+            } else {
+              throw new Error('Could not parse SSE response');
+            }
+          } else {
+            retryData = JSON.parse(retryText);
+          }
+          return retryData.result || retryData;
+        }
+        const retryErrorText = await retryResponse.text();
+        console.error('[executeMcpTool] Retry after refresh failed:', retryResponse.status, retryErrorText);
+      }
+    }
     const errorText = await response.text();
     console.error('MCP tool execution failed:', response.status, errorText);
     throw new Error(`MCP tool execution failed: ${response.status} ${response.statusText} - ${errorText}`);
@@ -1374,6 +1440,26 @@ async function chat(messages: ChatMessage[]): Promise<{ success: boolean; conten
     }
     return { success: false, error: 'No content in response' };
   } catch (error) {
+    // 401 / JWT expired: refresh token and retry once
+    if (tokenManager && tokenManager.isAuthError(error)) {
+      console.log('[chat] Auth error — attempting token refresh...');
+      const refreshed = await tokenManager.refreshAfterAuthError();
+      if (refreshed && openai) {
+        try {
+          const retryResponse = await openai.chat.completions.create({
+            model: AZ_AVATAR_AI_MODEL,
+            messages: messages,
+            ...getMaxTokensParam(16384),
+          });
+          const retryContent = retryResponse.choices[0]?.message?.content;
+          if (retryContent) return { success: true, content: retryContent };
+          return { success: false, error: 'No content in response (after token refresh)' };
+        } catch (retryErr) {
+          const retryMsg = retryErr instanceof Error ? retryErr.message : 'Unknown error';
+          return { success: false, error: `Token refreshed but retry failed: ${retryMsg}` };
+        }
+      }
+    }
     const message = error instanceof Error ? error.message : 'Unknown error';
     return { success: false, error: message };
   }
@@ -1811,6 +1897,37 @@ async function chatStreamWithTools(
       } catch (apiError) {
         const apiErrMsg = apiError instanceof Error ? apiError.message : String(apiError);
         console.error(`API call failed (iteration ${iteration}): ${apiErrMsg}`);
+
+        // --- 401 / JWT expired detection: refresh token and retry ---
+        if (tokenManager && tokenManager.isAuthError(apiError)) {
+          console.log('[chatStreamWithTools] Auth error detected — attempting token refresh...');
+          const refreshed = await tokenManager.refreshAfterAuthError();
+          if (refreshed) {
+            console.log('[chatStreamWithTools] Token refreshed — retrying API call...');
+            try {
+              response = await openai!.chat.completions.create({
+                model: AZ_AVATAR_AI_MODEL,
+                messages: trimmedMessages,
+                ...(toolDefinitions.length > 0 ? { tools: toolDefinitions, tool_choice: 'auto' as const } : {}),
+                ...getMaxTokensParam(16384),
+                stream: true,
+                ...getStreamOptions(),
+              });
+              console.log('[chatStreamWithTools] Retry after token refresh succeeded');
+            } catch (retryAfterRefreshErr) {
+              const retryMsg = retryAfterRefreshErr instanceof Error ? retryAfterRefreshErr.message : String(retryAfterRefreshErr);
+              console.error(`[chatStreamWithTools] Retry after token refresh also failed: ${retryMsg}`);
+              onError(`API request failed (token was refreshed but retry failed): ${retryMsg}`);
+              onDone();
+              return;
+            }
+          } else {
+            onError(`API request failed: ${apiErrMsg}. Token refresh was attempted but failed — you may need to restart the app to re-authenticate.`);
+            onDone();
+            return;
+          }
+        } else {
+
         console.log(`DEBUG: Inner catch reached. Will attempt payload dump...`);
 
         // Dump the payload to a file for debugging
@@ -1921,6 +2038,7 @@ async function chatStreamWithTools(
           onDone();
           return;
         }
+        } // end: else (not an auth error)
       }
 
       // === Stream with retry on network disconnection ===
@@ -1955,6 +2073,17 @@ async function chatStreamWithTools(
           } catch (retryCreateErr) {
             const msg = retryCreateErr instanceof Error ? retryCreateErr.message : String(retryCreateErr);
             console.error(`Stream retry ${streamRetry} — API call failed: ${msg}`);
+
+            // Check if it's an auth error — refresh and retry immediately
+            if (tokenManager && tokenManager.isAuthError(retryCreateErr)) {
+              console.log(`[Stream retry] Auth error — refreshing token...`);
+              const refreshed = await tokenManager.refreshAfterAuthError();
+              if (refreshed) {
+                console.log(`[Stream retry] Token refreshed — will retry with fresh token`);
+                continue; // Re-enter the while loop with the fresh client
+              }
+            }
+
             if (streamRetry >= MAX_STREAM_RETRIES) {
               onError(`API request failed after ${MAX_STREAM_RETRIES} retries: ${msg}`);
               onDone();
@@ -2673,6 +2802,10 @@ function createWindow() {
   if (toolDiscovery) {
     toolDiscovery.setMainWindow(mainWindow);
   }
+  // Set main window on token manager (needed for interactive re-auth if refresh token expires)
+  if (tokenManager) {
+    tokenManager.setMainWindow(mainWindow!);
+  }
 }
 
 function setupIpcHandlers() {
@@ -2805,6 +2938,28 @@ function setupIpcHandlers() {
         },
       });
       if (!response.ok) {
+        // 401: attempt token refresh and retry
+        if (response.status === 401 && tokenManager) {
+          console.log('[list-models] 401 — attempting token refresh...');
+          const refreshed = await tokenManager.refreshAfterAuthError();
+          if (refreshed) {
+            const retryResponse = await fetch(`${TRUEFOUNDRY_GATEWAY}/models`, {
+              headers: {
+                'Authorization': `JWT ${TRUEFOUNDRY_API_KEY}`,
+                'Content-Type': 'application/json',
+              },
+            });
+            if (retryResponse.ok) {
+              const data = await retryResponse.json() as any;
+              const excludePatterns = /embed|rerank|image|imagen|transcribe|tts|whisper|sonic|audio|chirp/i;
+              const models = (data.data || [])
+                .filter((m: any) => !excludePatterns.test(m.id))
+                .map((m: any) => ({ id: m.id, owned_by: m.owned_by }));
+              return { success: true, models, currentModel: AZ_AVATAR_AI_MODEL };
+            }
+            console.log('[list-models] Retry after refresh also failed:', retryResponse.status);
+          }
+        }
         console.log('[list-models] Gateway error:', response.status);
         return { success: false, error: `Gateway returned ${response.status}` };
       }
@@ -3055,6 +3210,13 @@ function setupIpcHandlers() {
       const ok = initializeSettings();
       if (ok && toolDiscovery && mainWindow) {
         toolDiscovery.setMainWindow(mainWindow);
+      }
+
+      // Start token manager after successful setup
+      if (ok && !tokenManager) {
+        tokenManager = new TokenManager(onTokenRefreshed);
+        if (mainWindow) tokenManager.setMainWindow(mainWindow);
+        tokenManager.start();
       }
 
       return {
@@ -4082,28 +4244,10 @@ app.whenReady().then(async () => {
   // Initialize settings now that app.getAppPath() is available
   initializeSettings();
 
-  // If settings are loaded, silently refresh the gateway token in the background
+  // If settings are loaded, start the token manager for automatic JWT renewal
   if (!needsSetup) {
-    const tfAuth = new TrueFoundryAuth();
-    tfAuth.refreshToken().then(newToken => {
-      if (newToken) {
-        try {
-          const raw = fs.readFileSync(SETTINGS_PATH, 'utf-8');
-          const settings = JSON.parse(raw);
-          settings['AI Gateway']['AI Gateway Key'] = newToken;
-          fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), 'utf-8');
-          // Re-initialize with the fresh token
-          initializeSettings();
-          // Re-set mainWindow on the new toolDiscovery (initializeSettings creates a fresh instance)
-          if (toolDiscovery && mainWindow) {
-            toolDiscovery.setMainWindow(mainWindow);
-          }
-          console.log('[Startup] Gateway token refreshed silently');
-        } catch (e) {
-          console.warn('[Startup] Failed to update refreshed token:', e);
-        }
-      }
-    }).catch(e => console.warn('[Startup] Token refresh skipped:', e));
+    tokenManager = new TokenManager(onTokenRefreshed);
+    tokenManager.start();
   }
 
   // Register the local-file:// protocol handler — serves files from the filesystem
@@ -4419,6 +4563,11 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
+  // Stop token refresh timer
+  if (tokenManager) {
+    tokenManager.stop();
+    tokenManager = null;
+  }
   // Stop all managed MCP server child processes to prevent orphans
   if (toolDiscovery) {
     await toolDiscovery.shutdown().catch(err =>
