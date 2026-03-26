@@ -282,6 +282,10 @@ contextBridge.exposeInMainWorld('api', {
     return ipcRenderer.invoke('tts:set-voice', voiceId);
   },
 
+  ttsSpeakText: (text: string): Promise<{ success: boolean; error?: string }> => {
+    return ipcRenderer.invoke('tts:speak-text', text);
+  },
+
   // Context window usage indicator
   onContextUsage: (callback: (data: { percent: number; tokens: number; maxTokens: number }) => void) => {
     const handler = (_event: any, data: { percent: number; tokens: number; maxTokens: number }) => callback(data);

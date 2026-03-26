@@ -849,6 +849,7 @@ function App() {
   const isLoading = streamingConversationIds.has(activeConversationId);
   const isStopping = stoppingConversationIds.has(activeConversationId);
   const [copiedMessageIndex, setCopiedMessageIndex] = useState<number | null>(null);
+  const [speakingMessageIndex, setSpeakingMessageIndex] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<Config | null>(null);
   const [showModelPicker, setShowModelPicker] = useState(false);
@@ -1805,6 +1806,26 @@ function App() {
       setTimeout(() => setCopiedMessageIndex(null), 2000);
     });
   }, []);
+
+  const handleSpeakMessage = useCallback(async (content: string, index: number) => {
+    if (speakingMessageIndex === index) {
+      // Stop current speech
+      await (window as any).api.ttsStop();
+      setSpeakingMessageIndex(null);
+      return;
+    }
+    // Stop any ongoing speech first
+    if (speakingMessageIndex !== null) {
+      await (window as any).api.ttsStop();
+    }
+    setSpeakingMessageIndex(index);
+    try {
+      await (window as any).api.ttsSpeakText(content);
+    } catch (err) {
+      console.error('TTS speak error:', err);
+    }
+    setSpeakingMessageIndex(null);
+  }, [speakingMessageIndex]);
 
   // Stable A2A callbacks for MessageList
   const handleA2AReply = useCallback(async (taskId: string, text: string) => {
@@ -3257,6 +3278,8 @@ function App() {
               avatarName={avatarName}
               copiedMessageIndex={copiedMessageIndex}
               onCopyMessage={handleCopyMessage}
+              onSpeakMessage={handleSpeakMessage}
+              speakingMessageIndex={speakingMessageIndex}
               onA2AReply={handleA2AReply}
               onA2ANewMessage={handleA2ANewMessage}
               onAddMessage={handleAddMessage}

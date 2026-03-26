@@ -263,6 +263,8 @@ interface MessageListProps {
   avatarName: string;
   copiedMessageIndex: number | null;
   onCopyMessage: (content: string, index: number) => void;
+  onSpeakMessage: (content: string, index: number) => void;
+  speakingMessageIndex: number | null;
   onA2AReply: (taskId: string, text: string) => Promise<void>;
   onA2ANewMessage: (url: string, text: string) => Promise<void>;
   onAddMessage: (message: Message) => void;
@@ -276,6 +278,8 @@ const MessageList = React.memo(function MessageList({
   avatarName,
   copiedMessageIndex,
   onCopyMessage,
+  onSpeakMessage,
+  speakingMessageIndex,
   onA2AReply,
   onA2ANewMessage,
   onAddMessage,
@@ -303,6 +307,15 @@ const MessageList = React.memo(function MessageList({
             >
               {copiedMessageIndex === index ? '✓' : '📋'}
             </button>
+            {message.role === 'assistant' && (
+              <button
+                className={`speak-message-btn ${speakingMessageIndex === index ? 'speaking' : ''}`}
+                onClick={() => onSpeakMessage(message.content, index)}
+                title={speakingMessageIndex === index ? 'Speaking…' : 'Read aloud'}
+              >
+                {speakingMessageIndex === index ? '⏹' : '🔊'}
+              </button>
+            )}
           </div>
           <div className="message-content">
             {message.images && message.images.length > 0 && (

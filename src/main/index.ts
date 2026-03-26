@@ -4308,6 +4308,40 @@ function setupIpcHandlers() {
     }
   });
 
+  /** Speak arbitrary text via TTS (used by per-message speak buttons) */
+  ipcMain.handle('tts:speak-text', async (_event, text: string) => {
+    try {
+      // Strip markdown for cleaner speech
+      let ttsText = text.trim();
+      ttsText = ttsText.replace(/```[\s\S]*?```/g, '');
+      ttsText = ttsText.replace(/`[^`]+`/g, '');
+      ttsText = ttsText.replace(/!\[.*?\]\(.*?\)/g, '');
+      ttsText = ttsText.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+      ttsText = ttsText.replace(/[*_]{1,3}/g, '');
+      ttsText = ttsText.replace(/^#{1,6}\s+/gm, '');
+      ttsText = ttsText.replace(/<[^>]+>/g, '');
+      ttsText = ttsText.replace(/\n{3,}/g, '\n\n');
+      ttsText = ttsText.trim();
+
+      if (!ttsText) return { success: false, error: 'No speakable text' };
+
+      // Notify renderer that TTS is starting (mutes mic)
+      mainWindow?.webContents.send('tts-start');
+
+      const localServer = getToolDiscovery().getLocalMcpServer();
+      await localServer.speak(ttsText);
+
+      // Notify renderer that TTS is done
+      mainWindow?.webContents.send('tts-stop');
+
+      return { success: true };
+    } catch (err: any) {
+      mainWindow?.webContents.send('tts-stop');
+      log.error(`[TTS] speak-text error: ${err.message}`);
+      return { success: false, error: err.message };
+    }
+  });
+
 
 }
 
