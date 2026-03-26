@@ -234,8 +234,9 @@ declare global {
       onEditorExternalContentUpdated: (callback: (data: { content: string; title: string }) => void) => () => void;
       onEditorTabsSync: (callback: (data: { tabs: EditorTab[]; activeTabId: string }) => void) => () => void;
       // Setup / first-run
-      getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string; disclaimerAccepted: boolean }>;
+      getSetupStatus: () => Promise<{ needsSetup: boolean; settingsPath: string; disclaimerAccepted: boolean; tutorialShown: boolean }>;
       acceptDisclaimer: () => Promise<{ success: boolean }>;
+      markTutorialShown: () => Promise<{ success: boolean }>;
       openSettingsFile: () => Promise<boolean>;
       reloadSettings: () => Promise<{ success: boolean; needsSetup: boolean }>;
       // Automated setup — single sign-in for profile + gateway token
@@ -833,6 +834,7 @@ function App() {
   const [avatarName, setAvatarName] = useState('AZ-Avatar');
   const [setupReloading, setSetupReloading] = useState(false);
   const [disclaimerAccepted, setDisclaimerAccepted] = useState<boolean | null>(null); // null = loading
+  const [tutorialShown, setTutorialShown] = useState(false);
 
   // Automated setup wizard state
   const [setupStep, setSetupStep] = useState<'idle' | 'profile-loading' | 'profile-done' | 'tfy-loading' | 'tfy-done'>('idle');
@@ -1030,9 +1032,11 @@ function App() {
       setNeedsSetup(status.needsSetup);
       setSettingsPath(status.settingsPath);
       setDisclaimerAccepted(status.disclaimerAccepted);
+      setTutorialShown(status.tutorialShown);
     }).catch(() => {
       setNeedsSetup(false); // If the IPC fails, proceed normally
       setDisclaimerAccepted(true);
+      setTutorialShown(true);
     });
 
     // Load avatar name from settings
@@ -3193,6 +3197,7 @@ function App() {
             <p className="tagline">
               Talk to your agentic avatar and make things done.
             </p>
+            {!tutorialShown && (
             <button
               className="start-here-btn"
               onClick={() => {
@@ -3215,10 +3220,14 @@ function App() {
                   setStreamingConversationIds(prev => new Set(prev).add(activeConversationId));
                 }
                 window.api.chatStream([tutorialMessage], { voiceMode: voiceMode || undefined, conversationId: activeConversationId || undefined });
+                // Mark tutorial as shown so it won't appear again
+                setTutorialShown(true);
+                window.api.markTutorialShown().catch(() => {});
               }}
             >
               🚀 Start tutorial
             </button>
+            )}
             <span className="welcome-credit">
               Developed by Aleix Puig and Claude — AI Enterprise Architecture
             </span>

@@ -2765,10 +2765,12 @@ function setupIpcHandlers() {
 
   // --- Setup / first-run IPC ---
   const DISCLAIMER_FLAG_PATH = path.join(AZ_AVATAR_DIR, '.disclaimer-accepted');
+  const TUTORIAL_SHOWN_FLAG_PATH = path.join(AZ_AVATAR_DIR, '.tutorial-shown');
   const disclaimerAccepted = fs.existsSync(DISCLAIMER_FLAG_PATH);
+  const tutorialShown = fs.existsSync(TUTORIAL_SHOWN_FLAG_PATH);
 
   ipcMain.handle('get-setup-status', () => {
-    return { needsSetup, settingsPath: SETTINGS_PATH, disclaimerAccepted };
+    return { needsSetup, settingsPath: SETTINGS_PATH, disclaimerAccepted, tutorialShown };
   });
 
   ipcMain.handle('accept-disclaimer', () => {
@@ -2777,6 +2779,16 @@ function setupIpcHandlers() {
       return { success: true };
     } catch (err) {
       console.error('Failed to save disclaimer acceptance:', err);
+      return { success: false };
+    }
+  });
+
+  ipcMain.handle('mark-tutorial-shown', () => {
+    try {
+      fs.writeFileSync(TUTORIAL_SHOWN_FLAG_PATH, new Date().toISOString(), 'utf-8');
+      return { success: true };
+    } catch (err) {
+      console.error('Failed to save tutorial-shown flag:', err);
       return { success: false };
     }
   });
