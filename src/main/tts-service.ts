@@ -5,8 +5,11 @@
  * Returns MP3 audio which is played via macOS `afplay`.
  * Falls back to macOS `say` command if the API call fails.
  *
+ * Supports pipelined playback: while one block plays, the next block's audio
+ * is being generated in parallel, minimising perceived latency.
+ *
  * Uses a generation counter + AbortController to prevent overlapping speech:
- * each new speak() call cancels any in-flight API request from a previous call.
+ * each new speak()/stop() call cancels any in-flight API request from a previous call.
  */
 
 import * as fs from 'fs/promises';
@@ -87,6 +90,11 @@ export class TtsService {
     }
   }
 
+  /** Get the current generation (for external cancellation checks) */
+  getGeneration(): number {
+    return this.generation;
+  }
+
   /**
    * Speak text aloud using Chirp API, with fallback to macOS `say`.
    * Cancels any previous in-flight speak (API download or audio playback).
@@ -114,6 +122,47 @@ export class TtsService {
     if (gen !== this.generation) return { text: '[TTS cancelled]' };
     await this.speakWithSay(text);
     return { text: `Spoke (say): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
+  }
+
+  /**
+   * Generate audio from text via Chirp API (public, for pipelined use).
+   * Returns the audio buffer without playing it.
+   * Checks generation for cancellation.
+   */
+  async generateAudio(text: string, gen: number): Promise<Buffer | null> {
+    if (gen !== this.generation) return null;
+    if (!this.config?.gatewayUrl || !this.config?.apiKey) return null;
+
+    try {
+      const buffer = await this.callChirpApi(text, undefined, gen);
+      if (gen !== this.generation) return null;
+      return buffer;
+    } catch (err: any) {
+      if (gen !== this.generation) return null;
+      log.warn(`[TTS] generateAudio failed: ${err.message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Play a pre-generated audio buffer (public, for pipelined use).
+   * Returns a promise that resolves when playback finishes.
+   * Checks generation for cancellation.
+   */
+  async playBuffer(buffer: Buffer, gen: number): Promise<void> {
+    if (gen !== this.generation) return;
+    await this.playAudioBuffer(buffer, gen);
+  }
+
+  /**
+   * Start a new pipeline session: bumps generation and kills any playing audio.
+   * Returns the new generation number for callers to use in subsequent calls.
+   */
+  async startPipeline(): Promise<number> {
+    const gen = ++this.generation;
+    log.info(`[TTS] startPipeline() gen=${gen}`);
+    await this.killAudio();
+    return gen;
   }
 
   /**
