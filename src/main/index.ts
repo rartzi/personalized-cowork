@@ -78,7 +78,7 @@ let TRUEFOUNDRY_API_KEY = '';
 let AZ_AVATAR_AI_MODEL = 'gpt-4o';
 
 /** Fast, cheap model used for TTS voice summaries (speak button on messages) */
-const TTS_SUMMARY_MODEL = 'cc-claude-haiku-3-5';
+const TTS_SUMMARY_MODEL = 'google-vertex-4682/gemini-2.5-flash';
 let openai: OpenAI | null = null;
 let toolDiscovery: ToolDiscoveryService | null = null;
 let tokenManager: TokenManager | null = null;
