@@ -4,6 +4,9 @@
  * Calls the OpenAI-compatible /audio/speech endpoint with the Chirp 3 model.
  * Returns MP3 audio which is played via macOS `afplay`.
  * Falls back to macOS `say` command if the API call fails.
+ *
+ * Uses a generation counter + AbortController to prevent overlapping speech:
+ * each new speak() call cancels any in-flight API request from a previous call.
  */
 
 import * as fs from 'fs/promises';
@@ -52,6 +55,17 @@ export class TtsService {
   private currentProcess: ChildProcess | null = null;
 
   /**
+   * Generation counter: incremented on every speak()/stop() call.
+   * After an async operation (API call, file write), the caller checks
+   * whether the generation has changed; if so, it means a newer speak()
+   * or stop() has been issued and the current one should bail out.
+   */
+  private generation = 0;
+
+  /** AbortController for the in-flight Chirp API fetch */
+  private currentAbort: AbortController | null = null;
+
+  /**
    * Configure the TTS service with AI Gateway credentials.
    * Must be called before speak() can use the Chirp API.
    */
@@ -75,51 +89,74 @@ export class TtsService {
 
   /**
    * Speak text aloud using Chirp API, with fallback to macOS `say`.
-   * Kills any currently playing audio first to prevent overlap.
+   * Cancels any previous in-flight speak (API download or audio playback).
    */
   async speak(text: string): Promise<{ text: string }> {
-    await this.stop();
+    const gen = ++this.generation;
+    await this.killAudio();
 
     if (this.config?.gatewayUrl && this.config?.apiKey) {
       try {
-        const audioBuffer = await this.callChirpApi(text);
-        await this.playAudioBuffer(audioBuffer);
+        const audioBuffer = await this.callChirpApi(text, undefined, gen);
+        if (gen !== this.generation) return { text: '[TTS cancelled]' };
+        await this.playAudioBuffer(audioBuffer, gen);
         return { text: `Spoke (Chirp): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
       } catch (err: any) {
+        if (gen !== this.generation) return { text: '[TTS cancelled]' };
         log.warn(`[TTS] Chirp API failed, falling back to macOS say: ${err.message}`);
       }
     }
 
+    if (gen !== this.generation) return { text: '[TTS cancelled]' };
     await this.speakWithSay(text);
     return { text: `Spoke (say): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
   }
 
   /**
    * Preview a specific voice by playing sample text.
-   * Stops any currently playing audio first.
-   * @param voiceId - The voice ID to preview (e.g. "en-US-Chirp3-HD-Charon")
-   * @param text - The sample text to speak
+   * Cancels any currently playing audio first.
    */
   async previewVoice(voiceId: string, text: string): Promise<void> {
-    await this.stop();
+    const gen = ++this.generation;
+    await this.killAudio();
 
     if (!this.config?.gatewayUrl || !this.config?.apiKey) {
       throw new Error('TTS service not configured');
     }
 
-    const audioBuffer = await this.callChirpApi(text, voiceId);
-    await this.playAudioBuffer(audioBuffer);
+    const audioBuffer = await this.callChirpApi(text, voiceId, gen);
+    if (gen !== this.generation) return;
+    await this.playAudioBuffer(audioBuffer, gen);
   }
 
   /**
-   * Stop any currently playing audio (both afplay and say).
+   * Stop any currently playing or in-flight TTS.
+   * Bumps the generation so any in-flight speak() will bail out,
+   * aborts the fetch, and kills audio processes.
    */
   async stop(): Promise<void> {
+    this.generation++;
+    await this.killAudio();
+  }
+
+  /**
+   * Kill running audio processes and abort in-flight fetch.
+   * Does NOT bump generation — callers that need cancellation should bump first.
+   */
+  private async killAudio(): Promise<void> {
+    // Abort any in-flight API fetch
+    if (this.currentAbort) {
+      this.currentAbort.abort();
+      this.currentAbort = null;
+    }
+
+    // Kill playback process
+    if (this.currentProcess && !this.currentProcess.killed) {
+      this.currentProcess.kill('SIGTERM');
+      this.currentProcess = null;
+    }
+
     try {
-      if (this.currentProcess && !this.currentProcess.killed) {
-        this.currentProcess.kill('SIGTERM');
-        this.currentProcess = null;
-      }
       await execPromise('killall afplay 2>/dev/null || true', { env: { ...process.env, PATH: FULL_PATH } });
       await execPromise('killall say 2>/dev/null || true', { env: { ...process.env, PATH: FULL_PATH } });
     } catch {
@@ -129,41 +166,66 @@ export class TtsService {
 
   /**
    * Call the Chirp API. Accepts optional voice override for previews.
+   * Uses an AbortController so the fetch can be cancelled by a newer speak().
    */
-  private async callChirpApi(text: string, voiceOverride?: string): Promise<Buffer> {
+  private async callChirpApi(text: string, voiceOverride?: string, gen?: number): Promise<Buffer> {
     const model = this.config!.model || DEFAULT_TTS_MODEL;
     const voice = voiceOverride || this.config!.voice || DEFAULT_TTS_VOICE;
     const url = `${this.config!.gatewayUrl}/audio/speech`;
 
     log.info(`[TTS] Calling Chirp API: model=${model}, voice=${voice}, text="${text.substring(0, 60)}..."`);
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `JWT ${this.config!.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ model, input: text, voice }),
-    });
+    // Create an abort controller for this request
+    const abort = new AbortController();
+    this.currentAbort = abort;
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`Chirp API returned ${response.status}: ${errorText.substring(0, 200)}`);
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Authorization': `JWT ${this.config!.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ model, input: text, voice }),
+        signal: abort.signal,
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Chirp API returned ${response.status}: ${errorText.substring(0, 200)}`);
+      }
+
+      // Check generation before reading the (potentially large) response body
+      if (gen !== undefined && gen !== this.generation) {
+        throw new Error('TTS cancelled by newer request');
+      }
+
+      const arrayBuffer = await response.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      log.info(`[TTS] Received ${buffer.length} bytes of audio`);
+      return buffer;
+    } finally {
+      // Clear the abort controller if it's still ours
+      if (this.currentAbort === abort) {
+        this.currentAbort = null;
+      }
     }
-
-    const arrayBuffer = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    log.info(`[TTS] Received ${buffer.length} bytes of audio`);
-    return buffer;
   }
 
   /**
    * Play an audio buffer by writing to temp file and using afplay.
+   * Checks generation before starting playback.
    */
-  private async playAudioBuffer(buffer: Buffer): Promise<void> {
+  private async playAudioBuffer(buffer: Buffer, gen?: number): Promise<void> {
     await fs.mkdir(TTS_TEMP_DIR, { recursive: true });
     const tempFile = path.join(TTS_TEMP_DIR, `tts-${Date.now()}.mp3`);
     await fs.writeFile(tempFile, buffer);
+
+    // Bail out if a newer speak() was issued while writing the file
+    if (gen !== undefined && gen !== this.generation) {
+      fs.unlink(tempFile).catch(() => {});
+      return;
+    }
 
     try {
       await this.playFile(tempFile);
