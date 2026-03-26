@@ -93,12 +93,16 @@ export class TtsService {
    */
   async speak(text: string): Promise<{ text: string }> {
     const gen = ++this.generation;
+    log.info(`[TTS] speak() called, gen=${gen}, text length=${text.length}`);
     await this.killAudio();
 
     if (this.config?.gatewayUrl && this.config?.apiKey) {
       try {
         const audioBuffer = await this.callChirpApi(text, undefined, gen);
-        if (gen !== this.generation) return { text: '[TTS cancelled]' };
+        if (gen !== this.generation) {
+          log.info(`[TTS] speak() cancelled after API call (gen ${gen} vs ${this.generation})`);
+          return { text: '[TTS cancelled]' };
+        }
         await this.playAudioBuffer(audioBuffer, gen);
         return { text: `Spoke (Chirp): "${text.substring(0, 100)}${text.length > 100 ? '...' : ''}"` };
       } catch (err: any) {
@@ -220,15 +224,21 @@ export class TtsService {
     await fs.mkdir(TTS_TEMP_DIR, { recursive: true });
     const tempFile = path.join(TTS_TEMP_DIR, `tts-${Date.now()}.mp3`);
     await fs.writeFile(tempFile, buffer);
+    log.info(`[TTS] Audio written to temp file: ${tempFile} (${buffer.length} bytes)`);
 
     // Bail out if a newer speak() was issued while writing the file
     if (gen !== undefined && gen !== this.generation) {
+      log.info(`[TTS] Playback cancelled — generation changed (${gen} vs ${this.generation})`);
       fs.unlink(tempFile).catch(() => {});
       return;
     }
 
     try {
+      log.info(`[TTS] Starting playback via afplay...`);
       await this.playFile(tempFile);
+      log.info(`[TTS] Playback completed`);
+    } catch (err: any) {
+      log.error(`[TTS] Playback error: ${err.message}`);
     } finally {
       fs.unlink(tempFile).catch(() => {});
     }
@@ -239,23 +249,28 @@ export class TtsService {
    */
   private playFile(filePath: string): Promise<void> {
     return new Promise((resolve, reject) => {
+      log.info(`[TTS] Spawning afplay for: ${filePath}`);
       const child = exec(
         `afplay "${filePath}"`,
         { env: { ...process.env, PATH: FULL_PATH } },
         (error) => {
           this.currentProcess = null;
-          if (error && !error.killed && error.code !== null) {
-            if (error.signal === 'SIGTERM' || error.code === 137) {
+          if (error) {
+            if (error.killed || error.signal === 'SIGTERM' || error.code === 137) {
+              log.info(`[TTS] afplay killed (signal=${error.signal}, killed=${error.killed})`);
               resolve();
             } else {
+              log.error(`[TTS] afplay error: code=${error.code}, signal=${error.signal}, msg=${error.message}`);
               reject(error);
             }
           } else {
+            log.info(`[TTS] afplay finished normally`);
             resolve();
           }
         }
       );
       this.currentProcess = child;
+      log.info(`[TTS] afplay spawned, pid=${child.pid}`);
     });
   }
 
