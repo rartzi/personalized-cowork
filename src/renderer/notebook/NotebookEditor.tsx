@@ -186,21 +186,30 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
     return () => cleanups.forEach(fn => fn());
   }, []);
 
-  // Keep ref to latest filePath
+  // Keep ref to latest filePath — log when it changes for debugging
   const filePathRef = useRef(filePath);
-  filePathRef.current = filePath;
+  useEffect(() => {
+    console.log(`[Notebook] filePath prop changed: ${filePath}`);
+    filePathRef.current = filePath;
+  }, [filePath]);
 
   /**
-   * Derive the notebook directory from the filePath.
-   * Returns null if filePath is not set or has no directory component.
+   * Derive the notebook directory from a filePath string.
+   * Returns null if the path is not set or has no directory component.
    */
-  const getNotebookDir = useCallback((): string | null => {
-    const fp = filePathRef.current;
+  const getDirFromPath = useCallback((fp: string | undefined): string | null => {
     if (!fp) return null;
     const lastSlash = fp.lastIndexOf('/');
     if (lastSlash <= 0) return null;
     return fp.substring(0, lastSlash);
   }, []);
+
+  /**
+   * Derive the notebook directory from the current filePath ref.
+   */
+  const getNotebookDir = useCallback((): string | null => {
+    return getDirFromPath(filePathRef.current);
+  }, [getDirFromPath]);
 
   /**
    * Build a Python preamble that ensures os.chdir + sys.path are set
@@ -484,6 +493,18 @@ const NotebookEditor: React.FC<NotebookEditorProps> = ({ content, filePath }) =>
       console.error('Failed to save:', err);
     }
   }, [filePath]);
+
+  // Retry setCwd when filePath becomes available after kernel is already running.
+  // This handles the race condition where the kernel starts before the filePath prop is set.
+  useEffect(() => {
+    if (filePath && activeKernel && !cwdSetRef.current) {
+      const dir = getDirFromPath(filePath);
+      if (dir) {
+        console.log(`[Notebook] filePath now available (${filePath}), retrying setCwd for kernel ${activeKernel.id}`);
+        setCwd(activeKernel.id);
+      }
+    }
+  }, [filePath, activeKernel, setCwd, getDirFromPath]);
 
   // Cmd+S to save
   useEffect(() => {
