@@ -2345,25 +2345,6 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-/* ========== Skills Modal ========== */
-.skills-button {
-  background-color: rgba(240, 171, 0, 0.15);
-  color: var(--az-gold);
-}
-
-.skills-button:hover {
-  background-color: rgba(240, 171, 0, 0.3) !important;
-}
-
-/* ========== Marketplace Button ========== */
-.marketplace-button {
-  background-color: rgba(99, 179, 237, 0.15);
-  color: #63b3ed;
-}
-
-.marketplace-button:hover {
-  background-color: rgba(99, 179, 237, 0.3) !important;
-}
 
 .skills-modal {
   max-width: 600px;

@@ -3074,20 +3074,12 @@ function App() {
             📝 Editor
           </button>
           <button
-            className="tools-button skills-button"
+            className="tools-button"
             onClick={showSkillsInEditor}
             title="View Skills"
           >
             ⚡ Skills
           </button>
-          <button
-            className="tools-button marketplace-button"
-            onClick={showMarketplaceInEditor}
-            title="Browse Plugin Marketplace"
-          >
-            🔌 Marketplace
-          </button>
-
           {availableTools.length > 0 && (
             <button
               className="tools-button"
@@ -3097,6 +3089,14 @@ function App() {
               🔧 {availableTools.length} tools
             </button>
           )}
+          <button
+            className="tools-button"
+            onClick={showMarketplaceInEditor}
+            title="Browse Plugin Marketplace"
+          >
+            🔌 Marketplace
+          </button>
+
           <span className="version-label" title="AZ-Avatar version">v{__APP_VERSION__}</span>
         </div>
       </header>
