@@ -1808,21 +1808,26 @@ function App() {
   }, []);
 
   const handleSpeakMessage = useCallback(async (content: string, index: number) => {
+    console.log('[SpeakBtn] clicked, index:', index, 'speakingMessageIndex:', speakingMessageIndex);
+    console.log('[SpeakBtn] api.ttsSpeakText exists:', typeof window.api?.ttsSpeakText);
+    console.log('[SpeakBtn] content length:', content?.length);
     if (speakingMessageIndex === index) {
       // Stop current speech
-      await (window as any).api.ttsStop();
+      await window.api.ttsStop();
       setSpeakingMessageIndex(null);
       return;
     }
     // Stop any ongoing speech first
     if (speakingMessageIndex !== null) {
-      await (window as any).api.ttsStop();
+      await window.api.ttsStop();
     }
     setSpeakingMessageIndex(index);
     try {
-      await (window as any).api.ttsSpeakText(content);
+      console.log('[SpeakBtn] calling ttsSpeakText...');
+      const result = await window.api.ttsSpeakText(content);
+      console.log('[SpeakBtn] ttsSpeakText result:', result);
     } catch (err) {
-      console.error('TTS speak error:', err);
+      console.error('[SpeakBtn] TTS speak error:', err);
     }
     setSpeakingMessageIndex(null);
   }, [speakingMessageIndex]);
